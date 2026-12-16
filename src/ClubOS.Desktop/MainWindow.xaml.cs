@@ -1,5 +1,7 @@
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Interop;
 using ClubOS.Application.Services;
 using ClubOS.Core.Interfaces;
 using ClubOS.Hardware.Drivers;
@@ -25,7 +27,26 @@ public partial class MainWindow : Window
         Resources.Add("services", provider);
 
         InitializeComponent();
+        SourceInitialized += (_, _) => EnableWindows11DarkTitleBar();
         Loaded += async (_, _) => await InitializeDatabaseSafelyAsync(provider);
+    }
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
+    private void EnableWindows11DarkTitleBar()
+    {
+        try
+        {
+            var hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd == IntPtr.Zero) return;
+            var useDark = 1;
+            _ = DwmSetWindowAttribute(hwnd, 20, ref useDark, sizeof(int));
+        }
+        catch
+        {
+            // Ignore on older Windows versions.
+        }
     }
 
     private static void ConfigureServices(IServiceCollection services)

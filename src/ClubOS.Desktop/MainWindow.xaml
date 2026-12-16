@@ -9,8 +9,7 @@
         MinHeight="680"
         MinWidth="1024"
         WindowStartupLocation="CenterScreen"
-        Background="#0B0F17"
-        FlowDirection="RightToLeft">
+        Background="#0B0F17">
     <Grid>
         <blazor:BlazorWebView HostPage="wwwroot\index.html" Services="{DynamicResource services}">
             <blazor:BlazorWebView.RootComponents>
