@@ -13,6 +13,32 @@ public static class DatabaseInitializer
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         await db.Database.EnsureCreatedAsync(cancellationToken).ConfigureAwait(false);
 
+        if (db.Database.IsSqlServer())
+        {
+            await db.Database.ExecuteSqlRawAsync("""
+                IF OBJECT_ID(N'dbo.GraceExtensionRecords', N'U') IS NULL
+                BEGIN
+                    CREATE TABLE [dbo].[GraceExtensionRecords] (
+                        [Id] BIGINT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+                        [MemberId] INT NOT NULL,
+                        [SubscriptionId] INT NULL,
+                        [DaysAdded] INT NOT NULL,
+                        [SessionsAdded] INT NOT NULL,
+                        [PreviousEndDate] DATETIME2 NOT NULL,
+                        [NewEndDate] DATETIME2 NOT NULL,
+                        [Reason] NVARCHAR(300) NOT NULL,
+                        [GrantedBy] NVARCHAR(80) NOT NULL,
+                        [GrantedAtUtc] DATETIME2 NOT NULL,
+                        [IsSettled] BIT NOT NULL DEFAULT 0,
+                        [SettledAtUtc] DATETIME2 NULL,
+                        CONSTRAINT [FK_GraceExtensionRecords_Members] FOREIGN KEY ([MemberId]) REFERENCES [dbo].[Members]([Id]) ON DELETE CASCADE,
+                        CONSTRAINT [FK_GraceExtensionRecords_Subscriptions] FOREIGN KEY ([SubscriptionId]) REFERENCES [dbo].[MemberSubscriptions]([Id])
+                    );
+                    CREATE INDEX [IX_GraceExtensionRecords_MemberId_GrantedAtUtc] ON [dbo].[GraceExtensionRecords] ([MemberId], [GrantedAtUtc]);
+                END
+                """, cancellationToken).ConfigureAwait(false);
+        }
+
         if (!await db.BrandProfiles.AnyAsync(cancellationToken).ConfigureAwait(false))
         {
             db.BrandProfiles.Add(new BrandProfile

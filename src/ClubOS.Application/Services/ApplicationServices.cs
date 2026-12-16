@@ -9,7 +9,11 @@ public interface IReceptionService
     Task<DashboardSummaryDto> GetDashboardSummaryAsync(CancellationToken cancellationToken = default);
     Task<IReadOnlyList<LockerTileDto>> GetAllLockerTilesAsync(CancellationToken cancellationToken = default);
     Task<IReadOnlyList<MemberListItemDto>> SearchMembersAsync(string? query, int maxRows = 50, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<MembershipPlan>> GetMembershipPlansAsync(CancellationToken cancellationToken = default);
+    Task<MemberFileDto?> GetMemberFileAsync(int memberId, CancellationToken cancellationToken = default);
     Task<Member> CreateMemberAsync(CreateMemberRequest request, CancellationToken cancellationToken = default);
+    Task<MemberSubscription> AssignSubscriptionAsync(AssignSubscriptionRequest request, CancellationToken cancellationToken = default);
+    Task<GraceExtensionRecord> GrantGraceExtensionAsync(GrantGraceExtensionRequest request, CancellationToken cancellationToken = default);
     Task<LockerCommandResult> OpenLockerByNumberAsync(int lockerNumber, CancellationToken cancellationToken = default);
     Task<AttendanceRecord> CheckInMemberToLockerAsync(int lockerNumber, int memberId, CancellationToken cancellationToken = default);
     Task<bool> CheckOutLockerAsync(int lockerNumber, CancellationToken cancellationToken = default);

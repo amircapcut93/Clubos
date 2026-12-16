@@ -160,16 +160,47 @@
 
                 @if (_modalMembers.Count > 0)
                 {
-                    <MudList T="int" Dense="true" Style="max-height:200px; overflow-y:auto; border:1px solid #233044; border-radius:10px;">
+                    <MudList T="int" Dense="true" Style="max-height:240px; overflow-y:auto; border:1px solid #233044; border-radius:10px;">
                         @foreach (var m in _modalMembers)
                         {
-                            <MudListItem OnClick="() => ConfirmCheckInAsync(m.Id)">
-                                <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+                            <MudListItem>
+                                <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Wrap="Wrap.Wrap" Spacing="1">
                                     <MudStack Spacing="0">
-                                        <MudText Typo="Typo.body2" Style="font-weight:700;">@m.FullName</MudText>
-                                        <MudText Typo="Typo.caption" Style="color:#94A3B8;">کد @m.MemberCode | موبایل @(m.PhoneNumber ?? "-")</MudText>
+                                        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+                                            <MudText Typo="Typo.body2" Style="font-weight:700;">@m.FullName</MudText>
+                                            @if (m.HasActiveGraceExtension)
+                                            {
+                                                <MudChip T="string" Size="Size.Small" Color="Color.Warning">مهلت موقت</MudChip>
+                                            }
+                                            else if (m.IsSubscriptionExpired)
+                                            {
+                                                <MudChip T="string" Size="Size.Small" Color="Color.Error">شهریه منقضی</MudChip>
+                                            }
+                                        </MudStack>
+                                        <MudText Typo="Typo.caption" Style="color:#94A3B8;">
+                                            کد @m.MemberCode • @PersianDateHelper.ToPersianDigits(m.RemainingSessions.ToString()) جلسه
+                                        </MudText>
                                     </MudStack>
-                                    <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Success">انتخاب و ورود</MudButton>
+                                    <MudStack Row="true" Spacing="1">
+                                        @if (m.IsSubscriptionExpired)
+                                        {
+                                            <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Warning"
+                                                       OnClick="() => GrantGraceAndCheckInAsync(m.Id, 1)">
+                                                +۱ روز و ورود
+                                            </MudButton>
+                                            <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Secondary"
+                                                       OnClick="() => GrantGraceAndCheckInAsync(m.Id, 2)">
+                                                +۲ روز و ورود
+                                            </MudButton>
+                                        }
+                                        else
+                                        {
+                                            <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Success"
+                                                       OnClick="() => ConfirmCheckInAsync(m.Id)">
+                                                انتخاب و ورود
+                                            </MudButton>
+                                        }
+                                    </MudStack>
                                 </MudStack>
                             </MudListItem>
                         }
@@ -281,6 +312,21 @@
     private async Task SearchMembersForModalAsync()
     {
         _modalMembers = await ReceptionService.SearchMembersAsync(_memberSearch, 12);
+    }
+
+    private async Task GrantGraceAndCheckInAsync(int memberId, int days)
+    {
+        if (!_checkInLockerNumber.HasValue) return;
+        try
+        {
+            await ReceptionService.GrantGraceExtensionAsync(new GrantGraceExtensionRequest(
+                memberId, days, days, $"مهلت موقت {days} روزه هنگام ورود در پذیرش"));
+            await ConfirmCheckInAsync(memberId);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Warning);
+        }
     }
 
     private async Task ConfirmCheckInAsync(int memberId)

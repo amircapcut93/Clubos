@@ -207,6 +207,34 @@ html, body {
     box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
 }
 
+.clubos-drawer-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(4, 8, 15, 0.68);
+    backdrop-filter: blur(4px);
+    z-index: 1400;
+    display: flex;
+    justify-content: flex-end;
+}
+
+.clubos-drawer-panel {
+    width: 100%;
+    max-width: 600px;
+    height: 100vh;
+    overflow-y: auto;
+    background: #0F1521;
+    border-right: 1px solid #233044;
+    padding: 22px;
+    box-shadow: -12px 0 40px rgba(0, 0, 0, 0.55);
+}
+
+.grace-banner {
+    padding: 14px;
+    border-radius: 14px;
+    background: linear-gradient(155deg, rgba(245, 158, 11, 0.14) 0%, rgba(19, 26, 38, 0.96) 75%);
+    border: 1px solid rgba(245, 158, 11, 0.5);
+}
+
 #blazor-error-ui {
     background: #3B1219;
     color: #FECACA;

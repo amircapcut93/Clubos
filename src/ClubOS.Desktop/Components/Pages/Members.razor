@@ -3,8 +3,13 @@
 @inject ISnackbar Snackbar
 
 <MudStack Spacing="4">
-    <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
-        <MudText Typo="Typo.h5" Style="font-weight:800;">مدیریت اعضا</MudText>
+    <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Wrap="Wrap.Wrap" Spacing="2">
+        <MudStack Spacing="0">
+            <MudText Typo="Typo.h5" Style="font-weight:800;">مدیریت اعضا، شهریه و مهلت موقت</MudText>
+            <MudText Typo="Typo.body2" Style="color:#94A3B8;">
+                ثبت شهریه، اعطای سریع مهلت ۱ یا ۲ روزه هنگام اتمام شهریه و مشاهده سابقه کامل در پرونده عضو
+            </MudText>
+        </MudStack>
         <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.PersonAdd" OnClick="() => _showCreate = !_showCreate">
             ثبت عضو جدید
         </MudButton>
@@ -41,69 +46,328 @@
     }
 
     <MudPaper Class="pa-4 clubos-panel">
-        <MudStack Row="true" Spacing="2" Class="mb-3">
-            <MudTextField @bind-Value="_search" Placeholder="جست‌وجو بر اساس نام، کد عضویت، موبایل یا شماره کارت..."
-                          Variant="Variant.Outlined" Margin="Margin.Dense" Adornment="Adornment.Start"
-                          AdornmentIcon="@Icons.Material.Filled.Search" Immediate="true" DebounceInterval="250"
-                          OnDebounceIntervalElapsed="LoadAsync" />
-            <MudButton Variant="Variant.Outlined" Color="Color.Primary" OnClick="LoadAsync">جست‌وجو</MudButton>
+        <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Wrap="Wrap.Wrap" Spacing="2" Class="mb-3">
+            <MudStack Row="true" Spacing="1" Wrap="Wrap.Wrap">
+                <MudChip T="string" Color="@(_filter == "all" ? Color.Primary : Color.Default)" Variant="@(_filter == "all" ? Variant.Filled : Variant.Outlined)"
+                         OnClick="@(() => _filter = "all")">
+                    همه (@PersianDateHelper.ToPersianDigits(_members.Count.ToString()))
+                </MudChip>
+                <MudChip T="string" Color="@(_filter == "expired" ? Color.Error : Color.Default)" Variant="@(_filter == "expired" ? Variant.Filled : Variant.Outlined)"
+                         OnClick="@(() => _filter = "expired")">
+                    شهریه تمام‌شده (@PersianDateHelper.ToPersianDigits(_members.Count(m => m.IsSubscriptionExpired).ToString()))
+                </MudChip>
+                <MudChip T="string" Color="@(_filter == "grace" ? Color.Warning : Color.Default)" Variant="@(_filter == "grace" ? Variant.Filled : Variant.Outlined)"
+                         OnClick="@(() => _filter = "grace")">
+                    دارای مهلت موقت (@PersianDateHelper.ToPersianDigits(_members.Count(m => m.HasActiveGraceExtension || m.UnsettledGraceCount > 0).ToString()))
+                </MudChip>
+            </MudStack>
+
+            <MudStack Row="true" Spacing="2">
+                <MudTextField @bind-Value="_search" Placeholder="جست‌وجو نام، کد عضویت، موبایل یا کارت..."
+                              Variant="Variant.Outlined" Margin="Margin.Dense" Adornment="Adornment.Start"
+                              AdornmentIcon="@Icons.Material.Filled.Search" Immediate="true" DebounceInterval="250"
+                              OnDebounceIntervalElapsed="LoadAsync" Style="min-width:260px;" />
+                <MudButton Variant="Variant.Outlined" Color="Color.Primary" OnClick="LoadAsync">بروزرسانی</MudButton>
+            </MudStack>
         </MudStack>
 
-        <MudTable Items="_members" Dense="true" Hover="true" Loading="_loading" Elevation="0">
+        <MudTable Items="FilteredMembers" Dense="true" Hover="true" Loading="_loading" Elevation="0">
             <HeaderContent>
-                <MudTh>کد عضویت</MudTh>
-                <MudTh>نام و نام خانوادگی</MudTh>
+                <MudTh>کد</MudTh>
+                <MudTh>نام عضو</MudTh>
                 <MudTh>موبایل</MudTh>
-                <MudTh>احراز هویت</MudTh>
-                <MudTh>جلسات باقیمانده</MudTh>
-                <MudTh>بدهی (ریال)</MudTh>
-                <MudTh>وضعیت</MudTh>
+                <MudTh>وضعیت اشتراک</MudTh>
+                <MudTh>جلسات / پایان</MudTh>
+                <MudTh>سابقه مهلت</MudTh>
+                <MudTh>عملیات سریع</MudTh>
             </HeaderContent>
             <RowTemplate>
                 <MudTd>@context.MemberCode</MudTd>
-                <MudTd>@context.FullName</MudTd>
-                <MudTd>@(context.PhoneNumber ?? "-")</MudTd>
+                <MudTd Style="font-weight:700;">@context.FullName</MudTd>
+                <MudTd>@(context.PhoneNumber ?? "—")</MudTd>
                 <MudTd>
-                    @if (context.HasFingerprint)
+                    @if (context.HasActiveGraceExtension)
                     {
-                        <MudChip T="string" Size="Size.Small" Color="Color.Primary">اثرانگشت</MudChip>
+                        <MudChip T="string" Size="Size.Small" Color="Color.Warning" Variant="Variant.Filled" Icon="@Icons.Material.Filled.MoreTime">
+                            مهلت موقت فعال
+                        </MudChip>
                     }
-                    else if (!string.IsNullOrEmpty(context.CardNumber))
+                    else if (context.IsSubscriptionExpired)
                     {
-                        <MudChip T="string" Size="Size.Small" Color="Color.Info">کارت</MudChip>
+                        <MudChip T="string" Size="Size.Small" Color="Color.Error" Variant="Variant.Filled">
+                            شهریه تمام‌شده
+                        </MudChip>
                     }
                     else
                     {
-                        <MudText Typo="Typo.caption" Style="color:#94A3B8;">ثبت‌نشده</MudText>
+                        <MudChip T="string" Size="Size.Small" Color="Color.Success" Variant="Variant.Filled">
+                            اشتراک فعال
+                        </MudChip>
                     }
                 </MudTd>
-                <MudTd>@context.RemainingSessions</MudTd>
-                <MudTd>@context.DebtAmountIrr.ToString("N0")</MudTd>
                 <MudTd>
-                    <MudChip T="string" Size="Size.Small" Color="@(context.Status == MemberStatus.Active ? Color.Success : Color.Warning)">
-                        @(context.Status == MemberStatus.Active ? "فعال" : context.Status.ToString())
-                    </MudChip>
+                    <MudStack Spacing="0">
+                        <MudText Typo="Typo.body2">@PersianDateHelper.ToPersianDigits(context.RemainingSessions.ToString()) جلسه</MudText>
+                        <MudText Typo="Typo.caption" Style="color:#94A3B8;">
+                            @(context.SubscriptionEndDate.HasValue
+                                ? $"تا {PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDate(context.SubscriptionEndDate.Value))}"
+                                : "بدون اشتراک")
+                        </MudText>
+                    </MudStack>
+                </MudTd>
+                <MudTd>
+                    @if (context.TotalGraceDaysTaken > 0)
+                    {
+                        <MudChip T="string" Size="Size.Small" Color="@(context.UnsettledGraceCount > 0 ? Color.Warning : Color.Default)" Variant="Variant.Outlined">
+                            @PersianDateHelper.ToPersianDigits(context.TotalGraceDaysTaken.ToString()) روز @(context.UnsettledGraceCount > 0 ? "(تسویه‌نشده)" : "(تسویه‌شده)")
+                        </MudChip>
+                    }
+                    else
+                    {
+                        <MudText Typo="Typo.caption" Style="color:#64748B;">بدون مهلت</MudText>
+                    }
+                </MudTd>
+                <MudTd>
+                    <MudStack Row="true" Spacing="1" Wrap="Wrap.Wrap">
+                        @if (context.IsSubscriptionExpired)
+                        {
+                            <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Warning"
+                                       StartIcon="@Icons.Material.Filled.MoreTime"
+                                       OnClick="() => QuickGraceAsync(context.Id, 1)">
+                                +۱ روز
+                            </MudButton>
+                            <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Warning"
+                                       OnClick="() => QuickGraceAsync(context.Id, 2)">
+                                +۲ روز
+                            </MudButton>
+                        }
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Success"
+                                   StartIcon="@Icons.Material.Filled.CreditCard"
+                                   OnClick="() => OpenRenewModal(context)">
+                            تمدید
+                        </MudButton>
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Info"
+                                   StartIcon="@Icons.Material.Filled.FolderShared"
+                                   OnClick="() => OpenMemberFileAsync(context.Id)">
+                            پرونده
+                        </MudButton>
+                    </MudStack>
                 </MudTd>
             </RowTemplate>
             <NoRecordsContent>
-                <MudText Class="pa-4" Style="color:#94A3B8;">هیچ عضوی ثبت نشده است. می‌توانید عضو آزمایشی بسازید یا در فاز ۲ بکاپ `.bak` را ایمپورت کنید.</MudText>
+                <MudText Class="pa-4" Style="color:#94A3B8;">هیچ عضوی ثبت نشده است. برای تست دکمه‌های مهلت ۱ و ۲ روزه و پرونده عضو، روی «ثبت عضو جدید» کلیک کنید.</MudText>
             </NoRecordsContent>
         </MudTable>
     </MudPaper>
 </MudStack>
 
+@if (_selectedFile is not null)
+{
+    <div class="clubos-drawer-backdrop" @onclick="CloseMemberFile">
+        <div class="clubos-drawer-panel" @onclick:stopPropagation="true">
+            <MudStack Spacing="4">
+                <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+                    <MudStack Spacing="0">
+                        <MudText Typo="Typo.h6" Style="font-weight:800;">پرونده عضو: @_selectedFile.FullName</MudText>
+                        <MudText Typo="Typo.caption" Style="color:#94A3B8;">
+                            کد @_selectedFile.MemberCode • موبایل @(_selectedFile.PhoneNumber ?? "—") • جمع کل مهلت‌ها: @PersianDateHelper.ToPersianDigits(_selectedFile.TotalGraceDaysTaken.ToString()) روز
+                        </MudText>
+                    </MudStack>
+                    <MudIconButton Icon="@Icons.Material.Filled.Close" OnClick="CloseMemberFile" />
+                </MudStack>
+
+                <div class="grace-banner">
+                    <MudStack Spacing="2">
+                        <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+                            <MudText Typo="Typo.subtitle1" Style="font-weight:800; color:#FBBF24;">
+                                مهلت موقت پرداخت شهریه (ثبت در پرونده)
+                            </MudText>
+                            @if (_selectedFile.IsSubscriptionExpired)
+                            {
+                                <MudChip T="string" Size="Size.Small" Color="Color.Error">شهریه منقضی</MudChip>
+                            }
+                            else if (_selectedFile.HasActiveGraceExtension)
+                            {
+                                <MudChip T="string" Size="Size.Small" Color="Color.Warning">مهلت فعال</MudChip>
+                            }
+                            else
+                            {
+                                <MudChip T="string" Size="Size.Small" Color="Color.Success">اشتراک فعال</MudChip>
+                            }
+                        </MudStack>
+
+                        <MudText Typo="Typo.caption" Style="color:#E2E8F0;">
+                            وقتی شهریه عضو تمام شده ولی امروز امکان پرداخت ندارد، ۱ یا ۲ روز مهلت اضافه کنید تا بتواند تمرین کند و سابقه آن در پرونده‌اش ثبت بماند.
+                        </MudText>
+
+                        <MudStack Row="true" Spacing="2" Wrap="Wrap.Wrap">
+                            <MudButton Variant="Variant.Filled" Color="Color.Warning" StartIcon="@Icons.Material.Filled.MoreTime"
+                                       OnClick="() => GrantGraceFromDrawerAsync(1)">
+                                افزودن +۱ روز مهلت
+                            </MudButton>
+                            <MudButton Variant="Variant.Filled" Color="Color.Secondary" StartIcon="@Icons.Material.Filled.MoreTime"
+                                       OnClick="() => GrantGraceFromDrawerAsync(2)">
+                                افزودن +۲ روز مهلت
+                            </MudButton>
+                        </MudStack>
+
+                        <MudGrid Spacing="2" Class="mt-1">
+                            <MudItem xs="4">
+                                <MudNumericField @bind-Value="_customGraceDays" Label="تعداد روز" Min="1" Max="7" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                            </MudItem>
+                            <MudItem xs="8">
+                                <MudTextField @bind-Value="_graceReason" Label="توضیح در پرونده (مثلاً پرداخت پس‌فردا)" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                            </MudItem>
+                            <MudItem xs="12">
+                                <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Warning" FullWidth="true"
+                                           OnClick="() => GrantGraceFromDrawerAsync(_customGraceDays)">
+                                    ثبت مهلت دلخواه در پرونده عضو
+                                </MudButton>
+                            </MudItem>
+                        </MudGrid>
+                    </MudStack>
+                </div>
+
+                <MudPaper Class="pa-3 clubos-panel">
+                    <MudText Typo="Typo.subtitle2" Style="font-weight:700;" Class="mb-2">
+                        سابقه مهلت‌های موقت ثبت‌شده در پرونده (@PersianDateHelper.ToPersianDigits(_selectedFile.GraceExtensions.Count.ToString()))
+                    </MudText>
+                    @if (_selectedFile.GraceExtensions.Count == 0)
+                    {
+                        <MudText Typo="Typo.caption" Style="color:#94A3B8;">تاکنون هیچ مهلت موقتی برای این عضو ثبت نشده است.</MudText>
+                    }
+                    else
+                    {
+                        <MudTable Items="_selectedFile.GraceExtensions" Dense="true" Hover="true" Elevation="0">
+                            <HeaderContent>
+                                <MudTh>تاریخ ثبت</MudTh>
+                                <MudTh>مدت</MudTh>
+                                <MudTh>اعتبار جدید</MudTh>
+                                <MudTh>توضیح</MudTh>
+                                <MudTh>وضعیت</MudTh>
+                            </HeaderContent>
+                            <RowTemplate>
+                                <MudTd>@PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDateTime(context.GrantedAtUtc.ToLocalTime()))</MudTd>
+                                <MudTd>+@PersianDateHelper.ToPersianDigits(context.DaysAdded.ToString()) روز</MudTd>
+                                <MudTd>@PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDate(context.NewEndDate))</MudTd>
+                                <MudTd>@context.Reason</MudTd>
+                                <MudTd>
+                                    <MudChip T="string" Size="Size.Small" Color="@(context.IsSettled ? Color.Success : Color.Warning)">
+                                        @(context.IsSettled ? "تسویه‌شده" : "در انتظار تمدید")
+                                    </MudChip>
+                                </MudTd>
+                            </RowTemplate>
+                        </MudTable>
+                    }
+                </MudPaper>
+
+                <MudPaper Class="pa-3 clubos-panel">
+                    <MudText Typo="Typo.subtitle2" Style="font-weight:700;" Class="mb-2">اشتراک‌ها و شهریه‌ها</MudText>
+                    @if (_selectedFile.Subscriptions.Count == 0)
+                    {
+                        <MudText Typo="Typo.caption" Style="color:#94A3B8;">اشتراکی ثبت نشده است.</MudText>
+                    }
+                    else
+                    {
+                        <MudTable Items="_selectedFile.Subscriptions" Dense="true" Elevation="0">
+                            <HeaderContent>
+                                <MudTh>پکیج</MudTh>
+                                <MudTh>پایان</MudTh>
+                                <MudTh>باقیمانده</MudTh>
+                                <MudTh>پرداختی</MudTh>
+                            </HeaderContent>
+                            <RowTemplate>
+                                <MudTd>@context.PlanTitle</MudTd>
+                                <MudTd>@PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDate(context.EndDate))</MudTd>
+                                <MudTd>@PersianDateHelper.ToPersianDigits(context.RemainingSessions.ToString()) از @PersianDateHelper.ToPersianDigits(context.TotalSessions.ToString())</MudTd>
+                                <MudTd>@PersianDateHelper.ToPersianDigits(context.PaidAmountIrr.ToString("N0"))</MudTd>
+                            </RowTemplate>
+                        </MudTable>
+                    }
+                </MudPaper>
+            </MudStack>
+        </div>
+    </div>
+}
+
+@if (_renewMember is not null)
+{
+    <div class="clubos-modal-backdrop" @onclick="CloseRenewModal">
+        <div class="clubos-modal-card" @onclick:stopPropagation="true">
+            <MudStack Spacing="3">
+                <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+                    <MudText Typo="Typo.h6" Style="font-weight:800;">ثبت / تمدید شهریه برای @_renewMember.FullName</MudText>
+                    <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" OnClick="CloseRenewModal" />
+                </MudStack>
+
+                @if (_renewMember.UnsettledGraceCount > 0)
+                {
+                    <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true">
+                        این عضو دارای @PersianDateHelper.ToPersianDigits(_renewMember.TotalGraceDaysTaken.ToString()) روز مهلت موقت تسویه‌نشده است که با ثبت این شهریه به‌صورت خودکار تسویه می‌شود.
+                    </MudAlert>
+                }
+
+                <MudSelect T="int" @bind-Value="_selectedPlanId" Label="انتخاب پکیج شهریه" Variant="Variant.Outlined" Margin="Margin.Dense">
+                    @foreach (var p in _plans)
+                    {
+                        <MudSelectItem Value="@p.Id">
+                            @p.Title (@PersianDateHelper.ToPersianDigits(p.DurationDays.ToString()) روز / @PersianDateHelper.ToPersianDigits(p.TotalSessions.ToString()) جلسه - @PersianDateHelper.ToPersianDigits(p.PriceIrr.ToString("N0")) ریال)
+                        </MudSelectItem>
+                    }
+                </MudSelect>
+
+                <MudNumericField @bind-Value="_paidAmount" Label="مبلغ پرداختی (ریال)" Variant="Variant.Outlined" Margin="Margin.Dense" />
+
+                <MudSelect T="PaymentMethod" @bind-Value="_paymentMethod" Label="روش پرداخت" Variant="Variant.Outlined" Margin="Margin.Dense">
+                    <MudSelectItem Value="PaymentMethod.CardPos">کارت‌خوان (POS)</MudSelectItem>
+                    <MudSelectItem Value="PaymentMethod.Cash">نقدی</MudSelectItem>
+                    <MudSelectItem Value="PaymentMethod.BankTransfer">کارت‌به‌کارت</MudSelectItem>
+                </MudSelect>
+
+                <MudStack Row="true" Justify="Justify.FlexEnd" Spacing="2">
+                    <MudButton Variant="Variant.Text" OnClick="CloseRenewModal">انصراف</MudButton>
+                    <MudButton Variant="Variant.Filled" Color="Color.Success" OnClick="ConfirmRenewAsync">ثبت شهریه و تسویه مهلت</MudButton>
+                </MudStack>
+            </MudStack>
+        </div>
+    </div>
+}
+
 @code {
     private bool _loading = true;
     private bool _showCreate;
+    private string _filter = "all";
     private string? _search;
     private string _firstName = string.Empty;
     private string _lastName = string.Empty;
     private string? _phone;
     private string? _cardNumber;
     private Gender _gender = Gender.Male;
-    private IReadOnlyList<MemberListItemDto> _members = Array.Empty<MemberListItemDto>();
 
-    protected override async Task OnInitializedAsync() => await LoadAsync();
+    private IReadOnlyList<MemberListItemDto> _members = Array.Empty<MemberListItemDto>();
+    private IReadOnlyList<MembershipPlan> _plans = Array.Empty<MembershipPlan>();
+
+    private MemberFileDto? _selectedFile;
+    private int _customGraceDays = 1;
+    private string _graceReason = "مهلت موقت پرداخت شهریه";
+
+    private MemberListItemDto? _renewMember;
+    private int _selectedPlanId;
+    private long _paidAmount;
+    private PaymentMethod _paymentMethod = PaymentMethod.CardPos;
+
+    private IEnumerable<MemberListItemDto> FilteredMembers => _members.Where(m => _filter switch
+    {
+        "expired" => m.IsSubscriptionExpired,
+        "grace" => m.HasActiveGraceExtension || m.UnsettledGraceCount > 0,
+        _ => true
+    });
+
+    protected override async Task OnInitializedAsync()
+    {
+        _plans = await ReceptionService.GetMembershipPlansAsync();
+        await LoadAsync();
+    }
 
     private async Task LoadAsync()
     {
@@ -133,6 +397,80 @@
         catch (Exception ex)
         {
             Snackbar.Add(ex.Message, Severity.Warning);
+        }
+    }
+
+    private async Task QuickGraceAsync(int memberId, int days)
+    {
+        try
+        {
+            var rec = await ReceptionService.GrantGraceExtensionAsync(new GrantGraceExtensionRequest(
+                memberId, days, days, $"مهلت موقت {days} روزه برای پرداخت شهریه"));
+            Snackbar.Add($"{days} روز مهلت موقت تا {PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDate(rec.NewEndDate))} در پرونده ثبت شد.", Severity.Warning);
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+    }
+
+    private async Task OpenMemberFileAsync(int memberId)
+    {
+        _customGraceDays = 1;
+        _graceReason = "مهلت موقت پرداخت شهریه";
+        _selectedFile = await ReceptionService.GetMemberFileAsync(memberId);
+    }
+
+    private void CloseMemberFile() => _selectedFile = null;
+
+    private async Task GrantGraceFromDrawerAsync(int days)
+    {
+        if (_selectedFile is null) return;
+        try
+        {
+            var rec = await ReceptionService.GrantGraceExtensionAsync(new GrantGraceExtensionRequest(
+                _selectedFile.Id, days, days, _graceReason));
+            Snackbar.Add($"{days} روز مهلت موقت تا {PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDate(rec.NewEndDate))} در پرونده عضو ثبت شد.", Severity.Success);
+            _selectedFile = await ReceptionService.GetMemberFileAsync(_selectedFile.Id);
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Warning);
+        }
+    }
+
+    private void OpenRenewModal(MemberListItemDto member)
+    {
+        _renewMember = member;
+        var defaultPlan = _plans.FirstOrDefault();
+        _selectedPlanId = defaultPlan?.Id ?? 0;
+        _paidAmount = defaultPlan?.PriceIrr ?? 0;
+        _paymentMethod = PaymentMethod.CardPos;
+    }
+
+    private void CloseRenewModal() => _renewMember = null;
+
+    private async Task ConfirmRenewAsync()
+    {
+        if (_renewMember is null || _selectedPlanId <= 0) return;
+        try
+        {
+            await ReceptionService.AssignSubscriptionAsync(new AssignSubscriptionRequest(
+                _renewMember.Id, _selectedPlanId, _paidAmount, 0, _paymentMethod));
+            Snackbar.Add($"شهریه برای {_renewMember.FullName} ثبت و مهلت‌های قبلی تسویه شد.", Severity.Success);
+            var refreshedId = _renewMember.Id;
+            _renewMember = null;
+            await LoadAsync();
+            if (_selectedFile?.Id == refreshedId)
+            {
+                _selectedFile = await ReceptionService.GetMemberFileAsync(refreshedId);
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
         }
     }
 }

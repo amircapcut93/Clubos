@@ -43,6 +43,25 @@ public sealed class Member
     public ICollection<AttendanceRecord> Attendances { get; set; } = new List<AttendanceRecord>();
     public ICollection<LockerAssignment> LockerAssignments { get; set; } = new List<LockerAssignment>();
     public ICollection<PaymentTransaction> Payments { get; set; } = new List<PaymentTransaction>();
+    public ICollection<GraceExtensionRecord> GraceExtensions { get; set; } = new List<GraceExtensionRecord>();
+}
+
+public sealed class GraceExtensionRecord
+{
+    public long Id { get; set; }
+    public int MemberId { get; set; }
+    public Member? Member { get; set; }
+    public int? SubscriptionId { get; set; }
+    public MemberSubscription? Subscription { get; set; }
+    public int DaysAdded { get; set; }
+    public int SessionsAdded { get; set; }
+    public DateTime PreviousEndDate { get; set; }
+    public DateTime NewEndDate { get; set; }
+    public string Reason { get; set; } = "مهلت موقت پرداخت شهریه";
+    public string GrantedBy { get; set; } = "Reception";
+    public DateTime GrantedAtUtc { get; set; } = DateTime.UtcNow;
+    public bool IsSettled { get; set; }
+    public DateTime? SettledAtUtc { get; set; }
 }
 
 public sealed class MembershipPlan

@@ -50,7 +50,54 @@ public sealed record MemberListItemDto(
     MemberStatus Status,
     int RemainingSessions,
     DateTime? SubscriptionEndDate,
+    bool IsSubscriptionExpired,
+    bool HasActiveGraceExtension,
+    int TotalGraceDaysTaken,
+    int UnsettledGraceCount,
     long DebtAmountIrr);
+
+public sealed record GraceExtensionItemDto(
+    long Id,
+    int DaysAdded,
+    int SessionsAdded,
+    DateTime PreviousEndDate,
+    DateTime NewEndDate,
+    string Reason,
+    string GrantedBy,
+    DateTime GrantedAtUtc,
+    bool IsSettled,
+    DateTime? SettledAtUtc);
+
+public sealed record SubscriptionItemDto(
+    int Id,
+    string PlanTitle,
+    DateTime StartDate,
+    DateTime EndDate,
+    int TotalSessions,
+    int UsedSessions,
+    int RemainingSessions,
+    long TotalAmountIrr,
+    long PaidAmountIrr,
+    long DebtAmountIrr,
+    SubscriptionStatus Status);
+
+public sealed record MemberFileDto(
+    int Id,
+    string MemberCode,
+    string FullName,
+    string? PhoneNumber,
+    string? NationalCode,
+    string? CardNumber,
+    Gender Gender,
+    MemberStatus Status,
+    string? Notes,
+    bool IsSubscriptionExpired,
+    bool HasActiveGraceExtension,
+    int TotalGraceDaysTaken,
+    int UnsettledGraceCount,
+    IReadOnlyList<SubscriptionItemDto> Subscriptions,
+    IReadOnlyList<GraceExtensionItemDto> GraceExtensions,
+    IReadOnlyList<RecentAttendanceItemDto> RecentAttendances);
 
 public sealed record CreateMemberRequest(
     string FirstName,
@@ -60,6 +107,19 @@ public sealed record CreateMemberRequest(
     string? CardNumber,
     Gender Gender,
     string? Notes);
+
+public sealed record AssignSubscriptionRequest(
+    int MemberId,
+    int PlanId,
+    long PaidAmountIrr,
+    long DiscountIrr,
+    PaymentMethod Method);
+
+public sealed record GrantGraceExtensionRequest(
+    int MemberId,
+    int DaysAdded,
+    int SessionsAdded = 1,
+    string? Reason = null);
 
 public sealed record BrandProfileUpdateRequest(
     string ClubName,

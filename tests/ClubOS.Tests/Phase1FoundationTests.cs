@@ -209,6 +209,28 @@ public sealed class Phase1FoundationTests
         var locker5ReEnabled = (await reception.GetAllLockerTilesAsync()).Single(t => t.LockerNumber == 5);
         Assert.True(locker5ReEnabled.IsEnabled);
         Assert.Equal(LockerState.Available, locker5ReEnabled.State);
+
+        // Expired member grace extension (+2 days) -> persisted in member file -> settled on renewal
+        var grace = await reception.GrantGraceExtensionAsync(new GrantGraceExtensionRequest(created.Id, 2, 2, "پرداخت پس‌فردا"));
+        Assert.Equal(2, grace.DaysAdded);
+        Assert.False(grace.IsSettled);
+
+        var fileAfterGrace = await reception.GetMemberFileAsync(created.Id);
+        Assert.NotNull(fileAfterGrace);
+        Assert.True(fileAfterGrace!.HasActiveGraceExtension);
+        Assert.Equal(2, fileAfterGrace.TotalGraceDaysTaken);
+        Assert.Equal(1, fileAfterGrace.UnsettledGraceCount);
+        Assert.Single(fileAfterGrace.GraceExtensions);
+
+        var plans = await reception.GetMembershipPlansAsync();
+        Assert.NotEmpty(plans);
+        await reception.AssignSubscriptionAsync(new AssignSubscriptionRequest(created.Id, plans[0].Id, plans[0].PriceIrr, 0, PaymentMethod.CardPos));
+
+        var fileAfterRenew = await reception.GetMemberFileAsync(created.Id);
+        Assert.NotNull(fileAfterRenew);
+        Assert.Equal(0, fileAfterRenew!.UnsettledGraceCount);
+        Assert.Equal(2, fileAfterRenew.TotalGraceDaysTaken);
+        Assert.True(fileAfterRenew.GraceExtensions[0].IsSettled);
     }
 
     [Fact]

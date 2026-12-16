@@ -21,6 +21,7 @@ public sealed class ClubOsDbContext : DbContext
     public DbSet<PaymentTransaction> PaymentTransactions => Set<PaymentTransaction>();
     public DbSet<HardwareDevice> HardwareDevices => Set<HardwareDevice>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
+    public DbSet<GraceExtensionRecord> GraceExtensionRecords => Set<GraceExtensionRecord>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -156,6 +157,17 @@ public sealed class ClubOsDbContext : DbContext
             e.Property(x => x.Actor).HasMaxLength(80).IsRequired();
             e.Property(x => x.Details).HasMaxLength(1000);
             e.HasIndex(x => x.CreatedAtUtc);
+        });
+
+        modelBuilder.Entity<GraceExtensionRecord>(e =>
+        {
+            e.ToTable("GraceExtensionRecords");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Reason).HasMaxLength(300).IsRequired();
+            e.Property(x => x.GrantedBy).HasMaxLength(80).IsRequired();
+            e.HasOne(x => x.Member).WithMany(m => m.GraceExtensions).HasForeignKey(x => x.MemberId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Subscription).WithMany().HasForeignKey(x => x.SubscriptionId).OnDelete(DeleteBehavior.NoAction);
+            e.HasIndex(x => new { x.MemberId, x.GrantedAtUtc });
         });
     }
 }

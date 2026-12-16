@@ -204,7 +204,11 @@ public sealed class ReceptionService : IReceptionService
     {
         await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
 
-        var membersQuery = db.Members.AsNoTracking().Include(m => m.Subscriptions).AsQueryable();
+        var membersQuery = db.Members
+            .AsNoTracking()
+            .Include(m => m.Subscriptions)
+            .Include(m => m.GraceExtensions)
+            .AsQueryable();
 
         if (!string.IsNullOrWhiteSpace(query))
         {
@@ -222,13 +226,23 @@ public sealed class ReceptionService : IReceptionService
             .Take(Math.Clamp(maxRows, 1, 200))
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
+        var today = DateTime.Today;
         return members.Select(m =>
         {
-            var activeSub = m.Subscriptions
-                .Where(s => s.Status == SubscriptionStatus.Active)
+            var latestSub = m.Subscriptions
                 .OrderByDescending(s => s.EndDate)
+                .ThenByDescending(s => s.Id)
                 .FirstOrDefault();
 
+            var remaining = latestSub?.RemainingSessions ?? 0;
+            var isExpired = latestSub is null
+                || latestSub.EndDate.Date < today
+                || remaining <= 0
+                || latestSub.Status is SubscriptionStatus.Expired or SubscriptionStatus.Completed or SubscriptionStatus.Cancelled;
+
+            var unsettledGraces = m.GraceExtensions.Where(g => !g.IsSettled).ToList();
+            var hasActiveGrace = unsettledGraces.Any(g => g.NewEndDate.Date >= today);
+            var totalGraceDays = m.GraceExtensions.Sum(g => g.DaysAdded);
             var totalDebt = m.Subscriptions.Sum(s => s.DebtAmountIrr);
 
             return new MemberListItemDto(
@@ -239,10 +253,277 @@ public sealed class ReceptionService : IReceptionService
                 m.CardNumber,
                 m.FingerprintSlotId.HasValue || (m.FingerprintTemplate is { Length: > 0 }),
                 m.Status,
-                activeSub?.RemainingSessions ?? 0,
-                activeSub?.EndDate,
+                remaining,
+                latestSub?.EndDate,
+                isExpired,
+                hasActiveGrace,
+                totalGraceDays,
+                unsettledGraces.Count,
                 totalDebt);
         }).ToList();
+    }
+
+    public async Task<IReadOnlyList<MembershipPlan>> GetMembershipPlansAsync(CancellationToken cancellationToken = default)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        return await db.MembershipPlans
+            .AsNoTracking()
+            .Where(p => p.IsActive)
+            .OrderBy(p => p.PriceIrr)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<MemberFileDto?> GetMemberFileAsync(int memberId, CancellationToken cancellationToken = default)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+
+        var member = await db.Members
+            .AsNoTracking()
+            .Include(m => m.Subscriptions).ThenInclude(s => s.Plan)
+            .Include(m => m.GraceExtensions)
+            .Include(m => m.Attendances)
+            .FirstOrDefaultAsync(m => m.Id == memberId, cancellationToken).ConfigureAwait(false);
+
+        if (member is null)
+        {
+            return null;
+        }
+
+        var today = DateTime.Today;
+        var orderedSubs = member.Subscriptions
+            .OrderByDescending(s => s.EndDate)
+            .ThenByDescending(s => s.Id)
+            .ToList();
+
+        var latestSub = orderedSubs.FirstOrDefault();
+        var isExpired = latestSub is null
+            || latestSub.EndDate.Date < today
+            || latestSub.RemainingSessions <= 0
+            || latestSub.Status is SubscriptionStatus.Expired or SubscriptionStatus.Completed or SubscriptionStatus.Cancelled;
+
+        var orderedGraces = member.GraceExtensions
+            .OrderByDescending(g => g.GrantedAtUtc)
+            .ToList();
+
+        var unsettledCount = orderedGraces.Count(g => !g.IsSettled);
+        var hasActiveGrace = orderedGraces.Any(g => !g.IsSettled && g.NewEndDate.Date >= today);
+
+        return new MemberFileDto(
+            member.Id,
+            member.MemberCode,
+            member.FullName,
+            member.PhoneNumber,
+            member.NationalCode,
+            member.CardNumber,
+            member.Gender,
+            member.Status,
+            member.Notes,
+            isExpired,
+            hasActiveGrace,
+            orderedGraces.Sum(g => g.DaysAdded),
+            unsettledCount,
+            orderedSubs.Select(s => new SubscriptionItemDto(
+                s.Id,
+                s.Plan?.Title ?? "اشتراک آزاد",
+                s.StartDate,
+                s.EndDate,
+                s.TotalSessions,
+                s.UsedSessions,
+                s.RemainingSessions,
+                s.TotalAmountIrr,
+                s.PaidAmountIrr,
+                s.DebtAmountIrr,
+                s.Status)).ToList(),
+            orderedGraces.Select(g => new GraceExtensionItemDto(
+                g.Id,
+                g.DaysAdded,
+                g.SessionsAdded,
+                g.PreviousEndDate,
+                g.NewEndDate,
+                g.Reason,
+                g.GrantedBy,
+                g.GrantedAtUtc,
+                g.IsSettled,
+                g.SettledAtUtc)).ToList(),
+            member.Attendances
+                .OrderByDescending(a => a.EnteredAtUtc)
+                .Take(15)
+                .Select(a => new RecentAttendanceItemDto(
+                    a.Id,
+                    member.MemberCode,
+                    member.FullName,
+                    a.LockerNumber,
+                    a.RemainingSessionsSnapshot,
+                    a.EnteredAtUtc,
+                    a.ExitedAtUtc,
+                    a.Direction,
+                    a.IsBlocked,
+                    a.BlockReason)).ToList());
+    }
+
+    public async Task<MemberSubscription> AssignSubscriptionAsync(AssignSubscriptionRequest request, CancellationToken cancellationToken = default)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+
+        var member = await db.Members
+            .Include(m => m.GraceExtensions)
+            .FirstOrDefaultAsync(m => m.Id == request.MemberId, cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidOperationException("عضو انتخاب‌شده یافت نشد.");
+
+        var plan = await db.MembershipPlans.FirstOrDefaultAsync(p => p.Id == request.PlanId, cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidOperationException("پکیج شهریه انتخاب‌شده یافت نشد.");
+
+        var start = DateTime.Today;
+        var end = start.AddDays(Math.Max(1, plan.DurationDays));
+
+        var sub = new MemberSubscription
+        {
+            MemberId = member.Id,
+            PlanId = plan.Id,
+            StartDate = start,
+            EndDate = end,
+            TotalSessions = plan.TotalSessions,
+            UsedSessions = 0,
+            TotalAmountIrr = plan.PriceIrr,
+            DiscountIrr = Math.Max(0, request.DiscountIrr),
+            PaidAmountIrr = Math.Max(0, request.PaidAmountIrr),
+            Status = SubscriptionStatus.Active,
+            CreatedAtUtc = DateTime.UtcNow
+        };
+
+        db.MemberSubscriptions.Add(sub);
+        member.Status = MemberStatus.Active;
+        member.UpdatedAtUtc = DateTime.UtcNow;
+
+        var nowUtc = DateTime.UtcNow;
+        var settledCount = 0;
+        foreach (var grace in member.GraceExtensions.Where(g => !g.IsSettled))
+        {
+            grace.IsSettled = true;
+            grace.SettledAtUtc = nowUtc;
+            settledCount++;
+        }
+
+        if (request.PaidAmountIrr > 0)
+        {
+            db.PaymentTransactions.Add(new PaymentTransaction
+            {
+                MemberId = member.Id,
+                AmountIrr = request.PaidAmountIrr,
+                Method = request.Method,
+                Category = PaymentCategory.MembershipFee,
+                Description = $"پرداخت شهریه ({plan.Title})",
+                PaidAtUtc = nowUtc
+            });
+        }
+
+        db.AuditLogs.Add(new AuditLog
+        {
+            Category = "Subscription",
+            Action = "SubscriptionAssigned",
+            Details = $"ثبت اشتراک {plan.Title} برای {member.FullName} ({member.MemberCode}) | تسویه مهلت‌های قبلی: {settledCount}"
+        });
+
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        return sub;
+    }
+
+    public async Task<GraceExtensionRecord> GrantGraceExtensionAsync(GrantGraceExtensionRequest request, CancellationToken cancellationToken = default)
+    {
+        if (request.DaysAdded < 1 || request.DaysAdded > 7)
+        {
+            throw new ArgumentOutOfRangeException(nameof(request.DaysAdded), "تعداد روزهای مهلت موقت باید بین ۱ تا ۷ روز باشد.");
+        }
+
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+
+        var member = await db.Members
+            .Include(m => m.Subscriptions)
+            .FirstOrDefaultAsync(m => m.Id == request.MemberId, cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidOperationException("عضو انتخاب‌شده یافت نشد.");
+
+        var today = DateTime.Today;
+        var latestSub = member.Subscriptions
+            .OrderByDescending(s => s.EndDate)
+            .ThenByDescending(s => s.Id)
+            .FirstOrDefault();
+
+        DateTime previousEndDate;
+        DateTime newEndDate;
+        var sessionsToAdd = Math.Max(0, request.SessionsAdded);
+
+        if (latestSub is null)
+        {
+            previousEndDate = today.AddDays(-1);
+            newEndDate = today.AddDays(request.DaysAdded);
+            latestSub = new MemberSubscription
+            {
+                MemberId = member.Id,
+                StartDate = today,
+                EndDate = newEndDate,
+                TotalSessions = Math.Max(1, sessionsToAdd == 0 ? request.DaysAdded : sessionsToAdd),
+                UsedSessions = 0,
+                TotalAmountIrr = 0,
+                PaidAmountIrr = 0,
+                Status = SubscriptionStatus.Active,
+                CreatedAtUtc = DateTime.UtcNow
+            };
+            db.MemberSubscriptions.Add(latestSub);
+            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            sessionsToAdd = latestSub.TotalSessions;
+        }
+        else
+        {
+            previousEndDate = latestSub.EndDate.Date;
+            var baseDate = previousEndDate >= today ? previousEndDate : today;
+            newEndDate = baseDate.AddDays(request.DaysAdded);
+            latestSub.EndDate = newEndDate;
+
+            if (latestSub.RemainingSessions <= 0)
+            {
+                var added = Math.Max(1, sessionsToAdd == 0 ? request.DaysAdded : sessionsToAdd);
+                latestSub.TotalSessions += added;
+                sessionsToAdd = added;
+            }
+            else if (sessionsToAdd > 0)
+            {
+                latestSub.TotalSessions += sessionsToAdd;
+            }
+
+            latestSub.Status = SubscriptionStatus.Active;
+        }
+
+        member.Status = MemberStatus.Active;
+        member.UpdatedAtUtc = DateTime.UtcNow;
+
+        var reason = string.IsNullOrWhiteSpace(request.Reason)
+            ? $"مهلت موقت {request.DaysAdded} روزه برای پرداخت شهریه"
+            : request.Reason.Trim();
+
+        var record = new GraceExtensionRecord
+        {
+            MemberId = member.Id,
+            SubscriptionId = latestSub.Id,
+            DaysAdded = request.DaysAdded,
+            SessionsAdded = sessionsToAdd,
+            PreviousEndDate = previousEndDate,
+            NewEndDate = newEndDate,
+            Reason = reason,
+            GrantedBy = "Reception",
+            GrantedAtUtc = DateTime.UtcNow,
+            IsSettled = false
+        };
+
+        db.GraceExtensionRecords.Add(record);
+        db.AuditLogs.Add(new AuditLog
+        {
+            Category = "GraceExtension",
+            Action = "GraceDaysGranted",
+            Details = $"ثبت {request.DaysAdded} روز مهلت موقت (+{sessionsToAdd} جلسه) برای {member.FullName} ({member.MemberCode}) تا {newEndDate:yyyy-MM-dd} | علت: {reason}"
+        });
+
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        return record;
     }
 
     public async Task<Member> CreateMemberAsync(CreateMemberRequest request, CancellationToken cancellationToken = default)
