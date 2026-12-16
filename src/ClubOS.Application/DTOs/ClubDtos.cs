@@ -99,6 +99,12 @@ public sealed record MemberFileDto(
     IReadOnlyList<GraceExtensionItemDto> GraceExtensions,
     IReadOnlyList<RecentAttendanceItemDto> RecentAttendances);
 
+public sealed record FingerprintEnrollmentInput(
+    int SlotIndex,
+    string FingerLabel,
+    int? TerminalFingerprintId = null,
+    byte[]? TemplateBytes = null);
+
 public sealed record CreateMemberRequest(
     string FirstName,
     string LastName,
@@ -106,7 +112,8 @@ public sealed record CreateMemberRequest(
     string? NationalCode,
     string? CardNumber,
     Gender Gender,
-    string? Notes);
+    string? Notes,
+    IReadOnlyList<FingerprintEnrollmentInput>? Fingerprints = null);
 
 public sealed record AssignSubscriptionRequest(
     int MemberId,

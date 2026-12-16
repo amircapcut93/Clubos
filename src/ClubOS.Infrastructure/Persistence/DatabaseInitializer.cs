@@ -36,6 +36,22 @@ public static class DatabaseInitializer
                     );
                     CREATE INDEX [IX_GraceExtensionRecords_MemberId_GrantedAtUtc] ON [dbo].[GraceExtensionRecords] ([MemberId], [GrantedAtUtc]);
                 END
+
+                IF OBJECT_ID(N'dbo.MemberFingerprints', N'U') IS NULL
+                BEGIN
+                    CREATE TABLE [dbo].[MemberFingerprints] (
+                        [Id] INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+                        [MemberId] INT NOT NULL,
+                        [SlotIndex] INT NOT NULL,
+                        [FingerLabel] NVARCHAR(80) NOT NULL,
+                        [TerminalFingerprintId] INT NULL,
+                        [TemplateBytes] VARBINARY(MAX) NULL,
+                        [EnrolledAtUtc] DATETIME2 NOT NULL,
+                        CONSTRAINT [FK_MemberFingerprints_Members] FOREIGN KEY ([MemberId]) REFERENCES [dbo].[Members]([Id]) ON DELETE CASCADE
+                    );
+                    CREATE UNIQUE INDEX [IX_MemberFingerprints_MemberId_SlotIndex] ON [dbo].[MemberFingerprints] ([MemberId], [SlotIndex]);
+                    CREATE UNIQUE INDEX [IX_MemberFingerprints_TerminalFingerprintId] ON [dbo].[MemberFingerprints] ([TerminalFingerprintId]) WHERE [TerminalFingerprintId] IS NOT NULL;
+                END
                 """, cancellationToken).ConfigureAwait(false);
         }
 

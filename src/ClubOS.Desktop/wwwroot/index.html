@@ -21,6 +21,45 @@
         <a href="" class="reload">بارگذاری مجدد</a>
     </div>
 
+    <script>
+        // Instant Enter-to-Next-Field navigation for fast reception forms
+        document.addEventListener('keydown', function (e) {
+            if (e.key !== 'Enter' || e.shiftKey || e.ctrlKey || e.altKey) return;
+            const target = e.target;
+            if (!target) return;
+
+            const form = target.closest('[data-enter-form]');
+            if (!form) return;
+
+            const host = target.closest('[data-enter-step]');
+            if (!host) return;
+
+            const currentStep = parseInt(host.getAttribute('data-enter-step'), 10);
+            if (isNaN(currentStep)) return;
+
+            e.preventDefault();
+
+            const allHosts = Array.from(form.querySelectorAll('[data-enter-step]'))
+                .map(el => ({ el, step: parseInt(el.getAttribute('data-enter-step'), 10) }))
+                .filter(x => !isNaN(x.step) && x.step > currentStep)
+                .sort((a, b) => a.step - b.step);
+
+            for (const item of allHosts) {
+                const focusable = item.el.matches('input, textarea, button, select')
+                    ? item.el
+                    : item.el.querySelector('input:not([disabled]):not([type="hidden"]), textarea:not([disabled]), button:not([disabled])');
+
+                if (focusable && focusable.offsetParent !== null) {
+                    focusable.focus();
+                    if (typeof focusable.select === 'function' && focusable.tagName === 'INPUT') {
+                        focusable.select();
+                    }
+                    return;
+                }
+            }
+        }, true);
+    </script>
+
     <script src="_framework/blazor.webview.js"></script>
     <script src="_content/MudBlazor/MudBlazor.min.js"></script>
 </body>

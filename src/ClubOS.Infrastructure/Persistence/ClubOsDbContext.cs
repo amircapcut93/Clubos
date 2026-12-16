@@ -22,6 +22,7 @@ public sealed class ClubOsDbContext : DbContext
     public DbSet<HardwareDevice> HardwareDevices => Set<HardwareDevice>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
     public DbSet<GraceExtensionRecord> GraceExtensionRecords => Set<GraceExtensionRecord>();
+    public DbSet<MemberFingerprint> MemberFingerprints => Set<MemberFingerprint>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -168,6 +169,16 @@ public sealed class ClubOsDbContext : DbContext
             e.HasOne(x => x.Member).WithMany(m => m.GraceExtensions).HasForeignKey(x => x.MemberId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne(x => x.Subscription).WithMany().HasForeignKey(x => x.SubscriptionId).OnDelete(DeleteBehavior.NoAction);
             e.HasIndex(x => new { x.MemberId, x.GrantedAtUtc });
+        });
+
+        modelBuilder.Entity<MemberFingerprint>(e =>
+        {
+            e.ToTable("MemberFingerprints");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.FingerLabel).HasMaxLength(80).IsRequired();
+            e.HasOne(x => x.Member).WithMany(m => m.Fingerprints).HasForeignKey(x => x.MemberId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(x => new { x.MemberId, x.SlotIndex }).IsUnique();
+            e.HasIndex(x => x.TerminalFingerprintId).IsUnique().HasFilter("[TerminalFingerprintId] IS NOT NULL");
         });
     }
 }

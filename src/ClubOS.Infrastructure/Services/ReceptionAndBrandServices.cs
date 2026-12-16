@@ -208,6 +208,7 @@ public sealed class ReceptionService : IReceptionService
             .AsNoTracking()
             .Include(m => m.Subscriptions)
             .Include(m => m.GraceExtensions)
+            .Include(m => m.Fingerprints)
             .AsQueryable();
 
         if (!string.IsNullOrWhiteSpace(query))
@@ -251,7 +252,7 @@ public sealed class ReceptionService : IReceptionService
                 m.FullName,
                 m.PhoneNumber,
                 m.CardNumber,
-                m.FingerprintSlotId.HasValue || (m.FingerprintTemplate is { Length: > 0 }),
+                m.FingerprintSlotId.HasValue || (m.FingerprintTemplate is { Length: > 0 }) || m.Fingerprints.Count > 0,
                 m.Status,
                 remaining,
                 latestSub?.EndDate,
@@ -552,15 +553,70 @@ public sealed class ReceptionService : IReceptionService
         };
 
         db.Members.Add(member);
+
+        if (request.Fingerprints is { Count: > 0 })
+        {
+            var distinctSlots = request.Fingerprints
+                .Where(f => f.SlotIndex is >= 1 and <= 3)
+                .GroupBy(f => f.SlotIndex)
+                .Select(g => g.First())
+                .OrderBy(f => f.SlotIndex)
+                .ToList();
+
+            var maxTerminalId = await db.MemberFingerprints
+                .MaxAsync(f => (int?)f.TerminalFingerprintId, cancellationToken).ConfigureAwait(false) ?? 1000;
+
+            foreach (var fp in distinctSlots)
+            {
+                var assignedTerminalId = fp.TerminalFingerprintId ?? (++maxTerminalId);
+                member.Fingerprints.Add(new MemberFingerprint
+                {
+                    SlotIndex = fp.SlotIndex,
+                    FingerLabel = string.IsNullOrWhiteSpace(fp.FingerLabel) ? $"انگشت {fp.SlotIndex}" : fp.FingerLabel.Trim(),
+                    TerminalFingerprintId = assignedTerminalId,
+                    TemplateBytes = fp.TemplateBytes,
+                    EnrolledAtUtc = DateTime.UtcNow
+                });
+            }
+
+            var primary = member.Fingerprints.OrderBy(f => f.SlotIndex).FirstOrDefault();
+            if (primary is not null)
+            {
+                member.FingerprintSlotId = primary.TerminalFingerprintId;
+                member.FingerprintTemplate = primary.TemplateBytes;
+            }
+        }
+
         db.AuditLogs.Add(new AuditLog
         {
             Category = "Members",
             Action = "MemberCreated",
-            Details = $"عضو جدید ثبت شد: {member.MemberCode} ({member.FullName})"
+            Details = $"عضو جدید ثبت شد: {member.MemberCode} ({member.FullName}) | اثرانگشت: {member.Fingerprints.Count}"
         });
 
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         return member;
+    }
+
+    public async Task<Member?> FindMemberByFingerprintIdAsync(int terminalFingerprintId, CancellationToken cancellationToken = default)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+
+        var fp = await db.MemberFingerprints
+            .AsNoTracking()
+            .Include(x => x.Member)
+            .FirstOrDefaultAsync(x => x.TerminalFingerprintId == terminalFingerprintId, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (fp?.Member is not null)
+        {
+            return fp.Member;
+        }
+
+        return await db.Members
+            .AsNoTracking()
+            .FirstOrDefaultAsync(m => m.FingerprintSlotId == terminalFingerprintId, cancellationToken)
+            .ConfigureAwait(false);
     }
 
     public async Task<LockerCommandResult> OpenLockerByNumberAsync(int lockerNumber, CancellationToken cancellationToken = default)

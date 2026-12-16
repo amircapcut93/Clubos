@@ -44,6 +44,19 @@ public sealed class Member
     public ICollection<LockerAssignment> LockerAssignments { get; set; } = new List<LockerAssignment>();
     public ICollection<PaymentTransaction> Payments { get; set; } = new List<PaymentTransaction>();
     public ICollection<GraceExtensionRecord> GraceExtensions { get; set; } = new List<GraceExtensionRecord>();
+    public ICollection<MemberFingerprint> Fingerprints { get; set; } = new List<MemberFingerprint>();
+}
+
+public sealed class MemberFingerprint
+{
+    public int Id { get; set; }
+    public int MemberId { get; set; }
+    public Member? Member { get; set; }
+    public int SlotIndex { get; set; } // 1, 2, or 3
+    public string FingerLabel { get; set; } = "انگشت اول";
+    public int? TerminalFingerprintId { get; set; }
+    public byte[]? TemplateBytes { get; set; }
+    public DateTime EnrolledAtUtc { get; set; } = DateTime.UtcNow;
 }
 
 public sealed class GraceExtensionRecord

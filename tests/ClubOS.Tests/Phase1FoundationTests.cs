@@ -169,8 +169,23 @@ public sealed class Phase1FoundationTests
         Assert.Equal(84, summary.TotalEnabledLockersCount);
 
         var created = await reception.CreateMemberAsync(new CreateMemberRequest(
-            "آرش", "رادمنش", "09120000000", null, "100200300", Gender.Male, "تست فاز ۱"));
+            "آرش", "رادمنش", "09120000000", null, "100200300", Gender.Male, "تست فاز ۱",
+            new[]
+            {
+                new FingerprintEnrollmentInput(1, "شست راست", 501, new byte[498]),
+                new FingerprintEnrollmentInput(2, "اشاره راست", 502, new byte[498]),
+                new FingerprintEnrollmentInput(3, "اشاره چپ", 503, new byte[498])
+            }));
         Assert.StartsWith("M-", created.MemberCode);
+        Assert.Equal(3, created.Fingerprints.Count);
+
+        // Verify ANY of the 3 distinct fingerprints resolves to the exact same member account
+        var match1 = await reception.FindMemberByFingerprintIdAsync(501);
+        var match2 = await reception.FindMemberByFingerprintIdAsync(502);
+        var match3 = await reception.FindMemberByFingerprintIdAsync(503);
+        Assert.Equal(created.Id, match1?.Id);
+        Assert.Equal(created.Id, match2?.Id);
+        Assert.Equal(created.Id, match3?.Id);
 
         var found = await reception.SearchMembersAsync("آرش");
         Assert.Single(found);

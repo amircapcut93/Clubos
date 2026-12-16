@@ -3,159 +3,320 @@
 @inject ISnackbar Snackbar
 @inject NavigationManager Navigation
 
-<MudStack Spacing="3">
-    <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Wrap="Wrap.Wrap" Spacing="2">
-        <MudStack Spacing="0">
-            <MudText Typo="Typo.h5" Style="font-weight:800;">ثبت عضو جدید</MudText>
-            <MudText Typo="Typo.body2" Style="color:#94A3B8;">
-                تشکیل پرونده کامل عضو جدید، ثبت اثرانگشت/کارت و فعال‌سازی هم‌زمان شهریه اولیه
-            </MudText>
-        </MudStack>
-        <MudButton Variant="Variant.Outlined" Color="Color.Default" StartIcon="@Icons.Material.Filled.ArrowForward" Href="/members">
-            بازگشت به فهرست اعضا
-        </MudButton>
-    </MudStack>
+<div data-enter-form>
+    <MudStack Spacing="3">
+        <!-- Hero Studio Header -->
+        <div class="reg-hero">
+            <MudStack Spacing="0">
+                <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                    <MudIcon Icon="@Icons.Material.Filled.PersonAddAlt1" Color="Color.Primary" Size="Size.Medium" />
+                    <MudText Typo="Typo.h5" Style="font-weight:900;">ثبت عضو جدید</MudText>
+                </MudStack>
+                <MudText Typo="Typo.caption" Style="color:#94A3B8;">
+                    ثبت سریع پرونده عضو، تا ۳ اثرانگشت پشتیبان برای یک حساب و فعال‌سازی هم‌زمان اشتراک
+                </MudText>
+            </MudStack>
 
-    <MudGrid Spacing="3">
-        <!-- Right Column: Photo, Webcam & Biometric Enrollment -->
-        <MudItem xs="12" md="4">
-            <MudStack Spacing="3">
-                <MudPaper Class="pa-4 clubos-panel">
-                    <MudText Typo="Typo.subtitle1" Style="font-weight:800;" Class="mb-3">تصویر پروفایل عضو</MudText>
-                    <div class="new-member-photo-box">
-                        <div class="new-member-avatar">
-                            <MudIcon Icon="@Icons.Material.Filled.PersonAddAlt1" Style="font-size:4.2rem; color:#64748B;" />
-                        </div>
-                        <MudText Typo="Typo.caption" Style="color:#94A3B8; text-align:center;">
-                            @(string.IsNullOrWhiteSpace(_photoLabel) ? "عکسی انتخاب نشده است" : _photoLabel)
-                        </MudText>
-                        <MudStack Row="true" Spacing="2" Class="mt-2" Style="width:100%;">
+            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Wrap="Wrap.Wrap">
+                <span class="reg-kbd-hint">
+                    <MudIcon Icon="@Icons.Material.Filled.KeyboardReturn" Size="Size.Small" />
+                    با کلید Enter خودکار به فیلد بعدی بروید
+                </span>
+                <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Default"
+                           StartIcon="@Icons.Material.Filled.ArrowForward" Href="/members">
+                    فهرست اعضا
+                </MudButton>
+            </MudStack>
+        </div>
+
+        <MudGrid Spacing="3">
+            <!-- Right Column (7 cols): Fast-Entry Identity + Visual Subscription Picker -->
+            <MudItem xs="12" lg="7">
+                <MudStack Spacing="3">
+                    <!-- Section 1: Identity -->
+                    <MudPaper Class="reg-section-card">
+                        <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-3">
+                            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                                <span class="reg-step-num">۱</span>
+                                <MudText Typo="Typo.subtitle1" Style="font-weight:800;">مشخصات فردی عضو</MudText>
+                            </MudStack>
+                            <MudText Typo="Typo.caption" Style="color:#64748B;">فیلدهای ستاره‌دار الزامی هستند</MudText>
+                        </MudStack>
+
+                        <MudGrid Spacing="2">
+                            <MudItem xs="12" sm="6">
+                                <div data-enter-step="1">
+                                    <MudTextField @bind-Value="_firstName" Label="نام" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                                  Required="true" Immediate="true" AutoFocus="true"
+                                                  Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Badge" />
+                                </div>
+                            </MudItem>
+                            <MudItem xs="12" sm="6">
+                                <div data-enter-step="2">
+                                    <MudTextField @bind-Value="_lastName" Label="نام خانوادگی" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                                  Required="true" Immediate="true"
+                                                  Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Person" />
+                                </div>
+                            </MudItem>
+                            <MudItem xs="12" sm="4">
+                                <div data-enter-step="3">
+                                    <MudTextField @bind-Value="_phone" Label="شماره موبایل" Placeholder="0912..." Variant="Variant.Outlined" Margin="Margin.Dense"
+                                                  Immediate="true" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.PhoneIphone" />
+                                </div>
+                            </MudItem>
+                            <MudItem xs="12" sm="4">
+                                <div data-enter-step="4">
+                                    <MudTextField @bind-Value="_nationalCode" Label="کد ملی (اختیاری)" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                                  Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.CreditCard" />
+                                </div>
+                            </MudItem>
+                            <MudItem xs="12" sm="4" Class="d-flex align-center">
+                                <div class="gender-pill-group" style="width:100%;">
+                                    <div class="gender-pill @(_gender == Gender.Male ? "active" : "")" @onclick="() => _gender = Gender.Male">
+                                        <MudIcon Icon="@Icons.Material.Filled.Male" Size="Size.Small" /> آقا
+                                    </div>
+                                    <div class="gender-pill @(_gender == Gender.Female ? "active" : "")" @onclick="() => _gender = Gender.Female">
+                                        <MudIcon Icon="@Icons.Material.Filled.Female" Size="Size.Small" /> خانم
+                                    </div>
+                                </div>
+                            </MudItem>
+                            <MudItem xs="12" sm="5">
+                                <div data-enter-step="5">
+                                    <MudTextField @bind-Value="_cardNumber" Label="شماره کارت RFID (اختیاری)" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                                  Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Nfc" />
+                                </div>
+                            </MudItem>
+                            <MudItem xs="12" sm="7">
+                                <div data-enter-step="6">
+                                    <MudTextField @bind-Value="_notes" Label="یادداشت پرونده (سابقه آسیب، هدف تمرین و...)" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                                  Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Notes" />
+                                </div>
+                            </MudItem>
+                        </MudGrid>
+                    </MudPaper>
+
+                    <!-- Section 2: Initial Subscription & Checkout -->
+                    <MudPaper Class="reg-section-card">
+                        <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-3">
+                            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                                <span class="reg-step-num">۲</span>
+                                <MudText Typo="Typo.subtitle1" Style="font-weight:800;">انتخاب اشتراک و ثبت شهریه اولیه</MudText>
+                            </MudStack>
+                            <MudSwitch @bind-Value="_includeSubscription" Color="Color.Primary" Label="فعال" />
+                        </MudStack>
+
+                        @if (_includeSubscription)
+                        {
+                            <MudStack Spacing="3">
+                                <!-- Visual Selectable Plan Cards -->
+                                <div class="plan-cards-grid">
+                                    @foreach (var p in _plans)
+                                    {
+                                        var isSelected = _selectedPlanId == p.Id;
+                                        <div class="plan-pick-card @(isSelected ? "selected" : "")" @onclick="() => OnPlanChanged(p.Id)">
+                                            <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+                                                <MudText Typo="Typo.body2" Style="font-weight:800;">@p.Title</MudText>
+                                                @if (isSelected)
+                                                {
+                                                    <MudIcon Icon="@Icons.Material.Filled.CheckCircle" Color="Color.Primary" Size="Size.Small" />
+                                                }
+                                            </MudStack>
+                                            <MudText Typo="Typo.caption" Style="color:#94A3B8;">
+                                                @PersianDateHelper.ToPersianDigits(p.DurationDays.ToString()) روز • @PersianDateHelper.ToPersianDigits(p.TotalSessions.ToString()) جلسه
+                                            </MudText>
+                                            <MudText Typo="Typo.subtitle2" Color="@(isSelected ? Color.Primary : Color.Info)" Style="font-weight:900; margin-top:2px;">
+                                                @PersianDateHelper.ToPersianDigits((p.PriceIrr / 10).ToString("N0")) تومان
+                                            </MudText>
+                                        </div>
+                                    }
+                                </div>
+
+                                <!-- Payment Inputs & Method Pills -->
+                                <MudGrid Spacing="2">
+                                    <MudItem xs="12" sm="4">
+                                        <div data-enter-step="7">
+                                            <MudNumericField @bind-Value="_paidToman" Label="پرداختی (تومان)" Min="0" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                                        </div>
+                                    </MudItem>
+                                    <MudItem xs="12" sm="4">
+                                        <div data-enter-step="8">
+                                            <MudNumericField @bind-Value="_discountToman" Label="تخفیف (تومان)" Min="0" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                                        </div>
+                                    </MudItem>
+                                    <MudItem xs="12" sm="4">
+                                        <MudStack Row="true" Spacing="1">
+                                            <MudChip T="string" Size="Size.Small" Color="@(_paymentMethod == PaymentMethod.CardPos ? Color.Primary : Color.Default)"
+                                                     Variant="@(_paymentMethod == PaymentMethod.CardPos ? Variant.Filled : Variant.Outlined)"
+                                                     OnClick="() => _paymentMethod = PaymentMethod.CardPos">کارت‌خوان</MudChip>
+                                            <MudChip T="string" Size="Size.Small" Color="@(_paymentMethod == PaymentMethod.BankTransfer ? Color.Primary : Color.Default)"
+                                                     Variant="@(_paymentMethod == PaymentMethod.BankTransfer ? Variant.Filled : Variant.Outlined)"
+                                                     OnClick="() => _paymentMethod = PaymentMethod.BankTransfer">کارت‌به‌کارت</MudChip>
+                                            <MudChip T="string" Size="Size.Small" Color="@(_paymentMethod == PaymentMethod.Cash ? Color.Primary : Color.Default)"
+                                                     Variant="@(_paymentMethod == PaymentMethod.Cash ? Variant.Filled : Variant.Outlined)"
+                                                     OnClick="() => _paymentMethod = PaymentMethod.Cash">نقدی</MudChip>
+                                        </MudStack>
+                                    </MudItem>
+                                </MudGrid>
+
+                                <!-- Live Checkout Summary -->
+                                <div class="checkout-summary-bar">
+                                    <MudStack Spacing="0">
+                                        <MudText Typo="Typo.caption" Style="color:#94A3B8;">مبلغ قابل پرداخت</MudText>
+                                        <MudText Typo="Typo.body2" Style="font-weight:800;">
+                                            @PersianDateHelper.ToPersianDigits(Math.Max(0, _planPriceToman - _discountToman).ToString("N0")) تومان
+                                        </MudText>
+                                    </MudStack>
+                                    <MudStack Spacing="0">
+                                        <MudText Typo="Typo.caption" Style="color:#94A3B8;">پرداخت فعلی</MudText>
+                                        <MudText Typo="Typo.body2" Color="Color.Primary" Style="font-weight:800;">
+                                            @PersianDateHelper.ToPersianDigits(_paidToman.ToString("N0")) تومان
+                                        </MudText>
+                                    </MudStack>
+                                    <MudStack Spacing="0">
+                                        <MudText Typo="Typo.caption" Style="color:#94A3B8;">مانده بدهی</MudText>
+                                        <MudText Typo="Typo.body2" Color="@(RemainingDebtToman > 0 ? Color.Error : Color.Success)" Style="font-weight:900;">
+                                            @PersianDateHelper.ToPersianDigits(RemainingDebtToman.ToString("N0")) تومان
+                                        </MudText>
+                                    </MudStack>
+                                </div>
+                            </MudStack>
+                        }
+                    </MudPaper>
+                </MudStack>
+            </MudItem>
+
+            <!-- Left Column (5 cols): Live VIP Preview Card + 3-Finger Biometric Deck -->
+            <MudItem xs="12" lg="5">
+                <MudStack Spacing="3">
+                    <!-- Live VIP Member Card & Webcam -->
+                    <div class="vip-member-preview">
+                        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="3">
+                            <div class="vip-avatar-circle">
+                                <MudIcon Icon="@Icons.Material.Filled.Person" Style="font-size:3.4rem; color:#CBD5E1;" />
+                            </div>
+                            <MudStack Spacing="1" Style="flex:1; min-width:0;">
+                                <MudText Typo="Typo.caption" Style="color:#00E5A0; font-weight:700;">کارت عضویت باشگاه</MudText>
+                                <MudText Typo="Typo.h6" Style="font-weight:900; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+                                    @LivePreviewFullName
+                                </MudText>
+                                <MudText Typo="Typo.caption" Style="color:#94A3B8; direction:ltr; text-align:right;">
+                                    @(string.IsNullOrWhiteSpace(_phone) ? "۰۹۱۲-۰۰۰-۰۰۰۰" : _phone)
+                                </MudText>
+                                <MudStack Row="true" Spacing="1" Class="mt-1">
+                                    <MudChip T="string" Size="Size.Small" Color="Color.Info" Variant="Variant.Outlined">
+                                        @(_includeSubscription ? SelectedPlanTitle : "بدون شهریه اولیه")
+                                    </MudChip>
+                                    <MudChip T="string" Size="Size.Small" Color="@(EnrolledFingerCount > 0 ? Color.Success : Color.Default)" Variant="Variant.Filled">
+                                        @PersianDateHelper.ToPersianDigits(EnrolledFingerCount.ToString()) از ۳ انگشت
+                                    </MudChip>
+                                </MudStack>
+                            </MudStack>
+                        </MudStack>
+
+                        <MudStack Row="true" Spacing="2" Class="mt-4">
                             <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" FullWidth="true"
                                        StartIcon="@Icons.Material.Filled.PhotoCamera" OnClick="SimulateWebcamCapture">
                                 عکس با وب‌کم
                             </MudButton>
                             <MudButton Variant="Variant.Outlined" Color="Color.Info" Size="Size.Small" FullWidth="true"
                                        StartIcon="@Icons.Material.Filled.UploadFile" OnClick="SimulateFilePick">
-                                انتخاب فایل
+                                انتخاب عکس
                             </MudButton>
                         </MudStack>
+                        @if (!string.IsNullOrWhiteSpace(_photoLabel))
+                        {
+                            <MudText Typo="Typo.caption" Color="Color.Primary" Class="mt-2 d-block" Style="text-align:center;">@_photoLabel</MudText>
+                        }
                     </div>
-                </MudPaper>
 
-                <MudPaper Class="pa-4 clubos-panel">
-                    <MudText Typo="Typo.subtitle1" Style="font-weight:800;" Class="mb-2">احراز هویت تردد</MudText>
-                    <MudStack Spacing="2">
-                        <MudTextField @bind-Value="_cardNumber" Label="شماره کارت RFID (اختیاری)" Variant="Variant.Outlined" Margin="Margin.Dense"
-                                      Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.CreditCard" />
-
-                        <div class="biometric-enroll-box">
-                            <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
-                                <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
-                                    <MudIcon Icon="@Icons.Material.Filled.Fingerprint" Color="@(_fingerprintEnrolled ? Color.Success : Color.Info)" Size="Size.Medium" />
-                                    <MudStack Spacing="0">
-                                        <MudText Typo="Typo.body2" Style="font-weight:700;">اثرانگشت عضو</MudText>
-                                        <MudText Typo="Typo.caption" Style="color:#94A3B8;">
-                                            @(_fingerprintEnrolled ? "اثرانگشت ثبت شد (آماده ذخیره)" : "هنوز ثبت نشده")
-                                        </MudText>
-                                    </MudStack>
-                                </MudStack>
-                                <MudButton Size="Size.Small" Variant="@(_fingerprintEnrolled ? Variant.Outlined : Variant.Filled)"
-                                           Color="@(_fingerprintEnrolled ? Color.Success : Color.Info)"
-                                           OnClick="SimulateFingerprintEnroll">
-                                    @(_fingerprintEnrolled ? "ثبت مجدد" : "ثبت انگشت")
-                                </MudButton>
+                    <!-- 3-Finger Biometric Deck -->
+                    <MudPaper Class="reg-section-card">
+                        <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-1">
+                            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                                <span class="reg-step-num">۳</span>
+                                <MudText Typo="Typo.subtitle1" Style="font-weight:800;">ثبت تا ۳ اثرانگشت مجزا</MudText>
                             </MudStack>
-                        </div>
-                    </MudStack>
-                </MudPaper>
-            </MudStack>
-        </MudItem>
+                            <MudChip T="string" Size="Size.Small" Color="@(EnrolledFingerCount > 0 ? Color.Success : Color.Warning)" Variant="Variant.Outlined">
+                                @PersianDateHelper.ToPersianDigits(EnrolledFingerCount.ToString()) / ۳ ثبت‌شده
+                            </MudChip>
+                        </MudStack>
+                        <MudText Typo="Typo.caption" Style="color:#94A3B8;" Class="mb-3 d-block">
+                            با ثبت ۲ یا ۳ انگشت مختلف روی همین حساب، اگر یک انگشت شناسایی نشد عضو بلافاصله با انگشت دیگر وارد می‌شود.
+                        </MudText>
 
-        <!-- Left Column: Identity Details + Optional Initial Subscription -->
-        <MudItem xs="12" md="8">
-            <MudStack Spacing="3">
-                <MudPaper Class="pa-4 clubos-panel">
-                    <MudText Typo="Typo.subtitle1" Style="font-weight:800;" Class="mb-3">مشخصات فردی عضو</MudText>
-                    <MudGrid Spacing="2">
-                        <MudItem xs="12" sm="6">
-                            <MudTextField @bind-Value="_firstName" Label="نام" Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" />
-                        </MudItem>
-                        <MudItem xs="12" sm="6">
-                            <MudTextField @bind-Value="_lastName" Label="نام خانوادگی" Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" />
-                        </MudItem>
-                        <MudItem xs="12" sm="4">
-                            <MudTextField @bind-Value="_phone" Label="شماره موبایل" Placeholder="0912..." Variant="Variant.Outlined" Margin="Margin.Dense" />
-                        </MudItem>
-                        <MudItem xs="12" sm="4">
-                            <MudTextField @bind-Value="_nationalCode" Label="کد ملی (اختیاری)" Variant="Variant.Outlined" Margin="Margin.Dense" />
-                        </MudItem>
-                        <MudItem xs="12" sm="4">
-                            <MudSelect T="Gender" @bind-Value="_gender" Label="جنسیت" Variant="Variant.Outlined" Margin="Margin.Dense">
-                                <MudSelectItem Value="Gender.Male">آقا</MudSelectItem>
-                                <MudSelectItem Value="Gender.Female">خانم</MudSelectItem>
-                            </MudSelect>
-                        </MudItem>
-                        <MudItem xs="12">
-                            <MudTextField @bind-Value="_notes" Label="توضیحات پرونده (سابقه آسیب، هدف تمرینی و...)" Lines="2" Variant="Variant.Outlined" Margin="Margin.Dense" />
-                        </MudItem>
-                    </MudGrid>
-                </MudPaper>
-
-                <MudPaper Class="pa-4 clubos-panel">
-                    <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-2">
-                        <MudText Typo="Typo.subtitle1" Style="font-weight:800;">ثبت شهریه و اشتراک اولیه</MudText>
-                        <MudSwitch @bind-Value="_includeSubscription" Color="Color.Primary" Label="ثبت هم‌زمان شهریه" />
-                    </MudStack>
-
-                    @if (_includeSubscription)
-                    {
-                        <MudGrid Spacing="2">
-                            <MudItem xs="12" sm="6">
-                                <MudSelect T="int" Value="_selectedPlanId" ValueChanged="OnPlanChanged" ToStringFunc="FormatPlanLabel" Label="پکیج شهریه" Variant="Variant.Outlined" Margin="Margin.Dense">
-                                    @foreach (var p in _plans)
+                        <div class="finger-deck-grid">
+                            @foreach (var slot in _fingerSlots)
+                            {
+                                <div class="finger-slot-card @(slot.IsEnrolled ? "enrolled" : "")">
+                                    <div class="finger-icon-circle">
+                                        <MudIcon Icon="@Icons.Material.Filled.Fingerprint"
+                                                 Color="@(slot.IsEnrolled ? Color.Primary : Color.Default)"
+                                                 Size="Size.Medium" />
+                                    </div>
+                                    <MudText Typo="Typo.caption" Style="font-weight:800; color:#F1F5F9;">
+                                        انگشت @PersianDateHelper.ToPersianDigits(slot.SlotIndex.ToString())
+                                    </MudText>
+                                    <MudText Typo="Typo.caption" Style="font-size:0.7rem; color:#94A3B8;">
+                                        @slot.Label
+                                    </MudText>
+                                    @if (slot.IsEnrolled)
                                     {
-                                        <MudSelectItem Value="@p.Id">
-                                            @p.Title (@PersianDateHelper.ToPersianDigits(p.TotalSessions.ToString()) جلسه • @PersianDateHelper.ToPersianDigits((p.PriceIrr / 10).ToString("N0")) تومان)
-                                        </MudSelectItem>
+                                        <MudChip T="string" Size="Size.Small" Color="Color.Success" Variant="Variant.Filled" Style="height:20px; font-size:0.68rem;">
+                                            ثبت شد ✓
+                                        </MudChip>
+                                        <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error"
+                                                   Style="min-height:24px; padding:2px 8px; font-size:0.7rem;"
+                                                   OnClick="() => RemoveFingerSlot(slot)">
+                                            حذف
+                                        </MudButton>
                                     }
-                                </MudSelect>
-                            </MudItem>
-                            <MudItem xs="12" sm="6">
-                                <MudSelect T="PaymentMethod" @bind-Value="_paymentMethod" Label="روش پرداخت" Variant="Variant.Outlined" Margin="Margin.Dense">
-                                    <MudSelectItem Value="PaymentMethod.CardPos">کارت‌خوان (POS)</MudSelectItem>
-                                    <MudSelectItem Value="PaymentMethod.BankTransfer">کارت‌به‌کارت</MudSelectItem>
-                                    <MudSelectItem Value="PaymentMethod.Cash">نقدی</MudSelectItem>
-                                </MudSelect>
-                            </MudItem>
-                            <MudItem xs="12" sm="4">
-                                <MudNumericField @bind-Value="_paidToman" Label="مبلغ پرداختی (تومان)" Min="0" Variant="Variant.Outlined" Margin="Margin.Dense" />
-                            </MudItem>
-                            <MudItem xs="12" sm="4">
-                                <MudNumericField @bind-Value="_discountToman" Label="تخفیف (تومان)" Min="0" Variant="Variant.Outlined" Margin="Margin.Dense" />
-                            </MudItem>
-                            <MudItem xs="12" sm="4" Class="d-flex align-center">
-                                <div class="debt-summary-pill @(RemainingDebtToman > 0 ? "has-debt" : "")">
-                                    <span>مانده بدهی:</span>
-                                    <strong>@PersianDateHelper.ToPersianDigits(RemainingDebtToman.ToString("N0")) تومان</strong>
+                                    else
+                                    {
+                                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Info" FullWidth="true"
+                                                   Style="min-height:28px; padding:2px 6px; font-size:0.74rem;"
+                                                   OnClick="() => EnrollFingerSlot(slot)">
+                                            ثبت انگشت
+                                        </MudButton>
+                                    }
                                 </div>
-                            </MudItem>
-                        </MudGrid>
-                    }
-                </MudPaper>
+                            }
+                        </div>
+                    </MudPaper>
 
-                <MudStack Row="true" Justify="Justify.FlexEnd" Spacing="2">
-                    <MudButton Variant="Variant.Outlined" Color="Color.Default" Href="/members">انصراف</MudButton>
-                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Large"
-                               StartIcon="@Icons.Material.Filled.Save" OnClick="SaveMemberAsync" Disabled="_saving">
-                        ذخیره عضو و تکمیل ثبت‌نام
-                    </MudButton>
+                    <!-- Save & Reset Actions -->
+                    <MudStack Row="true" Spacing="2">
+                        <div data-enter-step="9" style="flex:1;">
+                            <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Large" FullWidth="true"
+                                       StartIcon="@Icons.Material.Filled.Save" OnClick="SaveMemberAsync" Disabled="_saving">
+                                ذخیره عضو و تکمیل ثبت‌نام
+                            </MudButton>
+                        </div>
+                        <MudButton Variant="Variant.Outlined" Color="Color.Default" Size="Size.Large" OnClick="ResetForm">
+                            پاک کردن
+                        </MudButton>
+                    </MudStack>
                 </MudStack>
-            </MudStack>
-        </MudItem>
-    </MudGrid>
-</MudStack>
+            </MudItem>
+        </MudGrid>
+    </MudStack>
+</div>
 
 @code {
+    private sealed class FingerSlotVm
+    {
+        public int SlotIndex { get; init; }
+        public string Label { get; set; } = string.Empty;
+        public bool IsEnrolled { get; set; }
+        public byte[]? SimulatedTemplate { get; set; }
+    }
+
+    private readonly List<FingerSlotVm> _fingerSlots =
+    [
+        new() { SlotIndex = 1, Label = "شست راست" },
+        new() { SlotIndex = 2, Label = "اشاره راست" },
+        new() { SlotIndex = 3, Label = "اشاره چپ" }
+    ];
+
     private bool _saving;
     private string _firstName = string.Empty;
     private string _lastName = string.Empty;
@@ -164,9 +325,7 @@
     private string? _cardNumber;
     private Gender _gender = Gender.Male;
     private string? _notes;
-
     private string? _photoLabel;
-    private bool _fingerprintEnrolled;
 
     private bool _includeSubscription = true;
     private IReadOnlyList<MembershipPlan> _plans = Array.Empty<MembershipPlan>();
@@ -176,7 +335,20 @@
     private long _discountToman;
     private PaymentMethod _paymentMethod = PaymentMethod.CardPos;
 
+    private int EnrolledFingerCount => _fingerSlots.Count(f => f.IsEnrolled);
     private long RemainingDebtToman => Math.Max(0, _planPriceToman - _discountToman - _paidToman);
+
+    private string LivePreviewFullName
+    {
+        get
+        {
+            var full = $"{_firstName} {_lastName}".Trim();
+            return string.IsNullOrWhiteSpace(full) ? "نام عضو جدید" : full;
+        }
+    }
+
+    private string SelectedPlanTitle =>
+        _plans.FirstOrDefault(p => p.Id == _selectedPlanId)?.Title ?? "اشتراک اولیه";
 
     protected override async Task OnInitializedAsync()
     {
@@ -190,14 +362,6 @@
         }
     }
 
-    private string FormatPlanLabel(int planId)
-    {
-        var p = _plans.FirstOrDefault(x => x.Id == planId);
-        return p is null
-            ? "انتخاب پکیج شهریه"
-            : $"{p.Title} ({PersianDateHelper.ToPersianDigits(p.TotalSessions.ToString())} جلسه • {PersianDateHelper.ToPersianDigits((p.PriceIrr / 10).ToString("N0"))} تومان)";
-    }
-
     private void OnPlanChanged(int planId)
     {
         _selectedPlanId = planId;
@@ -209,21 +373,43 @@
         }
     }
 
+    private void EnrollFingerSlot(FingerSlotVm slot)
+    {
+        slot.IsEnrolled = true;
+        slot.SimulatedTemplate = new byte[498];
+        Random.Shared.NextBytes(slot.SimulatedTemplate);
+        Snackbar.Add($"اثرانگشت {slot.SlotIndex} ({slot.Label}) ثبت شد ({EnrolledFingerCount} از ۳).", Severity.Success);
+    }
+
+    private void RemoveFingerSlot(FingerSlotVm slot)
+    {
+        slot.IsEnrolled = false;
+        slot.SimulatedTemplate = null;
+    }
+
     private void SimulateWebcamCapture()
     {
-        _photoLabel = "تصویر وب‌کم آماده (حالت شبیه‌ساز)";
-        Snackbar.Add("ماژول عکسبرداری وب‌کم در فاز سخت‌افزار به دوربین لپ‌تاپ متصل می‌شود.", Severity.Info);
+        _photoLabel = "تصویر وب‌کم آماده ذخیره است (حالت شبیه‌ساز)";
+        Snackbar.Add("ماژول وب‌کم در فاز سخت‌افزار به دوربین متصل می‌شود.", Severity.Info);
     }
 
     private void SimulateFilePick()
     {
-        _photoLabel = "فایل تصویر انتخاب شد (نمونه)";
+        _photoLabel = "تصویر پروفایل انتخاب شد";
     }
 
-    private void SimulateFingerprintEnroll()
+    private void ResetForm()
     {
-        _fingerprintEnrolled = true;
-        Snackbar.Add("در حالت شبیه‌ساز ثبت اثرانگشت تایید شد (بدون تماس با دستگاه زنده).", Severity.Info);
+        _firstName = _lastName = string.Empty;
+        _phone = _nationalCode = _cardNumber = _notes = _photoLabel = null;
+        _gender = Gender.Male;
+        _discountToman = 0;
+        foreach (var s in _fingerSlots)
+        {
+            s.IsEnrolled = false;
+            s.SimulatedTemplate = null;
+        }
+        if (_plans.Count > 0) OnPlanChanged(_plans[0].Id);
     }
 
     private async Task SaveMemberAsync()
@@ -231,8 +417,13 @@
         _saving = true;
         try
         {
+            var enrolledFingerprints = _fingerSlots
+                .Where(f => f.IsEnrolled)
+                .Select(f => new FingerprintEnrollmentInput(f.SlotIndex, f.Label, null, f.SimulatedTemplate))
+                .ToList();
+
             var created = await ReceptionService.CreateMemberAsync(new CreateMemberRequest(
-                _firstName, _lastName, _phone, _nationalCode, _cardNumber, _gender, _notes));
+                _firstName, _lastName, _phone, _nationalCode, _cardNumber, _gender, _notes, enrolledFingerprints));
 
             if (_includeSubscription && _selectedPlanId > 0)
             {
@@ -240,7 +431,7 @@
                     created.Id, _selectedPlanId, _paidToman * 10, _discountToman * 10, _paymentMethod));
             }
 
-            Snackbar.Add($"عضو {created.FullName} با موفقیت ثبت شد.", Severity.Success);
+            Snackbar.Add($"عضو {created.FullName} با {enrolledFingerprints.Count} اثرانگشت با موفقیت ثبت شد.", Severity.Success);
             Navigation.NavigateTo("/members");
         }
         catch (Exception ex)

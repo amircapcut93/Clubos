@@ -270,6 +270,191 @@ html, body {
     color: #F87171;
 }
 
+/* Redesigned New Member Studio */
+.reg-hero {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding: 14px 20px;
+    border-radius: 16px;
+    background: linear-gradient(125deg, rgba(0, 229, 160, 0.14) 0%, rgba(19, 26, 38, 0.96) 55%, rgba(56, 189, 248, 0.12) 100%);
+    border: 1px solid rgba(0, 229, 160, 0.35);
+}
+
+.reg-kbd-hint {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 11px;
+    border-radius: 999px;
+    font-size: 0.74rem;
+    font-weight: 700;
+    background: rgba(56, 189, 248, 0.14);
+    border: 1px solid rgba(56, 189, 248, 0.35);
+    color: #7DD3FC;
+}
+
+.reg-section-card {
+    background: linear-gradient(165deg, #141C2B 0%, #0F1522 100%) !important;
+    border: 1px solid #233044;
+    border-radius: 16px !important;
+    padding: 18px;
+}
+
+.reg-step-num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
+    font-size: 0.8rem;
+    font-weight: 900;
+    background: rgba(0, 229, 160, 0.16);
+    border: 1px solid rgba(0, 229, 160, 0.45);
+    color: #00E5A0;
+}
+
+.vip-member-preview {
+    position: relative;
+    overflow: hidden;
+    padding: 18px;
+    border-radius: 18px;
+    background: radial-gradient(circle at top left, rgba(0, 229, 160, 0.18), transparent 55%),
+                radial-gradient(circle at bottom right, rgba(56, 189, 248, 0.16), transparent 55%),
+                linear-gradient(155deg, #162033 0%, #0D131F 100%);
+    border: 1px solid rgba(0, 229, 160, 0.32);
+    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.35);
+}
+
+.vip-avatar-circle {
+    width: 92px;
+    height: 92px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #0B0F17;
+    border: 2.5px solid #00E5A0;
+    box-shadow: 0 0 22px rgba(0, 229, 160, 0.22);
+    flex-shrink: 0;
+}
+
+.finger-deck-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.finger-slot-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 7px;
+    padding: 12px 8px;
+    border-radius: 14px;
+    background: rgba(11, 15, 23, 0.6);
+    border: 1px dashed #2A3B54;
+    transition: all 0.16s ease;
+    text-align: center;
+}
+
+.finger-slot-card:hover {
+    border-color: rgba(56, 189, 248, 0.55);
+    transform: translateY(-2px);
+}
+
+.finger-slot-card.enrolled {
+    border-style: solid;
+    border-color: rgba(0, 229, 160, 0.65);
+    background: linear-gradient(160deg, rgba(0, 229, 160, 0.14) 0%, rgba(15, 21, 33, 0.92) 75%);
+    box-shadow: 0 6px 18px rgba(0, 229, 160, 0.12);
+}
+
+.finger-icon-circle {
+    width: 46px;
+    height: 46px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid #2A3B54;
+}
+
+.finger-slot-card.enrolled .finger-icon-circle {
+    background: rgba(0, 229, 160, 0.18);
+    border-color: #00E5A0;
+}
+
+.plan-cards-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.plan-pick-card {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 12px;
+    border-radius: 12px;
+    cursor: pointer;
+    background: rgba(11, 15, 23, 0.55);
+    border: 1px solid #233044;
+    transition: all 0.14s ease;
+}
+
+.plan-pick-card:hover {
+    border-color: rgba(0, 229, 160, 0.45);
+}
+
+.plan-pick-card.selected {
+    border-color: #00E5A0;
+    background: linear-gradient(155deg, rgba(0, 229, 160, 0.14) 0%, rgba(17, 24, 39, 0.95) 80%);
+    box-shadow: 0 0 0 1px rgba(0, 229, 160, 0.35);
+}
+
+.gender-pill-group {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    height: 40px;
+}
+
+.gender-pill {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    border-radius: 10px;
+    cursor: pointer;
+    font-size: 0.84rem;
+    font-weight: 700;
+    background: rgba(11, 15, 23, 0.6);
+    border: 1px solid #2A3B54;
+    color: #94A3B8;
+    transition: all 0.14s ease;
+}
+
+.gender-pill.active {
+    background: rgba(0, 229, 160, 0.16);
+    border-color: #00E5A0;
+    color: #00E5A0;
+}
+
+.checkout-summary-bar {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+    padding: 10px 14px;
+    border-radius: 12px;
+    background: rgba(11, 15, 23, 0.65);
+    border: 1px solid #233044;
+}
+
 .clubos-modal-backdrop {
     position: fixed;
     inset: 0;
