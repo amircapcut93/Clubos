@@ -1,18 +1,25 @@
 @page "/"
+@page "/lockers"
 @inject IReceptionService ReceptionService
 @inject ISnackbar Snackbar
 
 <MudStack Spacing="4">
+    <!-- Header -->
     <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Wrap="Wrap.Wrap" Spacing="2">
         <MudStack Spacing="0">
-            <MudText Typo="Typo.h5" Style="font-weight:800;">داشبورد سریع پذیرش</MudText>
-            <MudText Typo="Typo.body2" Style="color:#94A3B8;">نمای خلاصه وضعیت اعضا، ترددهای امروز و دسترسی فوری به صفحه اختصاصی کمدها</MudText>
+            <MudText Typo="Typo.h5" Style="font-weight:800;">داشبورد پذیرش و مدیریت زنده کمدها</MudText>
+            <MudText Typo="Typo.body2" Style="color:#94A3B8;">
+                نمای یکپارچه آمار روز، ثبت تردد ورود و خروج، وضعیت فعال/غیرفعال و باز کردن مستقیم هر کمد
+            </MudText>
         </MudStack>
-        <MudStack Row="true" Spacing="2">
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.LockOpen" Href="/lockers">
-                ورود به صفحه اختصاصی کمدها
+        <MudStack Row="true" Spacing="2" Wrap="Wrap.Wrap">
+            <MudButton Variant="Variant.Outlined" Color="Color.Info" StartIcon="@Icons.Material.Filled.PersonAdd" Href="/members">
+                اعضا و شهریه
             </MudButton>
-            <MudButton Variant="Variant.Outlined" Color="Color.Secondary" StartIcon="@Icons.Material.Filled.Refresh" OnClick="LoadAsync" Disabled="_loading">
+            <MudButton Variant="Variant.Outlined" Color="Color.Warning" StartIcon="@Icons.Material.Filled.LockReset" OnClick="ReleaseAllAsync">
+                آزادسازی گروهی
+            </MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Refresh" OnClick="LoadAsync" Disabled="_loading">
                 بروزرسانی
             </MudButton>
         </MudStack>
@@ -24,6 +31,7 @@
     }
     else if (_summary is not null)
     {
+        <!-- 4 Compact Reception KPI Cards -->
         <MudGrid Spacing="3">
             <MudItem xs="12" sm="6" md="3">
                 <MudPaper Class="pa-4 clubos-kpi-card">
@@ -42,12 +50,12 @@
                     <MudText Typo="Typo.h4" Color="Color.Info" Style="font-weight:800;">
                         @PersianDateHelper.ToPersianDigits(_summary.TodayEntriesCount.ToString("N0"))
                     </MudText>
-                    <MudText Typo="Typo.caption" Style="color:#94A3B8;">با محافظت دابل‌اسکن فعال</MudText>
+                    <MudText Typo="Typo.caption" Style="color:#94A3B8;">محافظ دابل‌اسکن فعال</MudText>
                 </MudPaper>
             </MudItem>
             <MudItem xs="12" sm="6" md="3">
                 <MudPaper Class="pa-4 clubos-kpi-card">
-                    <MudText Typo="Typo.caption" Style="color:#94A3B8;">وضعیت کمدها</MudText>
+                    <MudText Typo="Typo.caption" Style="color:#94A3B8;">کمدهای اشغالی</MudText>
                     <MudText Typo="Typo.h4" Style="font-weight:800;">
                         @PersianDateHelper.ToPersianDigits($"{_summary.OccupiedLockersCount} از {_summary.TotalEnabledLockersCount}")
                     </MudText>
@@ -60,79 +68,296 @@
             </MudItem>
             <MudItem xs="12" sm="6" md="3">
                 <MudPaper Class="pa-4 clubos-kpi-card">
-                    <MudText Typo="Typo.caption" Style="color:#94A3B8;">بردهای کمد پیکربندی‌شده</MudText>
+                    <MudText Typo="Typo.caption" Style="color:#94A3B8;">کمدهای آزاد آماده</MudText>
                     <MudText Typo="Typo.h4" Color="Color.Secondary" Style="font-weight:800;">
-                        @PersianDateHelper.ToPersianDigits(_summary.TotalBoardsCount.ToString()) برد
+                        @PersianDateHelper.ToPersianDigits(_tiles.Count(t => t.State == LockerState.Available).ToString()) کمد
                     </MudText>
                     <MudText Typo="Typo.caption" Style="color:#94A3B8;">
-                        @PersianDateHelper.ToPersianDigits(_summary.TotalEnabledLockersCount.ToString()) کمد فعال
+                        @PersianDateHelper.ToPersianDigits(_tiles.Count(t => !t.IsEnabled).ToString()) کمد غیرفعال
                     </MudText>
                 </MudPaper>
             </MudItem>
         </MudGrid>
 
-        <MudGrid Spacing="3">
-            <MudItem xs="12" lg="7">
-                <MudPaper Class="pa-4 clubos-panel">
-                    <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-3">
-                        <MudText Typo="Typo.subtitle1" Style="font-weight:700;">آخرین ترددهای ثبت‌شده</MudText>
-                        <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary" Href="/lockers">مدیریت کمد و تردد</MudButton>
-                    </MudStack>
-                    @if (_summary.RecentAttendances.Count == 0)
-                    {
-                        <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
-                            هنوز ترددی ثبت نشده است. از صفحه اختصاصی کمدها می‌توانید روی هر کمد، ورود یا خروج عضو را ثبت کنید.
-                        </MudAlert>
-                    }
-                    else
-                    {
-                        <MudTable Items="_summary.RecentAttendances" Dense="true" Hover="true" Elevation="0">
-                            <HeaderContent>
-                                <MudTh>عضو</MudTh>
-                                <MudTh>کمد</MudTh>
-                                <MudTh>ورود</MudTh>
-                                <MudTh>خروج</MudTh>
-                                <MudTh>وضعیت</MudTh>
-                            </HeaderContent>
-                            <RowTemplate>
-                                <MudTd>@context.MemberFullName (@context.MemberCode)</MudTd>
-                                <MudTd>@(context.LockerNumber.HasValue ? PersianDateHelper.ToPersianDigits(context.LockerNumber.Value.ToString()) : "—")</MudTd>
-                                <MudTd>@PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDateTime(context.EnteredAtUtc.ToLocalTime()))</MudTd>
-                                <MudTd>@(context.ExitedAtUtc.HasValue ? PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDateTime(context.ExitedAtUtc.Value.ToLocalTime())) : "در باشگاه")</MudTd>
-                                <MudTd>
-                                    <MudChip T="string" Size="Size.Small" Color="@(context.IsBlocked ? Color.Error : (context.ExitedAtUtc.HasValue ? Color.Default : Color.Success))">
-                                        @(context.IsBlocked ? "مسدود" : (context.ExitedAtUtc.HasValue ? "خارج شده" : "حاضر"))
-                                    </MudChip>
-                                </MudTd>
-                            </RowTemplate>
-                        </MudTable>
-                    }
-                </MudPaper>
-            </MudItem>
+        <!-- Recent Attendance Collapsible Strip (shows automatically when there are recent check-ins) -->
+        @if (_summary.RecentAttendances.Count > 0)
+        {
+            <MudPaper Class="pa-3 clubos-panel">
+                <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-2">
+                    <MudText Typo="Typo.subtitle2" Style="font-weight:700;">آخرین ترددهای ثبت‌شده</MudText>
+                    <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Secondary" OnClick="() => _showRecentTable = !_showRecentTable">
+                        @(_showRecentTable ? "بستن جدول" : "مشاهده جدول")
+                    </MudButton>
+                </MudStack>
+                @if (_showRecentTable)
+                {
+                    <MudTable Items="_summary.RecentAttendances.Take(6)" Dense="true" Hover="true" Elevation="0">
+                        <HeaderContent>
+                            <MudTh>عضو</MudTh>
+                            <MudTh>کمد</MudTh>
+                            <MudTh>ورود</MudTh>
+                            <MudTh>خروج</MudTh>
+                            <MudTh>وضعیت</MudTh>
+                        </HeaderContent>
+                        <RowTemplate>
+                            <MudTd Style="font-weight:700;">@context.MemberFullName</MudTd>
+                            <MudTd>@(context.LockerNumber.HasValue ? PersianDateHelper.ToPersianDigits(context.LockerNumber.Value.ToString()) : "—")</MudTd>
+                            <MudTd>@PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDateTime(context.EnteredAtUtc.ToLocalTime()))</MudTd>
+                            <MudTd>@(context.ExitedAtUtc.HasValue ? PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDateTime(context.ExitedAtUtc.Value.ToLocalTime())) : "در باشگاه")</MudTd>
+                            <MudTd>
+                                <MudChip T="string" Size="Size.Small" Color="@(context.ExitedAtUtc.HasValue ? Color.Default : Color.Success)">
+                                    @(context.ExitedAtUtc.HasValue ? "خارج شده" : "حاضر")
+                                </MudChip>
+                            </MudTd>
+                        </RowTemplate>
+                    </MudTable>
+                }
+            </MudPaper>
+        }
 
-            <MudItem xs="12" lg="5">
-                <MudPaper Class="pa-4 clubos-panel" Style="height:100%;">
-                    <MudText Typo="Typo.subtitle1" Style="font-weight:700;" Class="mb-3">دسترسی سریع پذیرش</MudText>
-                    <MudStack Spacing="2">
-                        <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true" StartIcon="@Icons.Material.Filled.LockOpen" Href="/lockers">
-                            صفحه اختصاصی کمدها (ورود/خروج، باز کردن، فعال/غیرفعال)
+        <!-- Unified Locker Filter & Search Bar -->
+        <MudPaper Class="pa-4 clubos-panel">
+            <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Wrap="Wrap.Wrap" Spacing="2">
+                <MudStack Row="true" Spacing="1" Wrap="Wrap.Wrap">
+                    <MudChip T="string" Color="@(_filter == "all" ? Color.Primary : Color.Default)" Variant="@(_filter == "all" ? Variant.Filled : Variant.Outlined)"
+                             OnClick="@(() => _filter = "all")">
+                        همه (@PersianDateHelper.ToPersianDigits(_tiles.Count.ToString()))
+                    </MudChip>
+                    <MudChip T="string" Color="@(_filter == "available" ? Color.Success : Color.Default)" Variant="@(_filter == "available" ? Variant.Filled : Variant.Outlined)"
+                             OnClick="@(() => _filter = "available")">
+                        آزاد (@PersianDateHelper.ToPersianDigits(_tiles.Count(t => t.State == LockerState.Available).ToString()))
+                    </MudChip>
+                    <MudChip T="string" Color="@(_filter == "occupied" ? Color.Info : Color.Default)" Variant="@(_filter == "occupied" ? Variant.Filled : Variant.Outlined)"
+                             OnClick="@(() => _filter = "occupied")">
+                        اشغال (@PersianDateHelper.ToPersianDigits(_tiles.Count(t => t.State is LockerState.Occupied or LockerState.Overdue).ToString()))
+                    </MudChip>
+                    <MudChip T="string" Color="@(_filter == "overdue" ? Color.Error : Color.Default)" Variant="@(_filter == "overdue" ? Variant.Filled : Variant.Outlined)"
+                             OnClick="@(() => _filter = "overdue")">
+                        معوق (@PersianDateHelper.ToPersianDigits(_tiles.Count(t => t.IsOverdue).ToString()))
+                    </MudChip>
+                    <MudChip T="string" Color="@(_filter == "disabled" ? Color.Warning : Color.Default)" Variant="@(_filter == "disabled" ? Variant.Filled : Variant.Outlined)"
+                             OnClick="@(() => _filter = "disabled")">
+                        غیرفعال (@PersianDateHelper.ToPersianDigits(_tiles.Count(t => !t.IsEnabled).ToString()))
+                    </MudChip>
+                </MudStack>
+
+                <MudTextField @bind-Value="_search" Placeholder="جست‌وجوی شماره کمد یا نام عضو..."
+                              Variant="Variant.Outlined" Margin="Margin.Dense" Adornment="Adornment.Start"
+                              AdornmentIcon="@Icons.Material.Filled.Search" Immediate="true" Style="min-width:260px; max-width:340px;" />
+            </MudStack>
+        </MudPaper>
+
+        <!-- Unified 84-Locker Workstation Grid -->
+        <div class="locker-cards-grid">
+            @foreach (var tile in FilteredTiles)
+            {
+                var isOccupied = tile.State is LockerState.Occupied or LockerState.Overdue;
+                <div class="locker-card @GetCss(tile.State)">
+                    <div class="locker-card-header">
+                        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                            <span class="locker-badge-num">کمد @PersianDateHelper.ToPersianDigits(tile.LockerNumber.ToString())</span>
+                            <MudText Typo="Typo.caption" Style="color:#94A3B8; direction:ltr;">
+                                @ShortBoardLabel(tile.BoardIp) • P@(tile.BoardPortZeroBased + 1)
+                            </MudText>
+                        </MudStack>
+                        <MudChip T="string" Size="Size.Small" Color="@GetStatusColor(tile.State)" Variant="Variant.Filled">
+                            @GetStatusLabel(tile.State)
+                        </MudChip>
+                    </div>
+
+                    <div class="locker-member-box">
+                        <MudIcon Icon="@(isOccupied ? Icons.Material.Filled.Person : Icons.Material.Filled.PersonOutline)"
+                                 Size="Size.Small"
+                                 Color="@(isOccupied ? Color.Info : Color.Default)" />
+                        <span class="locker-member-name" title="@(tile.AssignedMemberName ?? "آزاد")">
+                            @(isOccupied ? (tile.AssignedMemberName ?? "عضو ثبت‌شده") : (tile.IsEnabled ? "بدون عضو (آزاد)" : "کمد غیرفعال است"))
+                        </span>
+                    </div>
+
+                    <div class="locker-times">
+                        <div class="locker-time-pill">
+                            <span class="locker-time-label">تاریخ و ساعت ورود</span>
+                            <span class="locker-time-value">@FormatJalaliDateTime(tile.EnteredAtUtc)</span>
+                        </div>
+                        <div class="locker-time-pill">
+                            <span class="locker-time-label">تاریخ و ساعت خروج</span>
+                            <span class="locker-time-value">
+                                @(isOccupied ? "در باشگاه" : FormatJalaliDateTime(tile.ExitedAtUtc))
+                            </span>
+                        </div>
+                    </div>
+
+                    <div class="locker-actions">
+                        <MudButton Size="Size.Small"
+                                   Variant="Variant.Filled"
+                                   Color="Color.Primary"
+                                   StartIcon="@Icons.Material.Filled.LockOpen"
+                                   Disabled="@(!tile.IsEnabled)"
+                                   OnClick="() => OpenLockerAsync(tile.LockerNumber)">
+                            باز کردن
                         </MudButton>
-                        <MudButton Variant="Variant.Outlined" Color="Color.Info" FullWidth="true" StartIcon="@Icons.Material.Filled.PersonAdd" Href="/members">
-                            ثبت و جست‌وجوی اعضا
-                        </MudButton>
-                        <MudButton Variant="Variant.Outlined" Color="Color.Secondary" FullWidth="true" StartIcon="@Icons.Material.Filled.Palette" Href="/settings">
-                            شخصی‌سازی نام برند و رنگ باشگاه
-                        </MudButton>
-                    </MudStack>
-                </MudPaper>
-            </MudItem>
-        </MudGrid>
+
+                        @if (isOccupied)
+                        {
+                            <MudButton Size="Size.Small"
+                                       Variant="Variant.Filled"
+                                       Color="Color.Info"
+                                       StartIcon="@Icons.Material.Filled.Logout"
+                                       OnClick="() => CheckOutAsync(tile.LockerNumber)">
+                                ثبت خروج
+                            </MudButton>
+                        }
+                        else
+                        {
+                            <MudButton Size="Size.Small"
+                                       Variant="Variant.Outlined"
+                                       Color="Color.Success"
+                                       StartIcon="@Icons.Material.Filled.Login"
+                                       Disabled="@(!tile.IsEnabled)"
+                                       OnClick="() => OpenCheckInModalAsync(tile.LockerNumber)">
+                                ثبت تردد
+                            </MudButton>
+                        }
+
+                        <MudTooltip Text="@(tile.IsEnabled ? "غیرفعال کردن کمد" : "فعال کردن کمد")">
+                            <MudIconButton Size="Size.Small"
+                                           Variant="Variant.Outlined"
+                                           Color="@(tile.IsEnabled ? Color.Warning : Color.Success)"
+                                           Icon="@(tile.IsEnabled ? Icons.Material.Filled.PowerSettingsNew : Icons.Material.Filled.CheckCircleOutline)"
+                                           OnClick="() => ToggleEnabledAsync(tile)" />
+                        </MudTooltip>
+                    </div>
+                </div>
+            }
+        </div>
     }
 </MudStack>
 
+@if (_checkInLockerNumber.HasValue)
+{
+    <div class="clubos-modal-backdrop" @onclick="CloseCheckInModal">
+        <div class="clubos-modal-card" @onclick:stopPropagation="true">
+            <MudStack Spacing="3">
+                <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+                    <MudText Typo="Typo.h6" Style="font-weight:800;">
+                        ثبت تردد ورود و تحویل کمد @PersianDateHelper.ToPersianDigits(_checkInLockerNumber.Value.ToString())
+                    </MudText>
+                    <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" OnClick="CloseCheckInModal" />
+                </MudStack>
+
+                <MudTextField @bind-Value="_memberSearch" Label="جست‌وجوی عضو (نام، موبایل یا کارت)"
+                              Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true"
+                              DebounceInterval="200" OnDebounceIntervalElapsed="SearchMembersForModalAsync" />
+
+                @if (_modalMembers.Count > 0)
+                {
+                    <MudList T="int" Dense="true" Style="max-height:240px; overflow-y:auto; border:1px solid #233044; border-radius:10px;">
+                        @foreach (var m in _modalMembers)
+                        {
+                            <MudListItem>
+                                <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Wrap="Wrap.Wrap" Spacing="1">
+                                    <MudStack Spacing="0">
+                                        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+                                            <MudText Typo="Typo.body2" Style="font-weight:700;">@m.FullName</MudText>
+                                            @if (m.HasActiveGraceExtension)
+                                            {
+                                                <MudChip T="string" Size="Size.Small" Color="Color.Warning">مهلت موقت</MudChip>
+                                            }
+                                            else if (m.IsSubscriptionExpired)
+                                            {
+                                                <MudChip T="string" Size="Size.Small" Color="Color.Error">شهریه منقضی</MudChip>
+                                            }
+                                        </MudStack>
+                                        <MudText Typo="Typo.caption" Style="color:#94A3B8;">
+                                            @PersianDateHelper.ToPersianDigits(m.RemainingSessions.ToString()) جلسه باقیمانده
+                                        </MudText>
+                                    </MudStack>
+                                    <MudStack Row="true" Spacing="1">
+                                        @if (m.IsSubscriptionExpired)
+                                        {
+                                            <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Warning"
+                                                       OnClick="() => GrantGraceAndCheckInAsync(m.Id, 1)">
+                                                +۱ روز و ورود
+                                            </MudButton>
+                                            <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Secondary"
+                                                       OnClick="() => GrantGraceAndCheckInAsync(m.Id, 2)">
+                                                +۲ روز و ورود
+                                            </MudButton>
+                                        }
+                                        else
+                                        {
+                                            <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Success"
+                                                       OnClick="() => ConfirmCheckInAsync(m.Id)">
+                                                انتخاب و ورود
+                                            </MudButton>
+                                        }
+                                    </MudStack>
+                                </MudStack>
+                            </MudListItem>
+                        }
+                    </MudList>
+                }
+                else
+                {
+                    <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
+                        عضوی یافت نشد؛ می‌توانید سریع همین‌جا عضو جدید بسازید و هم‌زمان ورود را ثبت کنید.
+                    </MudAlert>
+                }
+
+                <MudDivider />
+                <MudText Typo="Typo.subtitle2" Style="font-weight:700;">ثبت سریع عضو جدید + تحویل کمد</MudText>
+                <MudGrid Spacing="2">
+                    <MudItem xs="6">
+                        <MudTextField @bind-Value="_quickFirstName" Label="نام" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    </MudItem>
+                    <MudItem xs="6">
+                        <MudTextField @bind-Value="_quickLastName" Label="نام خانوادگی" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    </MudItem>
+                </MudGrid>
+
+                <MudStack Row="true" Justify="Justify.FlexEnd" Spacing="2">
+                    <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="CloseCheckInModal">انصراف</MudButton>
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="QuickCreateAndCheckInAsync">
+                        ثبت عضو و ورود به کمد
+                    </MudButton>
+                </MudStack>
+            </MudStack>
+        </div>
+    </div>
+}
+
 @code {
     private bool _loading = true;
+    private bool _showRecentTable = true;
+    private string _filter = "all";
+    private string? _search;
     private DashboardSummaryDto? _summary;
+    private IReadOnlyList<LockerTileDto> _tiles = Array.Empty<LockerTileDto>();
+
+    private int? _checkInLockerNumber;
+    private string? _memberSearch;
+    private IReadOnlyList<MemberListItemDto> _modalMembers = Array.Empty<MemberListItemDto>();
+    private string _quickFirstName = string.Empty;
+    private string _quickLastName = string.Empty;
+
+    private IEnumerable<LockerTileDto> FilteredTiles => _tiles.Where(t =>
+    {
+        var matchesFilter = _filter switch
+        {
+            "available" => t.State == LockerState.Available,
+            "occupied" => t.State is LockerState.Occupied or LockerState.Overdue,
+            "overdue" => t.IsOverdue,
+            "disabled" => !t.IsEnabled,
+            _ => true
+        };
+
+        if (!matchesFilter) return false;
+        if (string.IsNullOrWhiteSpace(_search)) return true;
+
+        var term = PersianDateHelper.NormalizeDigits(_search.Trim());
+        return t.LockerNumber.ToString().Contains(term, StringComparison.OrdinalIgnoreCase)
+               || (!string.IsNullOrWhiteSpace(t.AssignedMemberName) && t.AssignedMemberName.Contains(term, StringComparison.OrdinalIgnoreCase));
+    });
 
     protected override async Task OnInitializedAsync() => await LoadAsync();
 
@@ -142,14 +367,160 @@
         try
         {
             _summary = await ReceptionService.GetDashboardSummaryAsync();
+            _tiles = _summary.LockerTiles;
         }
         catch (Exception ex)
         {
-            Snackbar.Add($"خطا در خواندن اطلاعات داشبورد: {ex.Message}", Severity.Error);
+            Snackbar.Add($"خطا در بارگذاری داشبورد: {ex.Message}", Severity.Error);
         }
         finally
         {
             _loading = false;
         }
     }
+
+    private async Task OpenLockerAsync(int lockerNumber)
+    {
+        var result = await ReceptionService.OpenLockerByNumberAsync(lockerNumber);
+        Snackbar.Add(
+            result.Succeeded
+                ? (result.WasDebounced
+                    ? $"فرمان تکراری کمد {lockerNumber} ادغام شد."
+                    : $"کمد {lockerNumber} باز شد ({result.ElapsedMs}ms).")
+                : (result.ErrorMessage ?? $"خطا در باز کردن کمد {lockerNumber}"),
+            result.Succeeded ? Severity.Success : Severity.Warning);
+    }
+
+    private async Task OpenCheckInModalAsync(int lockerNumber)
+    {
+        _checkInLockerNumber = lockerNumber;
+        _memberSearch = string.Empty;
+        _quickFirstName = string.Empty;
+        _quickLastName = string.Empty;
+        await SearchMembersForModalAsync();
+    }
+
+    private void CloseCheckInModal() => _checkInLockerNumber = null;
+
+    private async Task SearchMembersForModalAsync()
+    {
+        _modalMembers = await ReceptionService.SearchMembersAsync(_memberSearch, 12);
+    }
+
+    private async Task GrantGraceAndCheckInAsync(int memberId, int days)
+    {
+        if (!_checkInLockerNumber.HasValue) return;
+        try
+        {
+            await ReceptionService.GrantGraceExtensionAsync(new GrantGraceExtensionRequest(
+                memberId, days, days, $"مهلت موقت {days} روزه هنگام ورود در پذیرش"));
+            await ConfirmCheckInAsync(memberId);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Warning);
+        }
+    }
+
+    private async Task ConfirmCheckInAsync(int memberId)
+    {
+        if (!_checkInLockerNumber.HasValue) return;
+        var lockerNum = _checkInLockerNumber.Value;
+        try
+        {
+            await ReceptionService.CheckInMemberToLockerAsync(lockerNum, memberId);
+            Snackbar.Add($"تردد ورود ثبت شد و کمد {lockerNum} تحویل داده شد.", Severity.Success);
+            _checkInLockerNumber = null;
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Warning);
+        }
+    }
+
+    private async Task QuickCreateAndCheckInAsync()
+    {
+        if (!_checkInLockerNumber.HasValue) return;
+        try
+        {
+            var created = await ReceptionService.CreateMemberAsync(new CreateMemberRequest(
+                _quickFirstName, _quickLastName, null, null, null, Gender.Male, "ثبت سریع از داشبورد پذیرش"));
+            await ConfirmCheckInAsync(created.Id);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Warning);
+        }
+    }
+
+    private async Task CheckOutAsync(int lockerNumber)
+    {
+        var ok = await ReceptionService.CheckOutLockerAsync(lockerNumber);
+        if (ok)
+        {
+            Snackbar.Add($"خروج عضو ثبت و کمد {lockerNumber} آزاد شد.", Severity.Info);
+            await LoadAsync();
+        }
+    }
+
+    private async Task ToggleEnabledAsync(LockerTileDto tile)
+    {
+        try
+        {
+            var targetState = !tile.IsEnabled;
+            await ReceptionService.SetLockerEnabledAsync(tile.LockerNumber, targetState);
+            Snackbar.Add($"کمد {tile.LockerNumber} {(targetState ? "فعال" : "غیرفعال")} شد.", targetState ? Severity.Success : Severity.Warning);
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Warning);
+        }
+    }
+
+    private async Task ReleaseAllAsync()
+    {
+        var count = await ReceptionService.ReleaseAllOccupiedLockersAsync();
+        Snackbar.Add(count > 0 ? $"{count} کمد اشغالی آزاد و خروج ثبت شد." : "کمد اشغالی فعالی وجود ندارد.", Severity.Info);
+        await LoadAsync();
+    }
+
+    private static string FormatJalaliDateTime(DateTime? utc)
+    {
+        if (!utc.HasValue) return "—";
+        return PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDateTime(utc.Value.ToLocalTime()));
+    }
+
+    private static string ShortBoardLabel(string ip)
+    {
+        var lastDot = ip.LastIndexOf('.');
+        return lastDot >= 0 ? ip[lastDot..] : ip;
+    }
+
+    private static string GetCss(LockerState state) => state switch
+    {
+        LockerState.Available => "available",
+        LockerState.Occupied => "occupied",
+        LockerState.Overdue => "overdue",
+        _ => "disabled"
+    };
+
+    private static Color GetStatusColor(LockerState state) => state switch
+    {
+        LockerState.Available => Color.Success,
+        LockerState.Occupied => Color.Info,
+        LockerState.Overdue => Color.Error,
+        LockerState.Maintenance => Color.Warning,
+        _ => Color.Default
+    };
+
+    private static string GetStatusLabel(LockerState state) => state switch
+    {
+        LockerState.Available => "آزاد",
+        LockerState.Occupied => "اشغال",
+        LockerState.Overdue => "معوق +۴ساعت",
+        LockerState.Maintenance => "در تعمیر",
+        _ => "غیرفعال"
+    };
 }
