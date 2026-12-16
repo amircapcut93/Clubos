@@ -19,8 +19,7 @@ public sealed record LiveCheckInSheetModel(
     DateTime ScannedAtLocal,
     int TotalGraceDaysHistory,
     string StatusHeadline,
-    string StatusSubtext,
-    bool IsSimulatedPreview = false);
+    int AutoDismissSeconds = 5);
 
 public sealed class LiveCheckInState
 {
@@ -44,33 +43,32 @@ public sealed class LiveCheckInState
         IsGraceActive: false,
         MemberId: null,
         MemberCode: "M-01042",
-        FullName: "امیرحسین کریمی (نمونه شبیه‌سازی)",
+        FullName: "امیرحسین کریمی",
         PhoneNumber: "0912-345-6789",
         FingerprintSlotId: 42,
-        TerminalName: "ترمینال ورودی و گیت (.101)",
-        PlanTitle: "ماهانه ۱۶ جلسه بدنسازی",
+        TerminalName: "ورودی",
+        PlanTitle: "ماهانه ۱۶ جلسه",
         RemainingSessions: 11,
         TotalSessions: 16,
         SubscriptionEndDate: DateTime.Today.AddDays(18),
         DebtAmountIrr: 0,
         AssignedLockerNumber: 15,
-        LockerBoardInfo: "برد ۱ (.201) • پورت ۱۵",
+        LockerBoardInfo: null,
         ScannedAtLocal: DateTime.Now,
         TotalGraceDaysHistory: 0,
-        StatusHeadline: "ورود مجاز — گیت و کمد شماره ۱۵ باز شد",
-        StatusSubtext: "احراز هویت اثرانگشت با موفقیت انجام شد و ۱ جلسه از اشتراک کسر گردید.",
-        IsSimulatedPreview: true);
+        StatusHeadline: "ورود مجاز • کمد ۱۵ باز شد",
+        AutoDismissSeconds: 5);
 
     public static LiveCheckInSheetModel CreateSampleExpired() => new(
         IsAllowed: false,
         IsGraceActive: false,
         MemberId: null,
         MemberCode: "M-01108",
-        FullName: "سعید رضایی (نمونه شبیه‌سازی)",
+        FullName: "سعید رضایی",
         PhoneNumber: "0935-220-4411",
         FingerprintSlotId: 108,
-        TerminalName: "ترمینال ورودی و گیت (.101)",
-        PlanTitle: "ماهانه ۱۲ جلسه بدنسازی",
+        TerminalName: "ورودی",
+        PlanTitle: "ماهانه ۱۲ جلسه",
         RemainingSessions: 0,
         TotalSessions: 12,
         SubscriptionEndDate: DateTime.Today.AddDays(-2),
@@ -79,7 +77,6 @@ public sealed class LiveCheckInState
         LockerBoardInfo: null,
         ScannedAtLocal: DateTime.Now,
         TotalGraceDaysHistory: 1,
-        StatusHeadline: "ورود متوقف شد — شهریه عضو به پایان رسیده است",
-        StatusSubtext: "در صورت موافقت پذیرش، می‌توانید با یک کلیک ۱ یا ۲ روز مهلت موقت در پرونده ثبت کرده و ورود را باز کنید.",
-        IsSimulatedPreview: true);
+        StatusHeadline: "شهریه تمام شده است",
+        AutoDismissSeconds: 5);
 }
