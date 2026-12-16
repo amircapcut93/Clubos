@@ -93,6 +93,7 @@ public sealed class ReceptionService : IReceptionService
         var lockers = await db.Lockers
             .AsNoTracking()
             .Include(l => l.Board)
+            .Include(l => l.ReservedForMember)
             .OrderBy(l => l.LockerNumber)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
@@ -148,6 +149,10 @@ public sealed class ReceptionService : IReceptionService
             {
                 state = isOverdue ? LockerState.Overdue : LockerState.Occupied;
             }
+            else if (locker.ReservedForMemberId.HasValue)
+            {
+                state = LockerState.Reserved;
+            }
             else
             {
                 state = LockerState.Available;
@@ -192,6 +197,8 @@ public sealed class ReceptionService : IReceptionService
                 State: state,
                 AssignedMemberId: hasActive ? activeAssignment!.MemberId : null,
                 AssignedMemberName: hasActive ? activeAssignment!.Member?.FullName : null,
+                ReservedForMemberId: locker.ReservedForMemberId,
+                ReservedForMemberName: locker.ReservedForMember?.FullName,
                 EnteredAtUtc: enteredAtUtc,
                 ExitedAtUtc: exitedAtUtc,
                 IsOverdue: isOverdue));
@@ -227,6 +234,18 @@ public sealed class ReceptionService : IReceptionService
             .Take(Math.Clamp(maxRows, 1, 200))
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
+        var memberIds = members.Select(m => m.Id).ToList();
+        var reservedRows = memberIds.Count > 0
+            ? await db.Lockers
+                .AsNoTracking()
+                .Where(l => l.ReservedForMemberId.HasValue && memberIds.Contains(l.ReservedForMemberId.Value))
+                .Select(l => new { MemberId = l.ReservedForMemberId!.Value, l.LockerNumber })
+                .ToListAsync(cancellationToken).ConfigureAwait(false)
+            : [];
+        var reservedByMember = reservedRows
+            .GroupBy(x => x.MemberId)
+            .ToDictionary(g => g.Key, g => g.Min(x => x.LockerNumber));
+
         var today = DateTime.Today;
         return members.Select(m =>
         {
@@ -245,6 +264,7 @@ public sealed class ReceptionService : IReceptionService
             var hasActiveGrace = unsettledGraces.Any(g => g.NewEndDate.Date >= today);
             var totalGraceDays = m.GraceExtensions.Sum(g => g.DaysAdded);
             var totalDebt = m.Subscriptions.Sum(s => s.DebtAmountIrr);
+            reservedByMember.TryGetValue(m.Id, out var resLocker);
 
             return new MemberListItemDto(
                 m.Id,
@@ -260,7 +280,8 @@ public sealed class ReceptionService : IReceptionService
                 hasActiveGrace,
                 totalGraceDays,
                 unsettledGraces.Count,
-                totalDebt);
+                totalDebt,
+                resLocker > 0 ? resLocker : null);
         }).ToList();
     }
 
@@ -308,6 +329,11 @@ public sealed class ReceptionService : IReceptionService
 
         var unsettledCount = orderedGraces.Count(g => !g.IsSettled);
         var hasActiveGrace = orderedGraces.Any(g => !g.IsSettled && g.NewEndDate.Date >= today);
+        var reservedLockerNum = await db.Lockers
+            .AsNoTracking()
+            .Where(l => l.ReservedForMemberId == member.Id)
+            .Select(l => (int?)l.LockerNumber)
+            .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
 
         return new MemberFileDto(
             member.Id,
@@ -323,6 +349,7 @@ public sealed class ReceptionService : IReceptionService
             hasActiveGrace,
             orderedGraces.Sum(g => g.DaysAdded),
             unsettledCount,
+            reservedLockerNum,
             orderedSubs.Select(s => new SubscriptionItemDto(
                 s.Id,
                 s.Plan?.Title ?? "اشتراک آزاد",
@@ -671,6 +698,11 @@ public sealed class ReceptionService : IReceptionService
             throw new InvalidOperationException($"کمد شماره {lockerNumber} غیرفعال است و قابل تحویل نیست.");
         }
 
+        if (locker.ReservedForMemberId.HasValue && locker.ReservedForMemberId.Value != memberId)
+        {
+            throw new InvalidOperationException($"کمد شماره {lockerNumber} به‌صورت اختصاصی برای عضو دیگری رزرو شده است.");
+        }
+
         var alreadyOccupied = await db.LockerAssignments.AnyAsync(a => a.LockerId == locker.Id && a.IsActive, cancellationToken).ConfigureAwait(false);
         if (alreadyOccupied)
         {
@@ -799,6 +831,97 @@ public sealed class ReceptionService : IReceptionService
             Category = "Locker",
             Action = isEnabled ? "LockerEnabled" : "LockerDisabled",
             Details = $"وضعیت کمد {lockerNumber} به {(isEnabled ? "فعال" : "غیرفعال")} تغییر یافت."
+        });
+
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        return true;
+    }
+
+    public async Task<IReadOnlyList<int>> GetReservableLockerNumbersAsync(int? currentMemberId = null, CancellationToken cancellationToken = default)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+
+        var occupiedIds = await db.LockerAssignments
+            .AsNoTracking()
+            .Where(a => a.IsActive)
+            .Select(a => a.LockerId)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+
+        return await db.Lockers
+            .AsNoTracking()
+            .Where(l => l.IsEnabled && !l.IsMaintenance
+                        && !occupiedIds.Contains(l.Id)
+                        && (l.ReservedForMemberId == null || (currentMemberId.HasValue && l.ReservedForMemberId == currentMemberId.Value)))
+            .OrderBy(l => l.LockerNumber)
+            .Select(l => l.LockerNumber)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<bool> AssignReservedLockerAsync(int memberId, int lockerNumber, CancellationToken cancellationToken = default)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+
+        var member = await db.Members.FirstOrDefaultAsync(m => m.Id == memberId, cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidOperationException("عضو انتخاب‌شده یافت نشد.");
+
+        var target = await db.Lockers.FirstOrDefaultAsync(l => l.LockerNumber == lockerNumber, cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidOperationException($"کمد شماره {lockerNumber} یافت نشد.");
+
+        if (!target.IsEnabled || target.IsMaintenance)
+        {
+            throw new InvalidOperationException($"کمد شماره {lockerNumber} غیرفعال است و قابل رزرو نیست.");
+        }
+
+        if (target.ReservedForMemberId.HasValue && target.ReservedForMemberId.Value != memberId)
+        {
+            throw new InvalidOperationException($"کمد شماره {lockerNumber} قبلاً برای عضو دیگری رزرو شده است.");
+        }
+
+        var isOccupiedByOther = await db.LockerAssignments.AnyAsync(a => a.LockerId == target.Id && a.IsActive && a.MemberId != memberId, cancellationToken).ConfigureAwait(false);
+        if (isOccupiedByOther)
+        {
+            throw new InvalidOperationException($"کمد شماره {lockerNumber} در حال حاضر توسط عضو دیگری اشغال است.");
+        }
+
+        // Release any previous reserved locker belonging to this member
+        var previous = await db.Lockers.Where(l => l.ReservedForMemberId == memberId && l.Id != target.Id).ToListAsync(cancellationToken).ConfigureAwait(false);
+        foreach (var prev in previous)
+        {
+            prev.ReservedForMemberId = null;
+        }
+
+        target.ReservedForMemberId = memberId;
+        db.AuditLogs.Add(new AuditLog
+        {
+            Category = "Locker",
+            Action = "LockerReserved",
+            Details = $"کمد شماره {lockerNumber} به‌صورت اختصاصی برای {member.FullName} ({member.MemberCode}) رزرو شد."
+        });
+
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        return true;
+    }
+
+    public async Task<bool> ClearReservedLockerAsync(int memberId, CancellationToken cancellationToken = default)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+
+        var reserved = await db.Lockers.Where(l => l.ReservedForMemberId == memberId).ToListAsync(cancellationToken).ConfigureAwait(false);
+        if (reserved.Count == 0)
+        {
+            return false;
+        }
+
+        foreach (var l in reserved)
+        {
+            l.ReservedForMemberId = null;
+        }
+
+        db.AuditLogs.Add(new AuditLog
+        {
+            Category = "Locker",
+            Action = "LockerReservationCleared",
+            Details = $"رزرو اختصاصی کمد برای عضو شناسه {memberId} لغو شد."
         });
 
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);

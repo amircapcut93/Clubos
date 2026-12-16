@@ -19,6 +19,9 @@ public interface IReceptionService
     Task<AttendanceRecord> CheckInMemberToLockerAsync(int lockerNumber, int memberId, CancellationToken cancellationToken = default);
     Task<bool> CheckOutLockerAsync(int lockerNumber, CancellationToken cancellationToken = default);
     Task<bool> SetLockerEnabledAsync(int lockerNumber, bool isEnabled, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<int>> GetReservableLockerNumbersAsync(int? currentMemberId = null, CancellationToken cancellationToken = default);
+    Task<bool> AssignReservedLockerAsync(int memberId, int lockerNumber, CancellationToken cancellationToken = default);
+    Task<bool> ClearReservedLockerAsync(int memberId, CancellationToken cancellationToken = default);
     Task<bool> ReleaseLockerAsync(int lockerNumber, string reason = "ManualRelease", CancellationToken cancellationToken = default);
     Task<int> ReleaseAllOccupiedLockersAsync(string reason = "BulkManualRelease", CancellationToken cancellationToken = default);
 }

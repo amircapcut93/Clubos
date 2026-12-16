@@ -37,7 +37,8 @@ public enum LockerState
     Occupied = 2,
     Overdue = 3,
     Maintenance = 4,
-    Disabled = 5
+    Disabled = 5,
+    Reserved = 6
 }
 
 public enum DeviceKind

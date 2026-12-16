@@ -116,8 +116,10 @@ public sealed class ClubOsDbContext : DbContext
             e.Property(x => x.ZoneName).HasMaxLength(80).IsRequired();
             e.Property(x => x.Notes).HasMaxLength(300);
             e.HasOne(x => x.Board).WithMany(b => b.Lockers).HasForeignKey(x => x.BoardId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(x => x.ReservedForMember).WithMany().HasForeignKey(x => x.ReservedForMemberId).OnDelete(DeleteBehavior.SetNull);
             e.HasIndex(x => x.LockerNumber).IsUnique();
             e.HasIndex(x => new { x.BoardId, x.BoardPortZeroBased }).IsUnique();
+            e.HasIndex(x => x.ReservedForMemberId).HasFilter("[ReservedForMemberId] IS NOT NULL");
         });
 
         modelBuilder.Entity<LockerAssignment>(e =>

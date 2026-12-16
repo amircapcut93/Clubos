@@ -52,6 +52,23 @@ public static class DatabaseInitializer
                     CREATE UNIQUE INDEX [IX_MemberFingerprints_MemberId_SlotIndex] ON [dbo].[MemberFingerprints] ([MemberId], [SlotIndex]);
                     CREATE UNIQUE INDEX [IX_MemberFingerprints_TerminalFingerprintId] ON [dbo].[MemberFingerprints] ([TerminalFingerprintId]) WHERE [TerminalFingerprintId] IS NOT NULL;
                 END
+
+                IF COL_LENGTH(N'dbo.Lockers', N'ReservedForMemberId') IS NULL
+                BEGIN
+                    ALTER TABLE [dbo].[Lockers] ADD [ReservedForMemberId] INT NULL;
+                END
+                """, cancellationToken).ConfigureAwait(false);
+
+            await db.Database.ExecuteSqlRawAsync("""
+                IF OBJECT_ID(N'dbo.FK_Lockers_ReservedMember', N'F') IS NULL
+                BEGIN
+                    ALTER TABLE [dbo].[Lockers] WITH CHECK ADD CONSTRAINT [FK_Lockers_ReservedMember]
+                        FOREIGN KEY ([ReservedForMemberId]) REFERENCES [dbo].[Members]([Id]) ON DELETE SET NULL;
+                END
+                IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_Lockers_ReservedForMemberId' AND object_id = OBJECT_ID(N'dbo.Lockers'))
+                BEGIN
+                    CREATE INDEX [IX_Lockers_ReservedForMemberId] ON [dbo].[Lockers] ([ReservedForMemberId]) WHERE [ReservedForMemberId] IS NOT NULL;
+                END
                 """, cancellationToken).ConfigureAwait(false);
         }
 

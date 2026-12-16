@@ -225,6 +225,29 @@ public sealed class Phase1FoundationTests
         Assert.True(locker5ReEnabled.IsEnabled);
         Assert.Equal(LockerState.Available, locker5ReEnabled.State);
 
+        // Reserved/dedicated locker assignment -> turns LockerState.Reserved (Yellow) & shows in Member File
+        Assert.True(await reception.AssignReservedLockerAsync(created.Id, 12));
+        var locker12 = (await reception.GetAllLockerTilesAsync()).Single(t => t.LockerNumber == 12);
+        Assert.Equal(LockerState.Reserved, locker12.State);
+        Assert.Equal(created.Id, locker12.ReservedForMemberId);
+        Assert.Equal("آرش رادمنش", locker12.ReservedForMemberName);
+
+        var memberFileWithLocker = await reception.GetMemberFileAsync(created.Id);
+        Assert.Equal(12, memberFileWithLocker?.ReservedLockerNumber);
+
+        // Check-in owner -> Occupied (Red); check-out -> returns to Reserved (Yellow)!
+        await reception.CheckInMemberToLockerAsync(12, created.Id);
+        var locker12Occupied = (await reception.GetAllLockerTilesAsync()).Single(t => t.LockerNumber == 12);
+        Assert.Equal(LockerState.Occupied, locker12Occupied.State);
+
+        await reception.CheckOutLockerAsync(12);
+        var locker12BackToReserved = (await reception.GetAllLockerTilesAsync()).Single(t => t.LockerNumber == 12);
+        Assert.Equal(LockerState.Reserved, locker12BackToReserved.State);
+
+        Assert.True(await reception.ClearReservedLockerAsync(created.Id));
+        var locker12Free = (await reception.GetAllLockerTilesAsync()).Single(t => t.LockerNumber == 12);
+        Assert.Equal(LockerState.Available, locker12Free.State);
+
         // Expired member grace extension (+2 days) -> persisted in member file -> settled on renewal
         var grace = await reception.GrantGraceExtensionAsync(new GrantGraceExtensionRequest(created.Id, 2, 2, "پرداخت پس‌فردا"));
         Assert.Equal(2, grace.DaysAdded);
@@ -252,7 +275,7 @@ public sealed class Phase1FoundationTests
         var report = await reportsService.GetComprehensiveReportAsync(ReportPeriod.Last30Days, allowSampleFallback: false);
         Assert.False(report.IsSampleData);
         Assert.Equal(plans[0].PriceIrr, report.TotalRevenueIrr);
-        Assert.Equal(1, report.TotalAttendances);
+        Assert.Equal(2, report.TotalAttendances);
 
         var tempDir = Path.Combine(Path.GetTempPath(), $"clubos_export_{Guid.NewGuid():N}");
         try

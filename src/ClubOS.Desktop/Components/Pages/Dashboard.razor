@@ -64,10 +64,12 @@
 
             <div class="compact-kpi">
                 <MudStack Spacing="0">
-                    <MudText Typo="Typo.caption" Style="color:#94A3B8;">کمدهای آزاد</MudText>
-                    <MudText Typo="Typo.caption" Style="color:#64748B;">@PersianDateHelper.ToPersianDigits(_tiles.Count(t => !t.IsEnabled).ToString()) غیرفعال</MudText>
+                    <MudText Typo="Typo.caption" Style="color:#94A3B8;">کمدهای آزاد / رزروی</MudText>
+                    <MudText Typo="Typo.caption" Style="color:#FACC15;">
+                        @PersianDateHelper.ToPersianDigits(_tiles.Count(t => t.State == LockerState.Reserved).ToString()) رزروی • @PersianDateHelper.ToPersianDigits(_tiles.Count(t => !t.IsEnabled).ToString()) غیرفعال
+                    </MudText>
                 </MudStack>
-                <MudText Typo="Typo.h5" Color="Color.Secondary" Style="font-weight:900;">
+                <MudText Typo="Typo.h5" Color="Color.Success" Style="font-weight:900;">
                     @PersianDateHelper.ToPersianDigits(_tiles.Count(t => t.State == LockerState.Available).ToString())
                 </MudText>
             </div>
@@ -121,15 +123,15 @@
                              OnClick="@(() => _filter = "available")">
                         آزاد (@PersianDateHelper.ToPersianDigits(_tiles.Count(t => t.State == LockerState.Available).ToString()))
                     </MudChip>
-                    <MudChip T="string" Size="Size.Small" Color="@(_filter == "occupied" ? Color.Info : Color.Default)" Variant="@(_filter == "occupied" ? Variant.Filled : Variant.Outlined)"
+                    <MudChip T="string" Size="Size.Small" Color="@(_filter == "occupied" ? Color.Error : Color.Default)" Variant="@(_filter == "occupied" ? Variant.Filled : Variant.Outlined)"
                              OnClick="@(() => _filter = "occupied")">
-                        اشغال (@PersianDateHelper.ToPersianDigits(_tiles.Count(t => t.State is LockerState.Occupied or LockerState.Overdue).ToString()))
+                        پر (@PersianDateHelper.ToPersianDigits(_tiles.Count(t => t.State is LockerState.Occupied or LockerState.Overdue).ToString()))
                     </MudChip>
-                    <MudChip T="string" Size="Size.Small" Color="@(_filter == "overdue" ? Color.Error : Color.Default)" Variant="@(_filter == "overdue" ? Variant.Filled : Variant.Outlined)"
-                             OnClick="@(() => _filter = "overdue")">
-                        معوق (@PersianDateHelper.ToPersianDigits(_tiles.Count(t => t.IsOverdue).ToString()))
+                    <MudChip T="string" Size="Size.Small" Color="@(_filter == "reserved" ? Color.Warning : Color.Default)" Variant="@(_filter == "reserved" ? Variant.Filled : Variant.Outlined)"
+                             OnClick="@(() => _filter = "reserved")">
+                        رزروی (@PersianDateHelper.ToPersianDigits(_tiles.Count(t => t.State == LockerState.Reserved).ToString()))
                     </MudChip>
-                    <MudChip T="string" Size="Size.Small" Color="@(_filter == "disabled" ? Color.Warning : Color.Default)" Variant="@(_filter == "disabled" ? Variant.Filled : Variant.Outlined)"
+                    <MudChip T="string" Size="Size.Small" Color="@(_filter == "disabled" ? Color.Default : Color.Default)" Variant="@(_filter == "disabled" ? Variant.Filled : Variant.Outlined)"
                              OnClick="@(() => _filter = "disabled")">
                         غیرفعال (@PersianDateHelper.ToPersianDigits(_tiles.Count(t => !t.IsEnabled).ToString()))
                     </MudChip>
@@ -146,7 +148,12 @@
             @foreach (var tile in FilteredTiles)
             {
                 var isOccupied = tile.State is LockerState.Occupied or LockerState.Overdue;
+                var isReserved = tile.State == LockerState.Reserved;
                 var cssState = GetCss(tile.State);
+                var displayOwner = isOccupied
+                    ? (tile.AssignedMemberName ?? "عضو حاضر")
+                    : (isReserved ? (tile.ReservedForMemberName ?? "رزرو اختصاصی") : (tile.IsEnabled ? "آزاد" : "غیرفعال"));
+
                 <div class="locker-card @cssState" title="کمد @tile.LockerNumber | @ShortBoardLabel(tile.BoardIp) پورت @(tile.BoardPortZeroBased + 1)">
                     <div class="locker-card-header">
                         <span class="locker-badge-num">کمد @PersianDateHelper.ToPersianDigits(tile.LockerNumber.ToString())</span>
@@ -154,12 +161,10 @@
                     </div>
 
                     <div class="locker-member-box">
-                        <MudIcon Icon="@(isOccupied ? Icons.Material.Filled.Person : Icons.Material.Filled.PersonOutline)"
+                        <MudIcon Icon="@(isReserved ? Icons.Material.Filled.Star : (isOccupied ? Icons.Material.Filled.Person : Icons.Material.Filled.PersonOutline))"
                                  Style="font-size:0.95rem;"
-                                 Color="@(isOccupied ? Color.Info : Color.Default)" />
-                        <span class="locker-member-name" title="@(tile.AssignedMemberName ?? "آزاد")">
-                            @(isOccupied ? (tile.AssignedMemberName ?? "عضو ثبت‌شده") : (tile.IsEnabled ? "آزاد" : "غیرفعال"))
-                        </span>
+                                 Color="@(isReserved ? Color.Warning : (isOccupied ? Color.Error : Color.Default))" />
+                        <span class="locker-member-name" title="@displayOwner">@displayOwner</span>
                     </div>
 
                     <div class="locker-times">
@@ -200,10 +205,10 @@
                             <MudButton Size="Size.Small"
                                        Class="locker-mini-btn"
                                        Variant="Variant.Outlined"
-                                       Color="Color.Success"
+                                       Color="@(isReserved ? Color.Warning : Color.Success)"
                                        Disabled="@(!tile.IsEnabled)"
-                                       OnClick="() => OpenCheckInModalAsync(tile.LockerNumber)">
-                                تردد
+                                       OnClick="() => HandleCheckInClickAsync(tile)">
+                                @(isReserved ? "ورود مالک" : "تردد")
                             </MudButton>
                         }
 
@@ -335,7 +340,7 @@
         {
             "available" => t.State == LockerState.Available,
             "occupied" => t.State is LockerState.Occupied or LockerState.Overdue,
-            "overdue" => t.IsOverdue,
+            "reserved" => t.State == LockerState.Reserved,
             "disabled" => !t.IsEnabled,
             _ => true
         };
@@ -345,7 +350,8 @@
 
         var term = PersianDateHelper.NormalizeDigits(_search.Trim());
         return t.LockerNumber.ToString().Contains(term, StringComparison.OrdinalIgnoreCase)
-               || (!string.IsNullOrWhiteSpace(t.AssignedMemberName) && t.AssignedMemberName.Contains(term, StringComparison.OrdinalIgnoreCase));
+               || (!string.IsNullOrWhiteSpace(t.AssignedMemberName) && t.AssignedMemberName.Contains(term, StringComparison.OrdinalIgnoreCase))
+               || (!string.IsNullOrWhiteSpace(t.ReservedForMemberName) && t.ReservedForMemberName.Contains(term, StringComparison.OrdinalIgnoreCase));
     });
 
     protected override async Task OnInitializedAsync() => await LoadAsync();
@@ -356,7 +362,7 @@
         try
         {
             _summary = await ReceptionService.GetDashboardSummaryAsync();
-            _tiles = _summary.LockerTiles;
+            _tiles = ApplyPreviewColorsIfRequested(_summary.LockerTiles);
         }
         catch (Exception ex)
         {
@@ -378,6 +384,26 @@
                     : $"کمد {lockerNumber} باز شد ({result.ElapsedMs}ms).")
                 : (result.ErrorMessage ?? $"خطا در باز کردن کمد {lockerNumber}"),
             result.Succeeded ? Severity.Success : Severity.Warning);
+    }
+
+    private async Task HandleCheckInClickAsync(LockerTileDto tile)
+    {
+        if (tile.State == LockerState.Reserved && tile.ReservedForMemberId.HasValue)
+        {
+            try
+            {
+                await ReceptionService.CheckInMemberToLockerAsync(tile.LockerNumber, tile.ReservedForMemberId.Value);
+                Snackbar.Add($"ورود {tile.ReservedForMemberName} روی کمد اختصاصی {tile.LockerNumber} ثبت شد.", Severity.Success);
+                await LoadAsync();
+                return;
+            }
+            catch (Exception ex)
+            {
+                Snackbar.Add(ex.Message, Severity.Warning);
+            }
+        }
+
+        await OpenCheckInModalAsync(tile.LockerNumber);
     }
 
     private async Task OpenCheckInModalAsync(int lockerNumber)
@@ -475,6 +501,25 @@
         await LoadAsync();
     }
 
+    private static IReadOnlyList<LockerTileDto> ApplyPreviewColorsIfRequested(IReadOnlyList<LockerTileDto> source)
+    {
+        if (!Environment.GetCommandLineArgs().Any(a => string.Equals(a, "--preview-colors", StringComparison.OrdinalIgnoreCase)))
+        {
+            return source;
+        }
+
+        var now = DateTime.UtcNow;
+        return source.Select(t => t.LockerNumber switch
+        {
+            2 => t with { State = LockerState.Occupied, AssignedMemberName = "امیرحسین کریمی (نمونه)", EnteredAtUtc = now.AddMinutes(-42), ExitedAtUtc = null },
+            3 => t with { State = LockerState.Reserved, ReservedForMemberName = "سعید رضایی (نمونه)" },
+            4 => t with { State = LockerState.Disabled, IsEnabled = false },
+            7 => t with { State = LockerState.Occupied, AssignedMemberName = "مهدی محمدی (نمونه)", EnteredAtUtc = now.AddMinutes(-18), ExitedAtUtc = null },
+            9 => t with { State = LockerState.Reserved, ReservedForMemberName = "پویا احمدی (نمونه)" },
+            _ => t
+        }).ToList();
+    }
+
     private static string FormatJalaliDateTime(DateTime? utc)
     {
         if (!utc.HasValue) return "—";
@@ -492,24 +537,17 @@
         LockerState.Available => "available",
         LockerState.Occupied => "occupied",
         LockerState.Overdue => "overdue",
+        LockerState.Reserved => "reserved",
         _ => "disabled"
-    };
-
-    private static Color GetStatusColor(LockerState state) => state switch
-    {
-        LockerState.Available => Color.Success,
-        LockerState.Occupied => Color.Info,
-        LockerState.Overdue => Color.Error,
-        LockerState.Maintenance => Color.Warning,
-        _ => Color.Default
     };
 
     private static string GetStatusLabel(LockerState state) => state switch
     {
         LockerState.Available => "آزاد",
-        LockerState.Occupied => "اشغال",
-        LockerState.Overdue => "معوق +۴ساعت",
-        LockerState.Maintenance => "در تعمیر",
+        LockerState.Occupied => "پر",
+        LockerState.Overdue => "پر (معوق)",
+        LockerState.Reserved => "رزروی",
+        LockerState.Maintenance => "تعمیر",
         _ => "غیرفعال"
     };
 }

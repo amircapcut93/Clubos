@@ -28,6 +28,8 @@ public sealed class Locker
     public string ZoneName { get; set; } = "سالن اصلی";
     public bool IsEnabled { get; set; } = true;
     public bool IsMaintenance { get; set; }
+    public int? ReservedForMemberId { get; set; }
+    public Member? ReservedForMember { get; set; }
     public string? Notes { get; set; }
 
     public ICollection<LockerAssignment> Assignments { get; set; } = new List<LockerAssignment>();

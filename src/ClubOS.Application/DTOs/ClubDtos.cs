@@ -36,6 +36,8 @@ public sealed record LockerTileDto(
     LockerState State,
     int? AssignedMemberId,
     string? AssignedMemberName,
+    int? ReservedForMemberId,
+    string? ReservedForMemberName,
     DateTime? EnteredAtUtc,
     DateTime? ExitedAtUtc,
     bool IsOverdue);
@@ -54,7 +56,8 @@ public sealed record MemberListItemDto(
     bool HasActiveGraceExtension,
     int TotalGraceDaysTaken,
     int UnsettledGraceCount,
-    long DebtAmountIrr);
+    long DebtAmountIrr,
+    int? ReservedLockerNumber = null);
 
 public sealed record GraceExtensionItemDto(
     long Id,
@@ -95,6 +98,7 @@ public sealed record MemberFileDto(
     bool HasActiveGraceExtension,
     int TotalGraceDaysTaken,
     int UnsettledGraceCount,
+    int? ReservedLockerNumber,
     IReadOnlyList<SubscriptionItemDto> Subscriptions,
     IReadOnlyList<GraceExtensionItemDto> GraceExtensions,
     IReadOnlyList<RecentAttendanceItemDto> RecentAttendances);

@@ -80,15 +80,25 @@
                                     </div>
                                 </div>
                             </MudItem>
-                            <MudItem xs="12" sm="5">
+                            <MudItem xs="12" sm="4">
                                 <div data-enter-step="5">
                                     <MudTextField @bind-Value="_cardNumber" Label="شماره کارت RFID (اختیاری)" Variant="Variant.Outlined" Margin="Margin.Dense"
                                                   Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Nfc" />
                                 </div>
                             </MudItem>
-                            <MudItem xs="12" sm="7">
+                            <MudItem xs="12" sm="4">
+                                <MudSelect T="int" @bind-Value="_reservedLockerNumber" ToStringFunc="FormatReservedLockerOption"
+                                           Label="کمد رزروی اختصاصی (اختیاری)" Variant="Variant.Outlined" Margin="Margin.Dense">
+                                    <MudSelectItem Value="0">بدون کمد رزروی</MudSelectItem>
+                                    @foreach (var num in _reservableLockers)
+                                    {
+                                        <MudSelectItem Value="@num">کمد @PersianDateHelper.ToPersianDigits(num.ToString()) (رزروی)</MudSelectItem>
+                                    }
+                                </MudSelect>
+                            </MudItem>
+                            <MudItem xs="12" sm="4">
                                 <div data-enter-step="6">
-                                    <MudTextField @bind-Value="_notes" Label="یادداشت پرونده (سابقه آسیب، هدف تمرین و...)" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                    <MudTextField @bind-Value="_notes" Label="یادداشت پرونده" Variant="Variant.Outlined" Margin="Margin.Dense"
                                                   Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Notes" />
                                 </div>
                             </MudItem>
@@ -329,6 +339,8 @@
 
     private bool _includeSubscription = true;
     private IReadOnlyList<MembershipPlan> _plans = Array.Empty<MembershipPlan>();
+    private IReadOnlyList<int> _reservableLockers = Array.Empty<int>();
+    private int _reservedLockerNumber;
     private int _selectedPlanId;
     private long _planPriceToman;
     private long _paidToman;
@@ -353,6 +365,7 @@
     protected override async Task OnInitializedAsync()
     {
         _plans = await ReceptionService.GetMembershipPlansAsync();
+        _reservableLockers = await ReceptionService.GetReservableLockerNumbersAsync();
         var first = _plans.FirstOrDefault();
         if (first is not null)
         {
@@ -361,6 +374,9 @@
             _paidToman = _planPriceToman;
         }
     }
+
+    private string FormatReservedLockerOption(int num) =>
+        num <= 0 ? "بدون کمد رزروی" : $"کمد {PersianDateHelper.ToPersianDigits(num.ToString())} (رزروی)";
 
     private void OnPlanChanged(int planId)
     {
@@ -424,6 +440,11 @@
 
             var created = await ReceptionService.CreateMemberAsync(new CreateMemberRequest(
                 _firstName, _lastName, _phone, _nationalCode, _cardNumber, _gender, _notes, enrolledFingerprints));
+
+            if (_reservedLockerNumber > 0)
+            {
+                await ReceptionService.AssignReservedLockerAsync(created.Id, _reservedLockerNumber);
+            }
 
             if (_includeSubscription && _selectedPlanId > 0)
             {
