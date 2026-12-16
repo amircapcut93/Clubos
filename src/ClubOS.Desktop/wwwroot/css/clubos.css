@@ -64,64 +64,147 @@ html, body {
     border-radius: 16px !important;
 }
 
-.locker-grid {
+/* Dedicated Locker Workstation Cards */
+.locker-cards-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
-    gap: 10px;
+    grid-template-columns: repeat(auto-fill, minmax(265px, 1fr));
+    gap: 14px;
 }
 
-.locker-tile {
+.locker-card {
     display: flex;
     flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    padding: 10px 6px;
-    border-radius: 12px;
-    cursor: pointer;
+    gap: 10px;
+    padding: 14px;
+    border-radius: 14px;
+    background: linear-gradient(165deg, #151E2E 0%, #101724 100%);
     border: 1px solid var(--club-border);
-    background-color: var(--club-surface-2);
-    transition: transform 0.12s ease, box-shadow 0.12s ease;
-    user-select: none;
+    border-top: 3px solid var(--club-border);
+    transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
 }
 
-.locker-tile:hover {
+.locker-card:hover {
     transform: translateY(-2px);
-    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35);
 }
 
-.locker-tile.available {
-    border-color: rgba(0, 229, 160, 0.45);
-    background: linear-gradient(160deg, rgba(0, 229, 160, 0.12), rgba(19, 26, 38, 0.95));
+.locker-card.available {
+    border-top-color: var(--club-accent);
 }
 
-.locker-tile.occupied {
-    border-color: rgba(56, 189, 248, 0.55);
-    background: linear-gradient(160deg, rgba(56, 189, 248, 0.18), rgba(19, 26, 38, 0.95));
+.locker-card.occupied {
+    border-top-color: var(--club-secondary);
+    background: linear-gradient(165deg, rgba(56, 189, 248, 0.10) 0%, #111827 70%);
 }
 
-.locker-tile.overdue {
-    border-color: rgba(239, 68, 68, 0.75);
-    background: linear-gradient(160deg, rgba(239, 68, 68, 0.24), rgba(19, 26, 38, 0.95));
+.locker-card.overdue {
+    border-top-color: var(--club-danger);
+    border-color: rgba(239, 68, 68, 0.45);
+    background: linear-gradient(165deg, rgba(239, 68, 68, 0.14) 0%, #131622 70%);
 }
 
-.locker-tile.disabled {
-    opacity: 0.45;
+.locker-card.disabled {
+    border-top-color: #64748B;
+    opacity: 0.62;
     border-style: dashed;
 }
 
-.locker-number {
+.locker-card-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.locker-badge-num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    height: 34px;
+    padding: 0 10px;
+    border-radius: 10px;
     font-size: 1.05rem;
     font-weight: 800;
+    background: rgba(255, 255, 255, 0.06);
     color: var(--club-text);
 }
 
-.locker-sub {
-    font-size: 0.7rem;
-    color: var(--club-muted);
-    max-width: 68px;
+.locker-member-box {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 10px;
+    background: rgba(11, 15, 23, 0.55);
+    border: 1px solid rgba(35, 48, 68, 0.75);
+}
+
+.locker-member-name {
+    font-size: 0.92rem;
+    font-weight: 700;
+    color: var(--club-text);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+}
+
+.locker-times {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+}
+
+.locker-time-pill {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 6px 8px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(35, 48, 68, 0.6);
+}
+
+.locker-time-label {
+    font-size: 0.68rem;
+    color: var(--club-muted);
+}
+
+.locker-time-value {
+    font-size: 0.76rem;
+    font-weight: 600;
+    color: var(--club-text);
+    direction: ltr;
+    text-align: right;
+}
+
+.locker-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr auto;
+    gap: 6px;
+    margin-top: 2px;
+}
+
+.clubos-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(4, 8, 15, 0.72);
+    backdrop-filter: blur(4px);
+    z-index: 1400;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+}
+
+.clubos-modal-card {
+    width: 100%;
+    max-width: 520px;
+    background: #131A26;
+    border: 1px solid #2A3B54;
+    border-radius: 16px;
+    padding: 20px;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
 }
 
 #blazor-error-ui {

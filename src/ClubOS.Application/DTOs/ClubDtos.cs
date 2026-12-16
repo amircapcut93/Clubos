@@ -22,6 +22,7 @@ public sealed record RecentAttendanceItemDto(
     int? LockerNumber,
     int? RemainingSessions,
     DateTime EnteredAtUtc,
+    DateTime? ExitedAtUtc,
     AttendanceDirection Direction,
     bool IsBlocked,
     string? BlockReason);
@@ -31,9 +32,12 @@ public sealed record LockerTileDto(
     int LockerNumber,
     string BoardIp,
     int BoardPortZeroBased,
+    bool IsEnabled,
     LockerState State,
+    int? AssignedMemberId,
     string? AssignedMemberName,
-    DateTime? AssignedAtUtc,
+    DateTime? EnteredAtUtc,
+    DateTime? ExitedAtUtc,
     bool IsOverdue);
 
 public sealed record MemberListItemDto(

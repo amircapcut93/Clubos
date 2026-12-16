@@ -2,6 +2,8 @@
 @inject IBrandSettingsService BrandService
 @inject ClubOS.Infrastructure.Persistence.DatabaseSafetyOptions SafetyOptions
 @inject ClubOS.Hardware.Options.HardwareRuntimeOptions HardwareOptions
+@inject ClubOS.Desktop.StartupNavigationState StartupNav
+@inject NavigationManager Navigation
 
 <MudRTLProvider RightToLeft="true">
     <MudThemeProvider @bind-IsDarkMode="_isDarkMode" Theme="_theme" />
@@ -85,6 +87,12 @@
 
     protected override async Task OnInitializedAsync()
     {
+        var initialRoute = StartupNav.ConsumeInitialRoute();
+        if (!string.IsNullOrWhiteSpace(initialRoute))
+        {
+            Navigation.NavigateTo(initialRoute);
+        }
+
         try
         {
             _brand = await BrandService.GetBrandProfileAsync();

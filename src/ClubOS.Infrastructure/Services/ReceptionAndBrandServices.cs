@@ -25,12 +25,8 @@ public sealed class ReceptionService : IReceptionService
     {
         await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
 
-        var brand = await db.BrandProfiles.AsNoTracking().FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
-        var overdueHours = brand?.OverdueLockerAlertHours ?? 4;
-
         var todayUtcStart = DateTime.UtcNow.Date;
         var soonCutoff = DateTime.UtcNow.Date.AddDays(5);
-        var overdueThreshold = DateTime.UtcNow.AddHours(-overdueHours);
 
         var activeMembers = await db.Members.CountAsync(m => m.Status == MemberStatus.Active, cancellationToken).ConfigureAwait(false);
         var todayEntries = await db.AttendanceRecords.CountAsync(a => a.EnteredAtUtc >= todayUtcStart && !a.IsBlocked, cancellationToken).ConfigureAwait(false);
@@ -43,68 +39,10 @@ public sealed class ReceptionService : IReceptionService
             .ConfigureAwait(false);
 
         var boards = await db.LockerBoards.AsNoTracking().OrderBy(b => b.IpAddress).ToListAsync(cancellationToken).ConfigureAwait(false);
-        var lockers = await db.Lockers
-            .AsNoTracking()
-            .Include(l => l.Board)
-            .OrderBy(l => l.LockerNumber)
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        var lockerTiles = await BuildLockerTilesAsync(db, cancellationToken).ConfigureAwait(false);
 
-        var activeAssignments = await db.LockerAssignments
-            .AsNoTracking()
-            .Include(a => a.Member)
-            .Where(a => a.IsActive)
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
-
-        var activeByLockerId = activeAssignments
-            .GroupBy(a => a.LockerId)
-            .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.AssignedAtUtc).First());
-
-        var lockerTiles = new List<LockerTileDto>(lockers.Count);
-        var occupiedCount = 0;
-        var overdueCount = 0;
-
-        foreach (var locker in lockers)
-        {
-            var hasActive = activeByLockerId.TryGetValue(locker.Id, out var assignment);
-            var isOverdue = hasActive && assignment!.AssignedAtUtc <= overdueThreshold;
-
-            LockerState state;
-            if (!locker.IsEnabled)
-            {
-                state = LockerState.Disabled;
-            }
-            else if (locker.IsMaintenance)
-            {
-                state = LockerState.Maintenance;
-            }
-            else if (hasActive)
-            {
-                occupiedCount++;
-                if (isOverdue)
-                {
-                    overdueCount++;
-                    state = LockerState.Overdue;
-                }
-                else
-                {
-                    state = LockerState.Occupied;
-                }
-            }
-            else
-            {
-                state = LockerState.Available;
-            }
-
-            lockerTiles.Add(new LockerTileDto(
-                locker.Id,
-                locker.LockerNumber,
-                locker.Board?.IpAddress ?? "-",
-                locker.BoardPortZeroBased,
-                state,
-                assignment?.Member?.FullName,
-                assignment?.AssignedAtUtc,
-                isOverdue));
-        }
+        var occupiedCount = lockerTiles.Count(t => t.State is LockerState.Occupied or LockerState.Overdue);
+        var overdueCount = lockerTiles.Count(t => t.IsOverdue);
 
         var recentAttendances = await db.AttendanceRecords
             .AsNoTracking()
@@ -118,6 +56,7 @@ public sealed class ReceptionService : IReceptionService
                 a.LockerNumber,
                 a.RemainingSessionsSnapshot,
                 a.EnteredAtUtc,
+                a.ExitedAtUtc,
                 a.Direction,
                 a.IsBlocked,
                 a.BlockReason))
@@ -127,7 +66,7 @@ public sealed class ReceptionService : IReceptionService
             ActiveMembersCount: activeMembers,
             TodayEntriesCount: todayEntries,
             OccupiedLockersCount: occupiedCount,
-            TotalEnabledLockersCount: lockers.Count(l => l.IsEnabled),
+            TotalEnabledLockersCount: lockerTiles.Count(l => l.IsEnabled),
             OverdueLockersCount: overdueCount,
             ExpiringSoonMembersCount: expiringSoon,
             TodayRevenueIrr: todayRevenue,
@@ -135,6 +74,130 @@ public sealed class ReceptionService : IReceptionService
             TotalBoardsCount: boards.Count,
             RecentAttendances: recentAttendances,
             LockerTiles: lockerTiles);
+    }
+
+    public async Task<IReadOnlyList<LockerTileDto>> GetAllLockerTilesAsync(CancellationToken cancellationToken = default)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        return await BuildLockerTilesAsync(db, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task<IReadOnlyList<LockerTileDto>> BuildLockerTilesAsync(
+        ClubOsDbContext db,
+        CancellationToken cancellationToken)
+    {
+        var brand = await db.BrandProfiles.AsNoTracking().FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        var overdueHours = brand?.OverdueLockerAlertHours ?? 4;
+        var overdueThreshold = DateTime.UtcNow.AddHours(-overdueHours);
+
+        var lockers = await db.Lockers
+            .AsNoTracking()
+            .Include(l => l.Board)
+            .OrderBy(l => l.LockerNumber)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+
+        var recentAssignments = await db.LockerAssignments
+            .AsNoTracking()
+            .Include(a => a.Member)
+            .OrderByDescending(a => a.AssignedAtUtc)
+            .Take(500)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+
+        var activeByLockerId = recentAssignments
+            .Where(a => a.IsActive)
+            .GroupBy(a => a.LockerId)
+            .ToDictionary(g => g.Key, g => g.First());
+
+        var latestClosedByLockerId = recentAssignments
+            .Where(a => !a.IsActive)
+            .GroupBy(a => a.LockerId)
+            .ToDictionary(g => g.Key, g => g.First());
+
+        var attendanceIds = activeByLockerId.Values
+            .Concat(latestClosedByLockerId.Values)
+            .Where(a => a.AttendanceId.HasValue)
+            .Select(a => a.AttendanceId!.Value)
+            .Distinct()
+            .ToList();
+
+        var attendanceMap = attendanceIds.Count > 0
+            ? await db.AttendanceRecords
+                .AsNoTracking()
+                .Where(a => attendanceIds.Contains(a.Id))
+                .ToDictionaryAsync(a => a.Id, cancellationToken).ConfigureAwait(false)
+            : new Dictionary<long, AttendanceRecord>();
+
+        var tiles = new List<LockerTileDto>(lockers.Count);
+        foreach (var locker in lockers)
+        {
+            var hasActive = activeByLockerId.TryGetValue(locker.Id, out var activeAssignment);
+            latestClosedByLockerId.TryGetValue(locker.Id, out var lastClosedAssignment);
+
+            var isOverdue = hasActive && activeAssignment!.AssignedAtUtc <= overdueThreshold;
+
+            LockerState state;
+            if (!locker.IsEnabled)
+            {
+                state = LockerState.Disabled;
+            }
+            else if (locker.IsMaintenance)
+            {
+                state = LockerState.Maintenance;
+            }
+            else if (hasActive)
+            {
+                state = isOverdue ? LockerState.Overdue : LockerState.Occupied;
+            }
+            else
+            {
+                state = LockerState.Available;
+            }
+
+            DateTime? enteredAtUtc = null;
+            DateTime? exitedAtUtc = null;
+
+            if (hasActive)
+            {
+                if (activeAssignment!.AttendanceId.HasValue && attendanceMap.TryGetValue(activeAssignment.AttendanceId.Value, out var att))
+                {
+                    enteredAtUtc = att.EnteredAtUtc;
+                    exitedAtUtc = att.ExitedAtUtc;
+                }
+                else
+                {
+                    enteredAtUtc = activeAssignment.AssignedAtUtc;
+                    exitedAtUtc = null;
+                }
+            }
+            else if (lastClosedAssignment is not null)
+            {
+                if (lastClosedAssignment.AttendanceId.HasValue && attendanceMap.TryGetValue(lastClosedAssignment.AttendanceId.Value, out var lastAtt))
+                {
+                    enteredAtUtc = lastAtt.EnteredAtUtc;
+                    exitedAtUtc = lastAtt.ExitedAtUtc ?? lastClosedAssignment.ReleasedAtUtc;
+                }
+                else
+                {
+                    enteredAtUtc = lastClosedAssignment.AssignedAtUtc;
+                    exitedAtUtc = lastClosedAssignment.ReleasedAtUtc;
+                }
+            }
+
+            tiles.Add(new LockerTileDto(
+                LockerId: locker.Id,
+                LockerNumber: locker.LockerNumber,
+                BoardIp: locker.Board?.IpAddress ?? "-",
+                BoardPortZeroBased: locker.BoardPortZeroBased,
+                IsEnabled: locker.IsEnabled,
+                State: state,
+                AssignedMemberId: hasActive ? activeAssignment!.MemberId : null,
+                AssignedMemberName: hasActive ? activeAssignment!.Member?.FullName : null,
+                EnteredAtUtc: enteredAtUtc,
+                ExitedAtUtc: exitedAtUtc,
+                IsOverdue: isOverdue));
+        }
+
+        return tiles;
     }
 
     public async Task<IReadOnlyList<MemberListItemDto>> SearchMembersAsync(string? query, int maxRows = 50, CancellationToken cancellationToken = default)
@@ -259,36 +322,155 @@ public sealed class ReceptionService : IReceptionService
         return result;
     }
 
-    public async Task<bool> ReleaseLockerAsync(int lockerNumber, string reason = "ManualRelease", CancellationToken cancellationToken = default)
+    public async Task<AttendanceRecord> CheckInMemberToLockerAsync(int lockerNumber, int memberId, CancellationToken cancellationToken = default)
     {
         await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
 
-        var active = await db.LockerAssignments
+        var locker = await db.Lockers.FirstOrDefaultAsync(l => l.LockerNumber == lockerNumber, cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidOperationException($"کمد شماره {lockerNumber} یافت نشد.");
+
+        if (!locker.IsEnabled || locker.IsMaintenance)
+        {
+            throw new InvalidOperationException($"کمد شماره {lockerNumber} غیرفعال است و قابل تحویل نیست.");
+        }
+
+        var alreadyOccupied = await db.LockerAssignments.AnyAsync(a => a.LockerId == locker.Id && a.IsActive, cancellationToken).ConfigureAwait(false);
+        if (alreadyOccupied)
+        {
+            throw new InvalidOperationException($"کمد شماره {lockerNumber} در حال حاضر در اختیار عضو دیگری است.");
+        }
+
+        var member = await db.Members.Include(m => m.Subscriptions).FirstOrDefaultAsync(m => m.Id == memberId, cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidOperationException("عضو انتخاب‌شده یافت نشد.");
+
+        var activeSub = member.Subscriptions
+            .Where(s => s.Status == SubscriptionStatus.Active && s.EndDate >= DateTime.UtcNow.Date)
+            .OrderByDescending(s => s.EndDate)
+            .FirstOrDefault();
+
+        int? remainingSnapshot = null;
+        if (activeSub is not null)
+        {
+            if (activeSub.RemainingSessions > 0)
+            {
+                activeSub.UsedSessions++;
+            }
+            remainingSnapshot = activeSub.RemainingSessions;
+        }
+
+        var nowUtc = DateTime.UtcNow;
+        var attendance = new AttendanceRecord
+        {
+            MemberId = member.Id,
+            SubscriptionId = activeSub?.Id,
+            LockerNumber = locker.LockerNumber,
+            EnteredAtUtc = nowUtc,
+            Direction = AttendanceDirection.Entry,
+            IsBlocked = false,
+            RemainingSessionsSnapshot = remainingSnapshot
+        };
+
+        db.AttendanceRecords.Add(attendance);
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+        db.LockerAssignments.Add(new LockerAssignment
+        {
+            LockerId = locker.Id,
+            MemberId = member.Id,
+            AttendanceId = attendance.Id,
+            AssignedAtUtc = nowUtc,
+            IsActive = true
+        });
+
+        db.AuditLogs.Add(new AuditLog
+        {
+            Category = "Attendance",
+            Action = "LockerCheckIn",
+            Details = $"ثبت ورود {member.FullName} ({member.MemberCode}) و تحویل کمد {locker.LockerNumber}"
+        });
+
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        return attendance;
+    }
+
+    public async Task<bool> CheckOutLockerAsync(int lockerNumber, CancellationToken cancellationToken = default)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+
+        var activeAssignments = await db.LockerAssignments
             .Include(a => a.Locker)
+            .Include(a => a.Member)
             .Where(a => a.IsActive && a.Locker != null && a.Locker.LockerNumber == lockerNumber)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
-        if (active.Count == 0)
+        if (activeAssignments.Count == 0)
         {
             return false;
         }
 
-        foreach (var item in active)
+        var nowUtc = DateTime.UtcNow;
+        foreach (var assignment in activeAssignments)
         {
-            item.IsActive = false;
-            item.ReleasedAtUtc = DateTime.UtcNow;
-            item.ReleaseReason = reason;
+            assignment.IsActive = false;
+            assignment.ReleasedAtUtc = nowUtc;
+            assignment.ReleaseReason = "CheckOut";
+
+            if (assignment.AttendanceId.HasValue)
+            {
+                var attendance = await db.AttendanceRecords.FirstOrDefaultAsync(x => x.Id == assignment.AttendanceId.Value, cancellationToken).ConfigureAwait(false);
+                if (attendance is not null && !attendance.ExitedAtUtc.HasValue)
+                {
+                    attendance.ExitedAtUtc = nowUtc;
+                }
+            }
         }
 
+        var memberName = activeAssignments[0].Member?.FullName ?? "عضو";
         db.AuditLogs.Add(new AuditLog
         {
-            Category = "Locker",
-            Action = "LockerReleased",
-            Details = $"کمد {lockerNumber} آزاد شد ({reason})."
+            Category = "Attendance",
+            Action = "LockerCheckOut",
+            Details = $"ثبت خروج {memberName} و آزادسازی کمد {lockerNumber}"
         });
 
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         return true;
+    }
+
+    public async Task<bool> SetLockerEnabledAsync(int lockerNumber, bool isEnabled, CancellationToken cancellationToken = default)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+
+        var locker = await db.Lockers.FirstOrDefaultAsync(l => l.LockerNumber == lockerNumber, cancellationToken).ConfigureAwait(false);
+        if (locker is null)
+        {
+            return false;
+        }
+
+        if (!isEnabled)
+        {
+            var isOccupied = await db.LockerAssignments.AnyAsync(a => a.LockerId == locker.Id && a.IsActive, cancellationToken).ConfigureAwait(false);
+            if (isOccupied)
+            {
+                throw new InvalidOperationException($"کمد {lockerNumber} در حال حاضر اشغال است؛ ابتدا خروج عضو را ثبت کنید و سپس غیرفعال نمایید.");
+            }
+        }
+
+        locker.IsEnabled = isEnabled;
+        db.AuditLogs.Add(new AuditLog
+        {
+            Category = "Locker",
+            Action = isEnabled ? "LockerEnabled" : "LockerDisabled",
+            Details = $"وضعیت کمد {lockerNumber} به {(isEnabled ? "فعال" : "غیرفعال")} تغییر یافت."
+        });
+
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        return true;
+    }
+
+    public async Task<bool> ReleaseLockerAsync(int lockerNumber, string reason = "ManualRelease", CancellationToken cancellationToken = default)
+    {
+        return await CheckOutLockerAsync(lockerNumber, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<int> ReleaseAllOccupiedLockersAsync(string reason = "BulkManualRelease", CancellationToken cancellationToken = default)
@@ -296,11 +478,22 @@ public sealed class ReceptionService : IReceptionService
         await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
 
         var active = await db.LockerAssignments.Where(a => a.IsActive).ToListAsync(cancellationToken).ConfigureAwait(false);
+        var nowUtc = DateTime.UtcNow;
+
         foreach (var item in active)
         {
             item.IsActive = false;
-            item.ReleasedAtUtc = DateTime.UtcNow;
+            item.ReleasedAtUtc = nowUtc;
             item.ReleaseReason = reason;
+
+            if (item.AttendanceId.HasValue)
+            {
+                var attendance = await db.AttendanceRecords.FirstOrDefaultAsync(a => a.Id == item.AttendanceId.Value, cancellationToken).ConfigureAwait(false);
+                if (attendance is not null && !attendance.ExitedAtUtc.HasValue)
+                {
+                    attendance.ExitedAtUtc = nowUtc;
+                }
+            }
         }
 
         if (active.Count > 0)

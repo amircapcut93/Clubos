@@ -84,6 +84,7 @@ public partial class MainWindow : Window
         services.AddSingleton<IConfiguration>(config);
         services.AddSingleton(safetyOptions);
         services.AddSingleton(hardwareOptions);
+        services.AddSingleton(new StartupNavigationState(ResolveInitialRoute()));
 
         services.AddWpfBlazorWebView();
         services.AddMudServices();
@@ -98,6 +99,19 @@ public partial class MainWindow : Window
 
         services.AddScoped<IReceptionService, ReceptionService>();
         services.AddScoped<IBrandSettingsService, BrandSettingsService>();
+    }
+
+    private static string? ResolveInitialRoute()
+    {
+        var args = Environment.GetCommandLineArgs();
+        for (var i = 0; i < args.Length - 1; i++)
+        {
+            if (string.Equals(args[i], "--route", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(args[i + 1]))
+            {
+                return args[i + 1].Trim();
+            }
+        }
+        return null;
     }
 
     private static async Task InitializeDatabaseSafelyAsync(IServiceProvider provider)
@@ -120,5 +134,16 @@ public partial class MainWindow : Window
                 MessageBoxButton.OK,
                 MessageBoxImage.Warning);
         }
+    }
+}
+
+public sealed class StartupNavigationState(string? initialRoute)
+{
+    public string? InitialRoute { get; private set; } = initialRoute;
+    public string? ConsumeInitialRoute()
+    {
+        var route = InitialRoute;
+        InitialRoute = null;
+        return route;
     }
 }

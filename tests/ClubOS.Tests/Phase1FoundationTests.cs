@@ -178,6 +178,37 @@ public sealed class Phase1FoundationTests
         var updatedBrand = await brandService.SaveBrandProfileAsync(new BrandProfileUpdateRequest(
             "باشگاه نمونه", "تست", "#00E5A0", "#38BDF8", true, "خوش آمدید", 30, 4, 120));
         Assert.Equal("باشگاه نمونه", updatedBrand.ClubName);
+
+        // Check-in member to locker #5 -> verifies occupant + entry time + blocks disabling while occupied
+        var att = await reception.CheckInMemberToLockerAsync(5, created.Id);
+        Assert.Equal(5, att.LockerNumber);
+
+        var tilesAfterCheckIn = await reception.GetAllLockerTilesAsync();
+        var locker5 = tilesAfterCheckIn.Single(t => t.LockerNumber == 5);
+        Assert.Equal(LockerState.Occupied, locker5.State);
+        Assert.Equal("آرش رادمنش", locker5.AssignedMemberName);
+        Assert.NotNull(locker5.EnteredAtUtc);
+        Assert.Null(locker5.ExitedAtUtc);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => reception.SetLockerEnabledAsync(5, false));
+
+        // Check-out locker #5 -> records exit time and frees locker, then allows disable/re-enable
+        Assert.True(await reception.CheckOutLockerAsync(5));
+        var tilesAfterCheckOut = await reception.GetAllLockerTilesAsync();
+        var locker5AfterExit = tilesAfterCheckOut.Single(t => t.LockerNumber == 5);
+        Assert.Equal(LockerState.Available, locker5AfterExit.State);
+        Assert.NotNull(locker5AfterExit.EnteredAtUtc);
+        Assert.NotNull(locker5AfterExit.ExitedAtUtc);
+
+        Assert.True(await reception.SetLockerEnabledAsync(5, false));
+        var locker5Disabled = (await reception.GetAllLockerTilesAsync()).Single(t => t.LockerNumber == 5);
+        Assert.False(locker5Disabled.IsEnabled);
+        Assert.Equal(LockerState.Disabled, locker5Disabled.State);
+
+        Assert.True(await reception.SetLockerEnabledAsync(5, true));
+        var locker5ReEnabled = (await reception.GetAllLockerTilesAsync()).Single(t => t.LockerNumber == 5);
+        Assert.True(locker5ReEnabled.IsEnabled);
+        Assert.Equal(LockerState.Available, locker5ReEnabled.State);
     }
 
     [Fact]
