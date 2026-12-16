@@ -64,28 +64,28 @@ html, body {
     border-radius: 16px !important;
 }
 
-/* Dedicated Locker Workstation Cards */
+/* Compact High-Density Locker Workstation Cards */
 .locker-cards-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(265px, 1fr));
-    gap: 14px;
+    grid-template-columns: repeat(auto-fill, minmax(192px, 1fr));
+    gap: 8px;
 }
 
 .locker-card {
     display: flex;
     flex-direction: column;
-    gap: 10px;
-    padding: 14px;
-    border-radius: 14px;
+    gap: 6px;
+    padding: 8px 9px;
+    border-radius: 11px;
     background: linear-gradient(165deg, #151E2E 0%, #101724 100%);
     border: 1px solid var(--club-border);
     border-top: 3px solid var(--club-border);
-    transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+    transition: transform 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
 }
 
 .locker-card:hover {
-    transform: translateY(-2px);
-    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35);
+    transform: translateY(-1px);
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
 }
 
 .locker-card.available {
@@ -105,7 +105,7 @@ html, body {
 
 .locker-card.disabled {
     border-top-color: #64748B;
-    opacity: 0.62;
+    opacity: 0.6;
     border-style: dashed;
 }
 
@@ -113,35 +113,45 @@ html, body {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
+    gap: 4px;
 }
 
 .locker-badge-num {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-width: 44px;
-    height: 34px;
-    padding: 0 10px;
-    border-radius: 10px;
-    font-size: 1.05rem;
+    padding: 2px 8px;
+    border-radius: 7px;
+    font-size: 0.85rem;
     font-weight: 800;
-    background: rgba(255, 255, 255, 0.06);
+    background: rgba(255, 255, 255, 0.07);
     color: var(--club-text);
 }
+
+.locker-status-tag {
+    font-size: 0.68rem;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 999px;
+}
+
+.locker-status-tag.available { background: rgba(0, 229, 160, 0.18); color: #00E5A0; }
+.locker-status-tag.occupied { background: rgba(56, 189, 248, 0.2); color: #38BDF8; }
+.locker-status-tag.overdue { background: rgba(239, 68, 68, 0.24); color: #F87171; }
+.locker-status-tag.disabled { background: rgba(148, 163, 184, 0.2); color: #94A3B8; }
 
 .locker-member-box {
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 8px 10px;
-    border-radius: 10px;
+    gap: 5px;
+    padding: 4px 7px;
+    border-radius: 7px;
     background: rgba(11, 15, 23, 0.55);
-    border: 1px solid rgba(35, 48, 68, 0.75);
+    border: 1px solid rgba(35, 48, 68, 0.7);
 }
 
 .locker-member-name {
-    font-size: 0.92rem;
+    font-size: 0.76rem;
     font-weight: 700;
     color: var(--club-text);
     white-space: nowrap;
@@ -152,37 +162,112 @@ html, body {
 .locker-times {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 8px;
+    gap: 5px;
 }
 
 .locker-time-pill {
     display: flex;
     flex-direction: column;
-    gap: 2px;
-    padding: 6px 8px;
-    border-radius: 8px;
+    gap: 1px;
+    padding: 3px 6px;
+    border-radius: 6px;
     background: rgba(255, 255, 255, 0.03);
-    border: 1px solid rgba(35, 48, 68, 0.6);
+    border: 1px solid rgba(35, 48, 68, 0.55);
 }
 
 .locker-time-label {
-    font-size: 0.68rem;
+    font-size: 0.62rem;
     color: var(--club-muted);
 }
 
 .locker-time-value {
-    font-size: 0.76rem;
+    font-size: 0.67rem;
     font-weight: 600;
     color: var(--club-text);
     direction: ltr;
     text-align: right;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .locker-actions {
     display: grid;
     grid-template-columns: 1fr 1fr auto;
-    gap: 6px;
-    margin-top: 2px;
+    gap: 4px;
+    margin-top: 1px;
+}
+
+.locker-mini-btn {
+    min-width: 0 !important;
+    padding: 3px 6px !important;
+    font-size: 0.72rem !important;
+    line-height: 1.3 !important;
+    min-height: 26px !important;
+}
+
+.compact-kpi-strip {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.compact-kpi {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 14px;
+    border-radius: 12px;
+    background: linear-gradient(145deg, #131A26 0%, #172030 100%);
+    border: 1px solid var(--club-border);
+}
+
+.new-member-photo-box {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    padding: 14px;
+    border-radius: 14px;
+    background: rgba(11, 15, 23, 0.55);
+    border: 1px dashed #2A3B54;
+}
+
+.new-member-avatar {
+    width: 112px;
+    height: 112px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #131A26;
+    border: 2px solid #2A3B54;
+}
+
+.biometric-enroll-box {
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: rgba(56, 189, 248, 0.06);
+    border: 1px solid rgba(56, 189, 248, 0.25);
+}
+
+.debt-summary-pill {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 9px 12px;
+    border-radius: 10px;
+    font-size: 0.82rem;
+    background: rgba(0, 229, 160, 0.1);
+    border: 1px solid rgba(0, 229, 160, 0.35);
+    color: #00E5A0;
+}
+
+.debt-summary-pill.has-debt {
+    background: rgba(239, 68, 68, 0.12);
+    border-color: rgba(239, 68, 68, 0.45);
+    color: #F87171;
 }
 
 .clubos-modal-backdrop {
