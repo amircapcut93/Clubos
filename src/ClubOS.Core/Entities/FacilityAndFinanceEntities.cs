@@ -91,3 +91,15 @@ public sealed class AuditLog
     public string? Details { get; set; }
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
 }
+
+public sealed class BackupPolicySettings
+{
+    public int Id { get; set; }
+    public bool AutoBackupEnabled { get; set; } = true;
+    public int AutoBackupHour { get; set; } = 22;
+    public string PrimaryDirectory { get; set; } = @"C:\Users\alpha\OpenBot\Shared\ClubOS\backups";
+    public string? SecondaryMirrorDirectory { get; set; } = @"C:\Users\alpha\OpenBot\Shared\ClubOS\backups-mirror";
+    public int RetentionCount { get; set; } = 14;
+    public DateTime? LastAutoBackupUtc { get; set; }
+    public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
+}

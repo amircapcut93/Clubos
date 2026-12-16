@@ -14,6 +14,10 @@ artifacts/
 ## Local secrets & runtime data
 appsettings.Local.json
 *.bak
+*.sha256
 *.mdf
 *.ldf
 logs/
+backups/
+backups-mirror/
+exports/

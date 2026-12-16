@@ -56,3 +56,33 @@ public sealed record ComprehensiveReportDto(
     IReadOnlyList<DonutSliceDto> MemberStatusSlices,
     IReadOnlyList<BoardUsageItemDto> BoardUsages,
     IReadOnlyList<AttentionMemberDto> AttentionMembers);
+
+public sealed record MemberAttendanceHistoryItemDto(
+    DateTime EnteredAtUtc,
+    DateTime? ExitedAtUtc,
+    int? DurationMinutes,
+    int? LockerNumber,
+    bool IsBlocked);
+
+public sealed record MemberGraphicalReportDto(
+    int MemberId,
+    bool IsSamplePreview,
+    string FullName,
+    string MemberCode,
+    string? PhoneNumber,
+    DateTime RegisteredAtUtc,
+    int FingerprintsCount,
+    int? ReservedLockerNumber,
+    string CurrentStatusLabel,
+    int TotalAttendances,
+    int ThisMonthAttendances,
+    int AverageDurationMinutes,
+    long TotalPaidIrr,
+    long TotalDebtIrr,
+    int TotalGraceDays,
+    int SubscriptionsCount,
+    IReadOnlyList<ChartPointDto> MonthlyAttendances,
+    IReadOnlyList<ChartPointDto> WeekdayPattern,
+    IReadOnlyList<SubscriptionItemDto> Subscriptions,
+    IReadOnlyList<GraceExtensionItemDto> GraceExtensions,
+    IReadOnlyList<MemberAttendanceHistoryItemDto> Attendances);

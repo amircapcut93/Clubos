@@ -217,6 +217,213 @@ public sealed class ReportsService : IReportsService
         return fullPath;
     }
 
+    public async Task<MemberGraphicalReportDto?> GetMemberGraphicalReportAsync(
+        int memberId,
+        CancellationToken cancellationToken = default)
+    {
+        if (memberId <= 0)
+        {
+            return BuildSampleMemberReport();
+        }
+
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+
+        var member = await db.Members
+            .AsNoTracking()
+            .Include(m => m.Subscriptions).ThenInclude(s => s.Plan)
+            .Include(m => m.Attendances)
+            .Include(m => m.Payments)
+            .Include(m => m.GraceExtensions)
+            .Include(m => m.Fingerprints)
+            .FirstOrDefaultAsync(m => m.Id == memberId, cancellationToken).ConfigureAwait(false);
+
+        if (member is null)
+        {
+            return null;
+        }
+
+        var reservedLocker = await db.Lockers
+            .AsNoTracking()
+            .Where(l => l.ReservedForMemberId == member.Id)
+            .Select(l => (int?)l.LockerNumber)
+            .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+
+        var validAttendances = member.Attendances
+            .Where(a => !a.IsBlocked)
+            .OrderByDescending(a => a.EnteredAtUtc)
+            .ToList();
+
+        var durations = validAttendances
+            .Where(a => a.ExitedAtUtc.HasValue && a.ExitedAtUtc.Value > a.EnteredAtUtc)
+            .Select(a => (int)Math.Round((a.ExitedAtUtc!.Value - a.EnteredAtUtc).TotalMinutes))
+            .Where(min => min is > 0 and < 600)
+            .ToList();
+
+        var avgDuration = durations.Count > 0 ? (int)Math.Round(durations.Average()) : 0;
+
+        var today = DateTime.Today;
+        var monthStart = new DateTime(today.Year, today.Month, 1);
+        var thisMonthCount = validAttendances.Count(a => a.EnteredAtUtc.ToLocalTime() >= monthStart);
+
+        var monthly = new List<ChartPointDto>(6);
+        for (var i = 5; i >= 0; i--)
+        {
+            var mStart = monthStart.AddMonths(-i);
+            var mEnd = mStart.AddMonths(1);
+            var cnt = validAttendances.Count(a => a.EnteredAtUtc.ToLocalTime() >= mStart && a.EnteredAtUtc.ToLocalTime() < mEnd);
+            var label = PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDate(mStart)[..7]);
+            monthly.Add(new ChartPointDto(label, cnt, $"{PersianDateHelper.ToPersianDigits(cnt.ToString())} جلسه", label));
+        }
+
+        var persianWeekOrder = new (DayOfWeek Day, string Label)[]
+        {
+            (DayOfWeek.Saturday, "شنبه"),
+            (DayOfWeek.Sunday, "یکشنبه"),
+            (DayOfWeek.Monday, "دوشنبه"),
+            (DayOfWeek.Tuesday, "سه‌شنبه"),
+            (DayOfWeek.Wednesday, "چهارشنبه"),
+            (DayOfWeek.Thursday, "پنجشنبه"),
+            (DayOfWeek.Friday, "جمعه")
+        };
+
+        var weekdayPattern = persianWeekOrder.Select(w =>
+        {
+            var cnt = validAttendances.Count(a => a.EnteredAtUtc.ToLocalTime().DayOfWeek == w.Day);
+            return new ChartPointDto(w.Label, cnt, $"{PersianDateHelper.ToPersianDigits(cnt.ToString())} ورود", w.Label);
+        }).ToList();
+
+        var orderedSubs = member.Subscriptions.OrderByDescending(s => s.EndDate).ToList();
+        var latestSub = orderedSubs.FirstOrDefault();
+        var hasActiveGrace = member.GraceExtensions.Any(g => !g.IsSettled && g.NewEndDate.Date >= today);
+        var statusLabel = hasActiveGrace
+            ? "مهلت موقت فعال"
+            : (latestSub is null || latestSub.EndDate.Date < today || latestSub.RemainingSessions <= 0 ? "شهریه منقضی" : "اشتراک فعال");
+
+        var totalPaid = member.Payments.Sum(p => p.AmountIrr);
+        if (totalPaid == 0) totalPaid = orderedSubs.Sum(s => s.PaidAmountIrr);
+        var totalDebt = orderedSubs.Sum(s => s.DebtAmountIrr);
+
+        return new MemberGraphicalReportDto(
+            MemberId: member.Id,
+            IsSamplePreview: false,
+            FullName: member.FullName,
+            MemberCode: member.MemberCode,
+            PhoneNumber: member.PhoneNumber,
+            RegisteredAtUtc: member.CreatedAtUtc,
+            FingerprintsCount: Math.Max(member.Fingerprints.Count, member.FingerprintSlotId.HasValue ? 1 : 0),
+            ReservedLockerNumber: reservedLocker,
+            CurrentStatusLabel: statusLabel,
+            TotalAttendances: validAttendances.Count,
+            ThisMonthAttendances: thisMonthCount,
+            AverageDurationMinutes: avgDuration,
+            TotalPaidIrr: totalPaid,
+            TotalDebtIrr: totalDebt,
+            TotalGraceDays: member.GraceExtensions.Sum(g => g.DaysAdded),
+            SubscriptionsCount: orderedSubs.Count,
+            MonthlyAttendances: monthly,
+            WeekdayPattern: weekdayPattern,
+            Subscriptions: orderedSubs.Select(s => new SubscriptionItemDto(
+                s.Id, s.Plan?.Title ?? "اشتراک آزاد", s.StartDate, s.EndDate,
+                s.TotalSessions, s.UsedSessions, s.RemainingSessions,
+                s.TotalAmountIrr, s.PaidAmountIrr, s.DebtAmountIrr, s.Status)).ToList(),
+            GraceExtensions: member.GraceExtensions.OrderByDescending(g => g.GrantedAtUtc).Select(g => new GraceExtensionItemDto(
+                g.Id, g.DaysAdded, g.SessionsAdded, g.PreviousEndDate, g.NewEndDate,
+                g.Reason, g.GrantedBy, g.GrantedAtUtc, g.IsSettled, g.SettledAtUtc)).ToList(),
+            Attendances: member.Attendances.OrderByDescending(a => a.EnteredAtUtc).Take(30).Select(a => new MemberAttendanceHistoryItemDto(
+                a.EnteredAtUtc,
+                a.ExitedAtUtc,
+                a.ExitedAtUtc.HasValue && a.ExitedAtUtc.Value > a.EnteredAtUtc ? (int)Math.Round((a.ExitedAtUtc.Value - a.EnteredAtUtc).TotalMinutes) : null,
+                a.LockerNumber,
+                a.IsBlocked)).ToList());
+    }
+
+    public async Task<string> ExportMemberReportCsvAsync(
+        MemberGraphicalReportDto report,
+        string exportDirectory,
+        CancellationToken cancellationToken = default)
+    {
+        Directory.CreateDirectory(exportDirectory);
+        var safeCode = string.IsNullOrWhiteSpace(report.MemberCode) ? $"Member_{report.MemberId}" : report.MemberCode;
+        var fullPath = Path.Combine(exportDirectory, $"ClubOS_MemberReport_{safeCode}_{DateTime.Now:yyyyMMdd_HHmmss}.csv");
+
+        var sb = new StringBuilder();
+        sb.AppendLine("بخش,شرح,مقدار");
+        sb.AppendLine($"مشخصات,نام عضو,{report.FullName}");
+        sb.AppendLine($"مشخصات,وضعیت,{report.CurrentStatusLabel}");
+        sb.AppendLine($"خلاصه,کل ورودها,{report.TotalAttendances}");
+        sb.AppendLine($"خلاصه,میانگین مدت تمرین (دقیقه),{report.AverageDurationMinutes}");
+        sb.AppendLine($"خلاصه,کل پرداختی (ریال),{report.TotalPaidIrr}");
+        sb.AppendLine($"خلاصه,بدهی (ریال),{report.TotalDebtIrr}");
+        sb.AppendLine($"خلاصه,کل مهلت موقت (روز),{report.TotalGraceDays}");
+        sb.AppendLine();
+        sb.AppendLine("سوابق ورود و خروج,ورود,خروج,مدت (دقیقه),کمد");
+        foreach (var a in report.Attendances)
+        {
+            var entry = PersianDateHelper.ToPersianDateTime(a.EnteredAtUtc.ToLocalTime());
+            var exit = a.ExitedAtUtc.HasValue ? PersianDateHelper.ToPersianDateTime(a.ExitedAtUtc.Value.ToLocalTime()) : "حاضر";
+            sb.AppendLine($"تردد,{entry},{exit},{a.DurationMinutes?.ToString() ?? "-"},{a.LockerNumber?.ToString() ?? "-"}");
+        }
+
+        await File.WriteAllTextAsync(fullPath, sb.ToString(), new UTF8Encoding(true), cancellationToken).ConfigureAwait(false);
+        return fullPath;
+    }
+
+    private static MemberGraphicalReportDto BuildSampleMemberReport()
+    {
+        var now = DateTime.UtcNow;
+        return new MemberGraphicalReportDto(
+            MemberId: 0,
+            IsSamplePreview: true,
+            FullName: "امیرحسین کریمی (پیش‌نمایش نمونه)",
+            MemberCode: "M-01042",
+            PhoneNumber: "0912-345-6789",
+            RegisteredAtUtc: now.AddMonths(-6),
+            FingerprintsCount: 3,
+            ReservedLockerNumber: 15,
+            CurrentStatusLabel: "اشتراک فعال",
+            TotalAttendances: 74,
+            ThisMonthAttendances: 11,
+            AverageDurationMinutes: 82,
+            TotalPaidIrr: 84_000_000,
+            TotalDebtIrr: 0,
+            TotalGraceDays: 2,
+            SubscriptionsCount: 5,
+            MonthlyAttendances:
+            [
+                new("۱۴۰۵/۰۴", 10, "۱۰ جلسه"),
+                new("۱۴۰۵/۰۵", 13, "۱۳ جلسه"),
+                new("۱۴۰۵/۰۶", 15, "۱۵ جلسه"),
+                new("۱۴۰۵/۰۷", 12, "۱۲ جلسه"),
+                new("۱۴۰۵/۰۸", 13, "۱۳ جلسه"),
+                new("۱۴۰۵/۰۹", 11, "۱۱ جلسه")
+            ],
+            WeekdayPattern:
+            [
+                new("شنبه", 16, "۱۶ ورود"),
+                new("یکشنبه", 7, "۷ ورود"),
+                new("دوشنبه", 15, "۱۵ ورود"),
+                new("سه‌شنبه", 6, "۶ ورود"),
+                new("چهارشنبه", 17, "۱۷ ورود"),
+                new("پنجشنبه", 11, "۱۱ ورود"),
+                new("جمعه", 2, "۲ ورود")
+            ],
+            Subscriptions:
+            [
+                new(1, "ماهانه ۱۶ جلسه", DateTime.Today.AddDays(-12), DateTime.Today.AddDays(18), 16, 5, 11, 15_000_000, 15_000_000, 0, SubscriptionStatus.Active),
+                new(2, "ماهانه ۱۶ جلسه", DateTime.Today.AddDays(-43), DateTime.Today.AddDays(-13), 16, 16, 0, 15_000_000, 15_000_000, 0, SubscriptionStatus.Completed)
+            ],
+            GraceExtensions:
+            [
+                new(1, 2, 2, DateTime.Today.AddDays(-14), DateTime.Today.AddDays(-12), "مهلت موقت پرداخت شهریه", "Reception", now.AddDays(-14), true, now.AddDays(-12))
+            ],
+            Attendances:
+            [
+                new(now.AddHours(-2), now.AddMinutes(-35), 85, 15, false),
+                new(now.AddDays(-2).AddHours(-3), now.AddDays(-2).AddHours(-1).AddMinutes(-40), 80, 15, false),
+                new(now.AddDays(-4).AddHours(-4), now.AddDays(-4).AddHours(-2).AddMinutes(-30), 90, 15, false)
+            ]);
+    }
+
     private static (DateTime FromUtc, int DaysSpan) ResolveDateRange(ReportPeriod period)
     {
         var localToday = DateTime.Today;

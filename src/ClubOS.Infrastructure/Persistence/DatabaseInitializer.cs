@@ -69,6 +69,20 @@ public static class DatabaseInitializer
                 BEGIN
                     CREATE INDEX [IX_Lockers_ReservedForMemberId] ON [dbo].[Lockers] ([ReservedForMemberId]) WHERE [ReservedForMemberId] IS NOT NULL;
                 END
+
+                IF OBJECT_ID(N'dbo.BackupPolicySettings', N'U') IS NULL
+                BEGIN
+                    CREATE TABLE [dbo].[BackupPolicySettings] (
+                        [Id] INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+                        [AutoBackupEnabled] BIT NOT NULL DEFAULT 1,
+                        [AutoBackupHour] INT NOT NULL DEFAULT 22,
+                        [PrimaryDirectory] NVARCHAR(500) NOT NULL,
+                        [SecondaryMirrorDirectory] NVARCHAR(500) NULL,
+                        [RetentionCount] INT NOT NULL DEFAULT 14,
+                        [LastAutoBackupUtc] DATETIME2 NULL,
+                        [UpdatedAtUtc] DATETIME2 NOT NULL
+                    );
+                END
                 """, cancellationToken).ConfigureAwait(false);
         }
 

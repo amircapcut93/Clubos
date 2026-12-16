@@ -164,6 +164,11 @@
                                    OnClick="() => OpenMemberFileAsync(context.Id)">
                             پرونده
                         </MudButton>
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary"
+                                   StartIcon="@Icons.Material.Filled.BarChart"
+                                   Href="@($"/members/{context.Id}/report")">
+                            گزارش
+                        </MudButton>
                     </MudStack>
                 </MudTd>
             </RowTemplate>
@@ -186,7 +191,15 @@
                             کد @_selectedFile.MemberCode • موبایل @(_selectedFile.PhoneNumber ?? "—") • جمع کل مهلت‌ها: @PersianDateHelper.ToPersianDigits(_selectedFile.TotalGraceDaysTaken.ToString()) روز
                         </MudText>
                     </MudStack>
-                    <MudIconButton Icon="@Icons.Material.Filled.Close" OnClick="CloseMemberFile" />
+                    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+                        <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary"
+                                   StartIcon="@Icons.Material.Filled.BarChart"
+                                   Href="@($"/members/{_selectedFile.Id}/report")"
+                                   OnClick="CloseMemberFile">
+                            گزارش گرافیکی
+                        </MudButton>
+                        <MudIconButton Icon="@Icons.Material.Filled.Close" OnClick="CloseMemberFile" />
+                    </MudStack>
                 </MudStack>
 
                 <div class="reserved-banner">

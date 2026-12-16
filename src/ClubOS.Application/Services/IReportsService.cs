@@ -13,4 +13,13 @@ public interface IReportsService
         ComprehensiveReportDto report,
         string exportDirectory,
         CancellationToken cancellationToken = default);
+
+    Task<MemberGraphicalReportDto?> GetMemberGraphicalReportAsync(
+        int memberId,
+        CancellationToken cancellationToken = default);
+
+    Task<string> ExportMemberReportCsvAsync(
+        MemberGraphicalReportDto report,
+        string exportDirectory,
+        CancellationToken cancellationToken = default);
 }

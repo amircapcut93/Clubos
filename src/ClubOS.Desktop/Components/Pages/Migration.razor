@@ -4,17 +4,94 @@
 @inject ISnackbar Snackbar
 
 <MudStack Spacing="4">
-    <MudText Typo="Typo.h5" Style="font-weight:800;">پشتیبان‌گیری امن و مهاجرت از فایل .bak قدیمی</MudText>
+    <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Wrap="Wrap.Wrap" Spacing="2">
+        <MudStack Spacing="0">
+            <MudText Typo="Typo.h5" Style="font-weight:800;">پشتیبان‌گیری هوشمند و مهاجرت .bak</MudText>
+            <MudText Typo="Typo.body2" Style="color:#94A3B8;">
+                بکاپ خودکار و دستی با CHECKSUM، تایید سلامت RESTORE VERIFYONLY، هش SHA-256، کپی در مسیر دوم و نگهداری هوشمند نسخه‌ها
+            </MudText>
+        </MudStack>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Large"
+                   StartIcon="@Icons.Material.Filled.Backup" OnClick="RunBackupAsync" Disabled="_busy">
+            تهیه بکاپ فوری + تایید سلامت
+        </MudButton>
+    </MudStack>
 
     <MudGrid Spacing="3">
-        <MudItem xs="12" md="6">
+        <!-- Backup Policy & Schedule Card -->
+        <MudItem xs="12" lg="7">
             <MudPaper Class="pa-4 clubos-panel">
-                <MudText Typo="Typo.subtitle1" Class="mb-2" Style="font-weight:700;">بررسی و تست خشک (Dry-Run) فایل .bak قدیمی</MudText>
-                <MudText Typo="Typo.caption" Style="color:#94A3B8;" Class="mb-3">
-                    فایل بکاپ فقط روی نمونه ایزوله BORNA_TEST بررسی می‌شود و هیچ تغییری روی دیتابیس زنده ایجاد نمی‌کند.
+                <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-3">
+                    <MudText Typo="Typo.subtitle1" Style="font-weight:800;">تنظیمات و زمان‌بندی پشتیبان‌گیری</MudText>
+                    <MudSwitch @bind-Value="_autoEnabled" Color="Color.Primary" Label="بکاپ روزانه خودکار" />
+                </MudStack>
+
+                <MudGrid Spacing="2">
+                    <MudItem xs="12" sm="8">
+                        <MudTextField @bind-Value="_primaryDir" Label="پوشه اصلی ذخیره بکاپ" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    </MudItem>
+                    <MudItem xs="12" sm="4">
+                        <MudNumericField @bind-Value="_autoHour" Label="ساعت اجرای خودکار (۰ تا ۲۳)" Min="0" Max="23" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    </MudItem>
+                    <MudItem xs="12" sm="8">
+                        <MudTextField @bind-Value="_mirrorDir" Label="مسیر کپی دوم (درایو دوم / کلود / فلش)" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    </MudItem>
+                    <MudItem xs="12" sm="4">
+                        <MudNumericField @bind-Value="_retentionCount" Label="تعداد نسخه‌های نگهداری" Min="1" Max="180" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    </MudItem>
+                    <MudItem xs="12">
+                        <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Wrap="Wrap.Wrap" Spacing="2">
+                            <MudText Typo="Typo.caption" Style="color:#94A3B8;">
+                                آخرین بکاپ تاییدشده:
+                                @(_lastBackupUtc.HasValue
+                                    ? PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDateTime(_lastBackupUtc.Value.ToLocalTime()))
+                                    : "هنوز ثبت نشده")
+                            </MudText>
+                            <MudButton Variant="Variant.Outlined" Color="Color.Secondary" StartIcon="@Icons.Material.Filled.Save"
+                                       OnClick="SavePolicyAsync" Disabled="_busy">
+                                ذخیره تنظیمات بکاپ
+                            </MudButton>
+                        </MudStack>
+                    </MudItem>
+                </MudGrid>
+
+                @if (_backupResult is not null)
+                {
+                    <MudAlert Class="mt-3" Severity="@(_backupResult.Succeeded ? Severity.Success : Severity.Error)" Variant="Variant.Outlined">
+                        @if (_backupResult.Succeeded)
+                        {
+                            <MudStack Spacing="0">
+                                <span><strong>بکاپ سالم ساخته و با VERIFYONLY تایید شد</strong> (@FormatSize(_backupResult.FileSizeBytes))</span>
+                                <span style="font-size:0.76rem;">مسیر اصلی: <code>@_backupResult.BackupFilePath</code></span>
+                                @if (!string.IsNullOrWhiteSpace(_backupResult.SecondaryCopyPath))
+                                {
+                                    <span style="font-size:0.76rem;">کپی دوم: <code>@_backupResult.SecondaryCopyPath</code></span>
+                                }
+                                @if (!string.IsNullOrWhiteSpace(_backupResult.Sha256Hash))
+                                {
+                                    <span style="font-size:0.76rem;">SHA-256: <code>@_backupResult.Sha256Hash[..16]...</code></span>
+                                }
+                            </MudStack>
+                        }
+                        else
+                        {
+                            <span>@_backupResult.ErrorMessage</span>
+                        }
+                    </MudAlert>
+                }
+            </MudPaper>
+        </MudItem>
+
+        <!-- Legacy .bak Inspector Card -->
+        <MudItem xs="12" lg="5">
+            <MudPaper Class="pa-4 clubos-panel" Style="height:100%;">
+                <MudText Typo="Typo.subtitle1" Style="font-weight:800;" Class="mb-2">بررسی و مهاجرت فایل .bak سیستم قدیمی</MudText>
+                <MudText Typo="Typo.caption" Style="color:#94A3B8;" Class="mb-3 d-block">
+                    فایل بکاپ فقط روی نمونه ایزوله BORNA_TEST بررسی و تبدیل می‌شود و دیتابیس زنده لمس نخواهد شد.
                 </MudText>
-                <MudTextField @bind-Value="_bakPath" Label="مسیر فایل .bak" Placeholder="مثلاً D:\BackUp\BornaMCP\..." Variant="Variant.Outlined" Margin="Margin.Dense" />
-                <MudButton Class="mt-3" Variant="Variant.Filled" Color="Color.Primary" OnClick="InspectAsync" Disabled="_busy">
+                <MudTextField @bind-Value="_bakPath" Label="مسیر فایل .bak قدیمی" Placeholder="D:\BackUp\BornaMCP\..." Variant="Variant.Outlined" Margin="Margin.Dense" />
+                <MudButton Class="mt-3" Variant="Variant.Outlined" Color="Color.Info" StartIcon="@Icons.Material.Filled.FindInPage"
+                           OnClick="InspectAsync" Disabled="_busy" FullWidth="true">
                     بررسی ساختار فایل .bak
                 </MudButton>
 
@@ -33,37 +110,144 @@
                 }
             </MudPaper>
         </MudItem>
-
-        <MudItem xs="12" md="6">
-            <MudPaper Class="pa-4 clubos-panel">
-                <MudText Typo="Typo.subtitle1" Class="mb-2" Style="font-weight:700;">تهیه بکاپ تاییدشده از دیتابیس ClubOS</MudText>
-                <MudText Typo="Typo.caption" Style="color:#94A3B8;" Class="mb-3">
-                    بکاپ فشرده با CHECKSUM و بررسی خودکار سلامت (RESTORE VERIFYONLY) از دیتابیس ClubOS_Dev.
-                </MudText>
-                <MudTextField @bind-Value="_backupDir" Label="پوشه ذخیره بکاپ" Variant="Variant.Outlined" Margin="Margin.Dense" />
-                <MudButton Class="mt-3" Variant="Variant.Filled" Color="Color.Secondary" OnClick="RunBackupAsync" Disabled="_busy">
-                    اجرای بکاپ و تایید سلامت
-                </MudButton>
-
-                @if (_backupResult is not null)
-                {
-                    <MudAlert Class="mt-3" Severity="@(_backupResult.Succeeded ? Severity.Success : Severity.Error)" Variant="Variant.Outlined">
-                        @(_backupResult.Succeeded
-                            ? $"بکاپ با موفقیت ساخته و تایید شد: {_backupResult.BackupFilePath}"
-                            : _backupResult.ErrorMessage)
-                    </MudAlert>
-                }
-            </MudPaper>
-        </MudItem>
     </MudGrid>
+
+    <!-- Verified Backups History Table -->
+    <MudPaper Class="pa-4 clubos-panel">
+        <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-3">
+            <MudText Typo="Typo.subtitle1" Style="font-weight:800;">
+                فهرست فایل‌های پشتیبان موجود (@PersianDateHelper.ToPersianDigits(_backups.Count.ToString()))
+            </MudText>
+            <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Refresh" OnClick="LoadBackupsAsync">
+                بروزرسانی فهرست
+            </MudButton>
+        </MudStack>
+
+        <MudTable Items="_backups" Dense="true" Hover="true" Elevation="0">
+            <HeaderContent>
+                <MudTh>نام فایل پشتیبان</MudTh>
+                <MudTh>تاریخ و ساعت شمسی</MudTh>
+                <MudTh>حجم</MudTh>
+                <MudTh>امضای SHA-256</MudTh>
+                <MudTh>تست سلامت</MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd><code>@context.FileName</code></MudTd>
+                <MudTd>@PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDateTime(context.CreatedAtLocal))</MudTd>
+                <MudTd>@FormatSize(context.FileSizeBytes)</MudTd>
+                <MudTd><code>@(context.Sha256Short ?? "—")</code></MudTd>
+                <MudTd>
+                    <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Success"
+                               StartIcon="@Icons.Material.Filled.VerifiedUser"
+                               Disabled="_busy"
+                               OnClick="() => VerifyExistingAsync(context.FullPath)">
+                        تایید سلامت (VERIFYONLY)
+                    </MudButton>
+                </MudTd>
+            </RowTemplate>
+            <NoRecordsContent>
+                <MudText Class="pa-4" Style="color:#94A3B8;">هنوز بکاپی در این پوشه ساخته نشده است. روی «تهیه بکاپ فوری + تایید سلامت» کلیک کنید.</MudText>
+            </NoRecordsContent>
+        </MudTable>
+    </MudPaper>
 </MudStack>
 
 @code {
     private bool _busy;
+    private bool _autoEnabled = true;
+    private int _autoHour = 22;
+    private string _primaryDir = @"C:\Users\alpha\OpenBot\Shared\ClubOS\backups";
+    private string? _mirrorDir = @"C:\Users\alpha\OpenBot\Shared\ClubOS\backups-mirror";
+    private int _retentionCount = 14;
+    private DateTime? _lastBackupUtc;
+
     private string _bakPath = string.Empty;
-    private string _backupDir = @"C:\Users\alpha\OpenBot\Shared\ClubOS\backups";
     private LegacyBackupInspection? _inspection;
     private BackupExecutionResult? _backupResult;
+    private IReadOnlyList<BackupFileItem> _backups = Array.Empty<BackupFileItem>();
+
+    protected override async Task OnInitializedAsync()
+    {
+        var policy = await BackupService.GetPolicyAsync();
+        _autoEnabled = policy.AutoBackupEnabled;
+        _autoHour = policy.AutoBackupHour;
+        _primaryDir = policy.PrimaryDirectory;
+        _mirrorDir = policy.SecondaryMirrorDirectory;
+        _retentionCount = policy.RetentionCount;
+        _lastBackupUtc = policy.LastAutoBackupUtc;
+        await LoadBackupsAsync();
+    }
+
+    private async Task LoadBackupsAsync()
+    {
+        _backups = await BackupService.ListBackupsAsync(_primaryDir);
+    }
+
+    private async Task SavePolicyAsync()
+    {
+        _busy = true;
+        try
+        {
+            var saved = await BackupService.SavePolicyAsync(new BackupPolicyDto(
+                _autoEnabled, _autoHour, _primaryDir, _mirrorDir, _retentionCount, _lastBackupUtc));
+            _lastBackupUtc = saved.LastAutoBackupUtc;
+            Snackbar.Add("تنظیمات پشتیبان‌گیری با موفقیت ذخیره شد.", Severity.Success);
+            await LoadBackupsAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task RunBackupAsync()
+    {
+        _busy = true;
+        try
+        {
+            await BackupService.SavePolicyAsync(new BackupPolicyDto(
+                _autoEnabled, _autoHour, _primaryDir, _mirrorDir, _retentionCount, _lastBackupUtc));
+
+            _backupResult = await BackupService.CreateVerifiedBackupAsync(_primaryDir, _mirrorDir, _retentionCount);
+            if (_backupResult.Succeeded)
+            {
+                _lastBackupUtc = DateTime.UtcNow;
+                Snackbar.Add("بکاپ با CHECKSUM ساخته شد و تست سلامت VERIFYONLY با موفقیت انجام شد.", Severity.Success);
+                await LoadBackupsAsync();
+            }
+            else
+            {
+                Snackbar.Add(_backupResult.ErrorMessage ?? "خطا در تهیه بکاپ", Severity.Error);
+            }
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task VerifyExistingAsync(string path)
+    {
+        _busy = true;
+        try
+        {
+            var ok = await BackupService.VerifyBackupAsync(path);
+            Snackbar.Add(ok ? "فایل پشتیبان کاملاً سالم است (RESTORE VERIFYONLY PASS)." : "تایید سلامت فایل ناموفق بود.",
+                ok ? Severity.Success : Severity.Error);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"خطا در بررسی فایل: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
 
     private async Task InspectAsync()
     {
@@ -78,18 +262,10 @@
         }
     }
 
-    private async Task RunBackupAsync()
+    private static string FormatSize(long bytes)
     {
-        _busy = true;
-        try
-        {
-            _backupResult = await BackupService.CreateVerifiedBackupAsync(_backupDir);
-            Snackbar.Add(_backupResult.Succeeded ? "بکاپ با موفقیت تایید شد." : (_backupResult.ErrorMessage ?? "خطا در بکاپ"),
-                _backupResult.Succeeded ? Severity.Success : Severity.Error);
-        }
-        finally
-        {
-            _busy = false;
-        }
+        if (bytes >= 1024 * 1024)
+            return $"{PersianDateHelper.ToPersianDigits((bytes / (1024.0 * 1024.0)).ToString("0.00"))} مگابایت";
+        return $"{PersianDateHelper.ToPersianDigits((bytes / 1024.0).ToString("0.#"))} کیلوبایت";
     }
 }

@@ -68,19 +68,46 @@ public interface IWebcamService
 public sealed record BackupExecutionResult(
     bool Succeeded,
     string? BackupFilePath,
+    string? SecondaryCopyPath,
     long FileSizeBytes,
+    string? Sha256Hash,
     bool ChecksumVerified,
     bool RestoreVerifyOnlyPassed,
+    int PrunedOldBackupsCount,
     string? ErrorMessage = null);
+
+public sealed record BackupFileItem(
+    string FileName,
+    string FullPath,
+    long FileSizeBytes,
+    DateTime CreatedAtLocal,
+    string? Sha256Short);
+
+public sealed record BackupPolicyDto(
+    bool AutoBackupEnabled,
+    int AutoBackupHour,
+    string PrimaryDirectory,
+    string? SecondaryMirrorDirectory,
+    int RetentionCount,
+    DateTime? LastAutoBackupUtc);
 
 public interface IBackupService
 {
+    Task<BackupPolicyDto> GetPolicyAsync(CancellationToken cancellationToken = default);
+    Task<BackupPolicyDto> SavePolicyAsync(BackupPolicyDto policy, CancellationToken cancellationToken = default);
+
     Task<BackupExecutionResult> CreateVerifiedBackupAsync(
-        string targetDirectory,
+        string? targetDirectory = null,
+        string? secondaryMirrorDirectory = null,
+        int? retentionCount = null,
         CancellationToken cancellationToken = default);
 
     Task<bool> VerifyBackupAsync(
         string backupFilePath,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<BackupFileItem>> ListBackupsAsync(
+        string? directory = null,
         CancellationToken cancellationToken = default);
 }
 

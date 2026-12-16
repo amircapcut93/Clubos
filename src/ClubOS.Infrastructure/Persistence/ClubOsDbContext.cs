@@ -23,6 +23,7 @@ public sealed class ClubOsDbContext : DbContext
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
     public DbSet<GraceExtensionRecord> GraceExtensionRecords => Set<GraceExtensionRecord>();
     public DbSet<MemberFingerprint> MemberFingerprints => Set<MemberFingerprint>();
+    public DbSet<BackupPolicySettings> BackupPolicySettings => Set<BackupPolicySettings>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -181,6 +182,14 @@ public sealed class ClubOsDbContext : DbContext
             e.HasOne(x => x.Member).WithMany(m => m.Fingerprints).HasForeignKey(x => x.MemberId).OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(x => new { x.MemberId, x.SlotIndex }).IsUnique();
             e.HasIndex(x => x.TerminalFingerprintId).IsUnique().HasFilter("[TerminalFingerprintId] IS NOT NULL");
+        });
+
+        modelBuilder.Entity<BackupPolicySettings>(e =>
+        {
+            e.ToTable("BackupPolicySettings");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.PrimaryDirectory).HasMaxLength(500).IsRequired();
+            e.Property(x => x.SecondaryMirrorDirectory).HasMaxLength(500);
         });
     }
 }

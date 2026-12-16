@@ -284,6 +284,18 @@ public sealed class Phase1FoundationTests
             Assert.True(File.Exists(csvPath));
             var content = await File.ReadAllTextAsync(csvPath);
             Assert.Contains("درآمد کل", content);
+
+            // Individual member graphical report + per-member CSV export
+            var memberReport = await reportsService.GetMemberGraphicalReportAsync(created.Id);
+            Assert.NotNull(memberReport);
+            Assert.Equal("آرش رادمنش", memberReport!.FullName);
+            Assert.Equal(2, memberReport.TotalAttendances);
+            Assert.Equal(3, memberReport.FingerprintsCount);
+            Assert.Equal(6, memberReport.MonthlyAttendances.Count);
+            Assert.Equal(7, memberReport.WeekdayPattern.Count);
+
+            var memberCsv = await reportsService.ExportMemberReportCsvAsync(memberReport, tempDir);
+            Assert.True(File.Exists(memberCsv));
         }
         finally
         {
@@ -314,6 +326,19 @@ public sealed class Phase1FoundationTests
         Assert.Equal(6, await db.LockerBoards.CountAsync());
         Assert.Equal(84, await db.Lockers.CountAsync());
         Assert.Equal(2, await db.HardwareDevices.CountAsync());
+
+        // Real live verified SQL backup on isolated BORNA_TEST (CHECKSUM + RESTORE VERIFYONLY + SHA-256 + Mirror copy)
+        var backupService = new SqlBackupService(connStr, factory, safety);
+        var backupResult = await backupService.CreateVerifiedBackupAsync(
+            @"C:\Users\alpha\OpenBot\Shared\ClubOS\backups",
+            @"C:\Users\alpha\OpenBot\Shared\ClubOS\backups-mirror",
+            retentionCount: 5);
+
+        Assert.True(backupResult.Succeeded, backupResult.ErrorMessage);
+        Assert.True(backupResult.RestoreVerifyOnlyPassed);
+        Assert.False(string.IsNullOrWhiteSpace(backupResult.Sha256Hash));
+        Assert.True(File.Exists(backupResult.BackupFilePath));
+        Assert.True(File.Exists(backupResult.SecondaryCopyPath));
     }
 
     private sealed class TestDbContextFactory(string dbName) : IDbContextFactory<ClubOsDbContext>

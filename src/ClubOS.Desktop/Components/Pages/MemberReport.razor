@@ -1,0 +1,285 @@
+@page "/members/{MemberId:int}/report"
+@using System.Globalization
+@inject IReportsService ReportsService
+@inject ISnackbar Snackbar
+
+<MudStack Spacing="4">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Wrap="Wrap.Wrap" Spacing="2">
+        <MudStack Spacing="0">
+            <MudText Typo="Typo.h5" Style="font-weight:800;">
+                گزارش گرافیکی عضو @(_report is not null ? $": {_report.FullName}" : "")
+            </MudText>
+            <MudText Typo="Typo.body2" Style="color:#94A3B8;">
+                تحلیل نموداری سوابق حضور، روزهای تمرین، ثبت‌نام‌ها، پرداخت‌ها و تاریخچه کامل ورود و خروج
+            </MudText>
+        </MudStack>
+        <MudStack Row="true" Spacing="2">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Download"
+                       OnClick="ExportCsvAsync" Disabled="@(_report is null)">
+                خروجی اکسل عضو
+            </MudButton>
+            <MudButton Variant="Variant.Outlined" Color="Color.Default" StartIcon="@Icons.Material.Filled.ArrowForward" Href="/members">
+                بازگشت به اعضا
+            </MudButton>
+        </MudStack>
+    </MudStack>
+
+    @if (_loading)
+    {
+        <MudProgressLinear Color="Color.Primary" Indeterminate="true" />
+    }
+    else if (_report is null)
+    {
+        <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined">عضو مورد نظر پیدا نشد.</MudAlert>
+    }
+    else
+    {
+        <!-- Profile Identity Strip -->
+        <MudPaper Class="pa-4 clubos-panel">
+            <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Wrap="Wrap.Wrap" Spacing="2">
+                <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="3">
+                    <MudAvatar Color="Color.Primary" Variant="Variant.Filled" Size="Size.Large">
+                        <MudIcon Icon="@Icons.Material.Filled.Person" />
+                    </MudAvatar>
+                    <MudStack Spacing="0">
+                        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+                            <MudText Typo="Typo.h6" Style="font-weight:900;">@_report.FullName</MudText>
+                            <MudChip T="string" Size="Size.Small" Color="Color.Success" Variant="Variant.Filled">@_report.CurrentStatusLabel</MudChip>
+                            @if (_report.ReservedLockerNumber.HasValue)
+                            {
+                                <MudChip T="string" Size="Size.Small" Style="background:#FACC15; color:#1E1B08; font-weight:800;" Icon="@Icons.Material.Filled.Star">
+                                    کمد اختصاصی @PersianDateHelper.ToPersianDigits(_report.ReservedLockerNumber.Value.ToString())
+                                </MudChip>
+                            }
+                        </MudStack>
+                        <MudText Typo="Typo.caption" Style="color:#94A3B8;">
+                            موبایل: @(_report.PhoneNumber ?? "—") • تاریخ عضویت: @PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDate(_report.RegisteredAtUtc.ToLocalTime())) • اثرانگشت ثبت‌شده: @PersianDateHelper.ToPersianDigits(_report.FingerprintsCount.ToString()) از ۳
+                        </MudText>
+                    </MudStack>
+                </MudStack>
+            </MudStack>
+        </MudPaper>
+
+        <!-- 4 Member KPIs -->
+        <MudGrid Spacing="3">
+            <MudItem xs="12" sm="6" md="3">
+                <MudPaper Class="pa-4 clubos-kpi-card">
+                    <MudText Typo="Typo.caption" Style="color:#94A3B8;">کل حضور در باشگاه</MudText>
+                    <MudText Typo="Typo.h5" Color="Color.Primary" Style="font-weight:900;">
+                        @PersianDateHelper.ToPersianDigits(_report.TotalAttendances.ToString("N0")) جلسه
+                    </MudText>
+                    <MudText Typo="Typo.caption" Style="color:#00E5A0;">
+                        ماه جاری: @PersianDateHelper.ToPersianDigits(_report.ThisMonthAttendances.ToString()) جلسه
+                    </MudText>
+                </MudPaper>
+            </MudItem>
+            <MudItem xs="12" sm="6" md="3">
+                <MudPaper Class="pa-4 clubos-kpi-card">
+                    <MudText Typo="Typo.caption" Style="color:#94A3B8;">میانگین مدت تمرین</MudText>
+                    <MudText Typo="Typo.h5" Color="Color.Info" Style="font-weight:900;">
+                        @PersianDateHelper.ToPersianDigits(_report.AverageDurationMinutes.ToString()) دقیقه
+                    </MudText>
+                    <MudText Typo="Typo.caption" Style="color:#94A3B8;">بر اساس زمان ورود و خروج</MudText>
+                </MudPaper>
+            </MudItem>
+            <MudItem xs="12" sm="6" md="3">
+                <MudPaper Class="pa-4 clubos-kpi-card">
+                    <MudText Typo="Typo.caption" Style="color:#94A3B8;">مجموع پرداخت شهریه</MudText>
+                    <MudText Typo="Typo.h5" Style="font-weight:900;">
+                        @PersianDateHelper.ToPersianDigits((_report.TotalPaidIrr / 10).ToString("N0")) تومان
+                    </MudText>
+                    <MudText Typo="Typo.caption" Style="@(_report.TotalDebtIrr > 0 ? "color:#F87171;" : "color:#00E5A0;")">
+                        بدهی: @PersianDateHelper.ToPersianDigits((_report.TotalDebtIrr / 10).ToString("N0")) تومان
+                    </MudText>
+                </MudPaper>
+            </MudItem>
+            <MudItem xs="12" sm="6" md="3">
+                <MudPaper Class="pa-4 clubos-kpi-card">
+                    <MudText Typo="Typo.caption" Style="color:#94A3B8;">اشتراک‌ها و سابقه مهلت</MudText>
+                    <MudText Typo="Typo.h5" Color="Color.Warning" Style="font-weight:900;">
+                        @PersianDateHelper.ToPersianDigits(_report.SubscriptionsCount.ToString()) دوره
+                    </MudText>
+                    <MudText Typo="Typo.caption" Style="color:#FBBF24;">
+                        جمع مهلت موقت: @PersianDateHelper.ToPersianDigits(_report.TotalGraceDays.ToString()) روز
+                    </MudText>
+                </MudPaper>
+            </MudItem>
+        </MudGrid>
+
+        <!-- 2 Interactive SVG Charts -->
+        <MudGrid Spacing="3">
+            <MudItem xs="12" lg="6">
+                <MudPaper Class="report-chart-card">
+                    <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-3">
+                        <MudText Typo="Typo.subtitle1" Style="font-weight:800;">روند حضور ۶ ماه اخیر</MudText>
+                        @if (_hoverMonthIdx.HasValue && _hoverMonthIdx.Value < _report.MonthlyAttendances.Count)
+                        {
+                            var mp = _report.MonthlyAttendances[_hoverMonthIdx.Value];
+                            <span class="report-hover-pill">@mp.Label : @mp.FormattedValue</span>
+                        }
+                    </MudStack>
+                    @{
+                        var mPts = _report.MonthlyAttendances;
+                        var maxM = Math.Max(1.0, mPts.Select(x => x.Value).DefaultIfEmpty(1).Max());
+                        const double mW = 540;
+                        var mStep = mPts.Count > 1 ? (mW - 56) / (mPts.Count - 1) : 0;
+                        var mCoords = mPts.Select((p, i) => (X: 28 + i * mStep, Y: 18 + (142 - (p.Value / maxM) * 142), P: p, I: i)).ToList();
+                        var mLine = string.Join(" ", mCoords.Select((c, i) => $"{(i == 0 ? "M" : "L")} {c.X.ToString("0.#", CultureInfo.InvariantCulture)} {c.Y.ToString("0.#", CultureInfo.InvariantCulture)}"));
+                        var mArea = mCoords.Count > 0 ? $"{mLine} L {mCoords[^1].X.ToString("0.#", CultureInfo.InvariantCulture)} 160 L {mCoords[0].X.ToString("0.#", CultureInfo.InvariantCulture)} 160 Z" : "";
+                    }
+                    <svg viewBox="0 0 540 195" class="report-svg" style="direction:ltr;">
+                        <defs>
+                            <linearGradient id="memGrad" x1="0" y1="0" x2="0" y2="1">
+                                <stop offset="0%" stop-color="#00E5A0" stop-opacity="0.38" />
+                                <stop offset="100%" stop-color="#00E5A0" stop-opacity="0.02" />
+                            </linearGradient>
+                        </defs>
+                        @if (!string.IsNullOrEmpty(mArea))
+                        {
+                            <path d="@mArea" fill="url(#memGrad)" />
+                            <path d="@mLine" fill="none" stroke="#00E5A0" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+                        }
+                        @foreach (var c in mCoords)
+                        {
+                            var hi = _hoverMonthIdx == c.I;
+                            var cx = c.X.ToString("0.#", CultureInfo.InvariantCulture);
+                            var cy = c.Y.ToString("0.#", CultureInfo.InvariantCulture);
+                            <circle cx="@cx" cy="@cy" r="@(hi ? "7.5" : "5")" fill="@(hi ? "#FFFFFF" : "#00E5A0")" stroke="#0B0F17" stroke-width="2"
+                                    class="chart-dot" @onmouseover="() => _hoverMonthIdx = c.I" />
+                            <g>
+                                <text x="@cx" y="185" fill="@(hi ? "#F8FAFC" : "#94A3B8")" font-size="11" text-anchor="middle">@c.P.Label</text>
+                            </g>
+                        }
+                    </svg>
+                </MudPaper>
+            </MudItem>
+
+            <MudItem xs="12" lg="6">
+                <MudPaper Class="report-chart-card">
+                    <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-3">
+                        <MudText Typo="Typo.subtitle1" Style="font-weight:800;">الگوی روزهای تمرین در هفته</MudText>
+                        @if (_hoverDayIdx.HasValue && _hoverDayIdx.Value < _report.WeekdayPattern.Count)
+                        {
+                            var dp = _report.WeekdayPattern[_hoverDayIdx.Value];
+                            <span class="report-hover-pill">@dp.Label : @dp.FormattedValue</span>
+                        }
+                    </MudStack>
+                    @{
+                        var dPts = _report.WeekdayPattern;
+                        var maxD = Math.Max(1.0, dPts.Select(x => x.Value).DefaultIfEmpty(1).Max());
+                        var dColW = dPts.Count > 0 ? 500.0 / dPts.Count : 60;
+                    }
+                    <svg viewBox="0 0 540 195" class="report-svg" style="direction:ltr;">
+                        @for (var i = 0; i < dPts.Count; i++)
+                        {
+                            var d = dPts[i];
+                            var idx = i;
+                            var bh = Math.Max(6, (d.Value / maxD) * 140);
+                            var x = 20 + i * dColW + 8;
+                            var bw = Math.Max(18, dColW - 16);
+                            var y = 160 - bh;
+                            var isPeak = d.Value >= maxD && maxD > 0;
+                            var hi = _hoverDayIdx == idx;
+
+                            <rect x="@x.ToString("0.#", CultureInfo.InvariantCulture)" y="@y.ToString("0.#", CultureInfo.InvariantCulture)"
+                                  width="@bw.ToString("0.#", CultureInfo.InvariantCulture)" height="@bh.ToString("0.#", CultureInfo.InvariantCulture)"
+                                  rx="6" fill="@(isPeak ? "#00E5A0" : (hi ? "#7DD3FC" : "#38BDF8"))"
+                                  class="chart-bar-rect" @onmouseover="() => _hoverDayIdx = idx" />
+                            <g>
+                                <text x="@((x + bw / 2.0).ToString("0.#", CultureInfo.InvariantCulture))" y="185"
+                                      fill="@(hi || isPeak ? "#F8FAFC" : "#94A3B8")" font-size="11" text-anchor="middle">@d.Label</text>
+                            </g>
+                        }
+                    </svg>
+                </MudPaper>
+            </MudItem>
+        </MudGrid>
+
+        <!-- Tables: Attendance Log + Subscriptions & Grace History -->
+        <MudGrid Spacing="3">
+            <MudItem xs="12" lg="7">
+                <MudPaper Class="pa-4 clubos-panel">
+                    <MudText Typo="Typo.subtitle1" Style="font-weight:800;" Class="mb-3">سوابق ورود و خروج عضو</MudText>
+                    <MudTable Items="_report.Attendances" Dense="true" Hover="true" Elevation="0">
+                        <HeaderContent>
+                            <MudTh>تاریخ و ساعت ورود</MudTh>
+                            <MudTh>تاریخ و ساعت خروج</MudTh>
+                            <MudTh>مدت تمرین</MudTh>
+                            <MudTh>کمد</MudTh>
+                        </HeaderContent>
+                        <RowTemplate>
+                            <MudTd>@PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDateTime(context.EnteredAtUtc.ToLocalTime()))</MudTd>
+                            <MudTd>@(context.ExitedAtUtc.HasValue ? PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDateTime(context.ExitedAtUtc.Value.ToLocalTime())) : "در باشگاه")</MudTd>
+                            <MudTd>@(context.DurationMinutes.HasValue ? $"{PersianDateHelper.ToPersianDigits(context.DurationMinutes.Value.ToString())} دقیقه" : "—")</MudTd>
+                            <MudTd>@(context.LockerNumber.HasValue ? $"کمد {PersianDateHelper.ToPersianDigits(context.LockerNumber.Value.ToString())}" : "—")</MudTd>
+                        </RowTemplate>
+                        <NoRecordsContent>
+                            <MudText Class="pa-3" Style="color:#94A3B8;">هنوز ترددی برای این عضو ثبت نشده است.</MudText>
+                        </NoRecordsContent>
+                    </MudTable>
+                </MudPaper>
+            </MudItem>
+
+            <MudItem xs="12" lg="5">
+                <MudPaper Class="pa-4 clubos-panel">
+                    <MudText Typo="Typo.subtitle1" Style="font-weight:800;" Class="mb-3">سوابق ثبت‌نام و تمدید شهریه</MudText>
+                    <MudTable Items="_report.Subscriptions" Dense="true" Elevation="0">
+                        <HeaderContent>
+                            <MudTh>پکیج</MudTh>
+                            <MudTh>شروع / پایان</MudTh>
+                            <MudTh>پرداختی</MudTh>
+                        </HeaderContent>
+                        <RowTemplate>
+                            <MudTd Style="font-weight:700;">@context.PlanTitle</MudTd>
+                            <MudTd>
+                                @PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDate(context.StartDate))
+                                تا @PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDate(context.EndDate))
+                            </MudTd>
+                            <MudTd>@PersianDateHelper.ToPersianDigits((context.PaidAmountIrr / 10).ToString("N0")) ت</MudTd>
+                        </RowTemplate>
+                        <NoRecordsContent>
+                            <MudText Class="pa-3" Style="color:#94A3B8;">اشتراکی ثبت نشده است.</MudText>
+                        </NoRecordsContent>
+                    </MudTable>
+                </MudPaper>
+            </MudItem>
+        </MudGrid>
+    }
+</MudStack>
+
+@code {
+    [Parameter] public int MemberId { get; set; }
+
+    private bool _loading = true;
+    private MemberGraphicalReportDto? _report;
+    private int? _hoverMonthIdx;
+    private int? _hoverDayIdx;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _loading = true;
+        try
+        {
+            _report = await ReportsService.GetMemberGraphicalReportAsync(MemberId);
+            if (_report is not null)
+            {
+                _hoverMonthIdx = _report.MonthlyAttendances.Count > 0 ? _report.MonthlyAttendances.Count - 1 : null;
+                _hoverDayIdx = _report.WeekdayPattern
+                    .Select((d, idx) => (d.Value, idx))
+                    .OrderByDescending(x => x.Value)
+                    .FirstOrDefault().idx;
+            }
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task ExportCsvAsync()
+    {
+        if (_report is null) return;
+        var path = await ReportsService.ExportMemberReportCsvAsync(_report, @"C:\Users\alpha\OpenBot\Shared\ClubOS\exports");
+        Snackbar.Add($"گزارش اختصاصی عضو ذخیره شد: {path}", Severity.Success);
+    }
+}
