@@ -111,6 +111,7 @@ public partial class MainWindow : Window
 
         services.AddScoped<IReceptionService, ReceptionService>();
         services.AddScoped<IBrandSettingsService, BrandSettingsService>();
+        services.AddScoped<IReportsService, ReportsService>();
     }
 
     private static string? ResolveArgValue(string flag)

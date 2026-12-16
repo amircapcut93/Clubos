@@ -420,6 +420,90 @@ html, body {
     color: #94A3B8;
 }
 
+/* Interactive Graphical Reports */
+.report-chart-card {
+    background: linear-gradient(160deg, #131A26 0%, #101622 100%) !important;
+    border: 1px solid #233044;
+    border-radius: 16px !important;
+    padding: 18px;
+    height: 100%;
+}
+
+.report-hover-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 12px;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    font-weight: 700;
+    background: rgba(0, 229, 160, 0.14);
+    border: 1px solid rgba(0, 229, 160, 0.4);
+    color: #00E5A0;
+}
+
+.report-svg {
+    width: 100%;
+    height: auto;
+    overflow: visible;
+}
+
+.chart-bar-rect {
+    transition: opacity 0.14s ease, transform 0.14s ease;
+    cursor: pointer;
+}
+
+.chart-bar-rect:hover {
+    opacity: 1 !important;
+}
+
+.chart-dot {
+    cursor: pointer;
+    transition: r 0.14s ease;
+}
+
+.donut-wrap {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 18px;
+    flex-wrap: wrap;
+}
+
+.donut-legend-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 7px 10px;
+    border-radius: 10px;
+    cursor: pointer;
+    border: 1px solid transparent;
+    transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.donut-legend-item:hover, .donut-legend-item.active {
+    background: rgba(255, 255, 255, 0.05);
+    border-color: #2A3B54;
+}
+
+.donut-color-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+
+.board-usage-row {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 8px 10px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.025);
+    border: 1px solid rgba(35, 48, 68, 0.65);
+}
+
 #blazor-error-ui {
     background: #3B1219;
     color: #FECACA;

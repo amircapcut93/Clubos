@@ -231,6 +231,26 @@ public sealed class Phase1FoundationTests
         Assert.Equal(0, fileAfterRenew!.UnsettledGraceCount);
         Assert.Equal(2, fileAfterRenew.TotalGraceDaysTaken);
         Assert.True(fileAfterRenew.GraceExtensions[0].IsSettled);
+
+        // Comprehensive ReportsService real data + CSV export verification
+        var reportsService = new ReportsService(factory);
+        var report = await reportsService.GetComprehensiveReportAsync(ReportPeriod.Last30Days, allowSampleFallback: false);
+        Assert.False(report.IsSampleData);
+        Assert.Equal(plans[0].PriceIrr, report.TotalRevenueIrr);
+        Assert.Equal(1, report.TotalAttendances);
+
+        var tempDir = Path.Combine(Path.GetTempPath(), $"clubos_export_{Guid.NewGuid():N}");
+        try
+        {
+            var csvPath = await reportsService.ExportSummaryCsvAsync(report, tempDir);
+            Assert.True(File.Exists(csvPath));
+            var content = await File.ReadAllTextAsync(csvPath);
+            Assert.Contains("درآمد کل", content);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true);
+        }
     }
 
     [Fact]
