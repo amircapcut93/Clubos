@@ -1,0 +1,70 @@
+@page "/lockers"
+@inject IReceptionService ReceptionService
+@inject ISnackbar Snackbar
+
+<MudStack Spacing="4">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+        <MudStack Spacing="0">
+            <MudText Typo="Typo.h5" Style="font-weight:800;">مدیریت زنده ۸۴ کمد</MudText>
+            <MudText Typo="Typo.body2" Style="color:#94A3B8;">کلیک روی هر کمد فرمان باز شدن با صف اختصاصی و محافظت Debounce ارسال می‌کند</MudText>
+        </MudStack>
+        <MudStack Row="true" Spacing="2">
+            <MudButton Variant="Variant.Outlined" Color="Color.Warning" StartIcon="@Icons.Material.Filled.LockReset" OnClick="ReleaseAllAsync">
+                آزادسازی گروهی همه کمدها
+            </MudButton>
+            <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Refresh" OnClick="LoadAsync">
+                بروزرسانی
+            </MudButton>
+        </MudStack>
+    </MudStack>
+
+    <MudPaper Class="pa-4 clubos-panel">
+        <div class="locker-grid">
+            @foreach (var tile in _tiles)
+            {
+                <div class="locker-tile @GetCss(tile.State)" @onclick="() => OpenAsync(tile.LockerNumber)"
+                     title="کمد @tile.LockerNumber | برد @tile.BoardIp | پورت @tile.BoardPortZeroBased">
+                    <span class="locker-number">@tile.LockerNumber</span>
+                    <span class="locker-sub">@(tile.AssignedMemberName ?? "آزاد")</span>
+                </div>
+            }
+        </div>
+    </MudPaper>
+</MudStack>
+
+@code {
+    private IReadOnlyList<LockerTileDto> _tiles = Array.Empty<LockerTileDto>();
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        var summary = await ReceptionService.GetDashboardSummaryAsync();
+        _tiles = summary.LockerTiles;
+    }
+
+    private async Task OpenAsync(int lockerNumber)
+    {
+        var result = await ReceptionService.OpenLockerByNumberAsync(lockerNumber);
+        Snackbar.Add(
+            result.Succeeded
+                ? $"کمد {lockerNumber} باز شد (تلاش {result.AttemptsUsed} | {result.ElapsedMs}ms)"
+                : (result.ErrorMessage ?? "خطا در باز کردن کمد"),
+            result.Succeeded ? Severity.Success : Severity.Warning);
+    }
+
+    private async Task ReleaseAllAsync()
+    {
+        var count = await ReceptionService.ReleaseAllOccupiedLockersAsync();
+        Snackbar.Add(count > 0 ? $"{count} کمد اشغالی آزاد شد." : "کمد اشغالی فعالی وجود ندارد.", Severity.Info);
+        await LoadAsync();
+    }
+
+    private static string GetCss(LockerState state) => state switch
+    {
+        LockerState.Available => "available",
+        LockerState.Occupied => "occupied",
+        LockerState.Overdue => "overdue",
+        _ => "disabled"
+    };
+}

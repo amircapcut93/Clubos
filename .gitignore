@@ -1,0 +1,19 @@
+## .NET / Visual Studio / Rider
+bin/
+obj/
+.vs/
+.idea/
+*.user
+*.suo
+*.cache
+*.log
+TestResults/
+publish/
+artifacts/
+
+## Local secrets & runtime data
+appsettings.Local.json
+*.bak
+*.mdf
+*.ldf
+logs/

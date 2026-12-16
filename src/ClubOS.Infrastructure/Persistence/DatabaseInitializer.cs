@@ -1,0 +1,115 @@
+using ClubOS.Core.Entities;
+using ClubOS.Core.Enums;
+using Microsoft.EntityFrameworkCore;
+
+namespace ClubOS.Infrastructure.Persistence;
+
+public static class DatabaseInitializer
+{
+    public static async Task EnsureInitializedAsync(
+        IDbContextFactory<ClubOsDbContext> dbFactory,
+        CancellationToken cancellationToken = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await db.Database.EnsureCreatedAsync(cancellationToken).ConfigureAwait(false);
+
+        if (!await db.BrandProfiles.AnyAsync(cancellationToken).ConfigureAwait(false))
+        {
+            db.BrandProfiles.Add(new BrandProfile
+            {
+                ClubName = "باشگاه اختصاصی ClubOS",
+                Subtitle = "سامانه مدرن مدیریت اعضا، تردد و کمدهای هوشمند",
+                PrimaryAccentHex = "#00E5A0",
+                SecondaryAccentHex = "#38BDF8",
+                IsDarkModeDefault = true,
+                ReceiptFooterText = "با آرزوی سلامتی و تمرین پرانرژی",
+                DefaultLockerOpenSeconds = 30,
+                OverdueLockerAlertHours = 4,
+                DoubleScanCooldownSeconds = 120
+            });
+            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        if (!await db.MembershipPlans.AnyAsync(cancellationToken).ConfigureAwait(false))
+        {
+            db.MembershipPlans.AddRange(
+                new MembershipPlan { Title = "ماهانه ۱۲ جلسه", DurationDays = 30, TotalSessions = 12, PriceIrr = 12_000_000 },
+                new MembershipPlan { Title = "ماهانه ۱۶ جلسه", DurationDays = 30, TotalSessions = 16, PriceIrr = 15_000_000 },
+                new MembershipPlan { Title = "ماهانه نامحدود (VIP)", DurationDays = 30, TotalSessions = 30, AllowsUnlimitedSessions = true, PriceIrr = 20_000_000 }
+            );
+            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        if (!await db.LockerBoards.AnyAsync(cancellationToken).ConfigureAwait(false))
+        {
+            var boardSpecs = new (string Name, string Ip, int ActivePorts)[]
+            {
+                ("برد کمد ۱ (.201)", "192.168.1.201", 16),
+                ("برد کمد ۲ (.202)", "192.168.1.202", 16),
+                ("برد کمد ۳ (.203)", "192.168.1.203", 12),
+                ("برد کمد ۴ (.204)", "192.168.1.204", 16),
+                ("برد کمد ۵ (.205)", "192.168.1.205", 16),
+                ("برد کمد ۶ (.206)", "192.168.1.206", 8)
+            };
+
+            var nextLockerNumber = 1;
+            foreach (var spec in boardSpecs)
+            {
+                var board = new LockerBoard
+                {
+                    Name = spec.Name,
+                    IpAddress = spec.Ip,
+                    TcpPort = 80,
+                    Capacity = 16,
+                    Protocol = DeviceProtocol.TcpRawPort80,
+                    IsEnabled = true
+                };
+
+                for (var port = 0; port < spec.ActivePorts; port++)
+                {
+                    board.Lockers.Add(new Locker
+                    {
+                        LockerNumber = nextLockerNumber++,
+                        BoardPortZeroBased = port,
+                        ZoneName = "سالن اصلی",
+                        IsEnabled = true
+                    });
+                }
+
+                db.LockerBoards.Add(board);
+            }
+
+            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        if (!await db.HardwareDevices.AnyAsync(cancellationToken).ConfigureAwait(false))
+        {
+            db.HardwareDevices.AddRange(
+                new HardwareDevice
+                {
+                    Name = "ترمینال ورودی و گیت (.101)",
+                    Kind = DeviceKind.AccessTerminal,
+                    Protocol = DeviceProtocol.TcpListenerWithPort80Control,
+                    Address = "192.168.1.101",
+                    ListenPort = 43101,
+                    ControlPort = 80,
+                    TriggersGate = true,
+                    SupportsEnrollment = true,
+                    IsEnabled = true
+                },
+                new HardwareDevice
+                {
+                    Name = "ترمینال سمت کمد (.102)",
+                    Kind = DeviceKind.LockerOnlyTerminal,
+                    Protocol = DeviceProtocol.TcpListenerWithPort80Control,
+                    Address = "192.168.1.102",
+                    ListenPort = 43102,
+                    ControlPort = 80,
+                    TriggersLockerOnly = true,
+                    IsEnabled = true
+                });
+
+            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        }
+    }
+}

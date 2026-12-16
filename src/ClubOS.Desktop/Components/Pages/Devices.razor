@@ -1,0 +1,68 @@
+@page "/devices"
+@inject Microsoft.EntityFrameworkCore.IDbContextFactory<ClubOS.Infrastructure.Persistence.ClubOsDbContext> DbFactory
+@inject ClubOS.Hardware.Options.HardwareRuntimeOptions HardwareOptions
+
+<MudStack Spacing="4">
+    <MudText Typo="Typo.h5" Style="font-weight:800;">پیکربندی سخت‌افزارها و سلامت شبکه</MudText>
+
+    <MudAlert Severity="@(HardwareOptions.AllowNonLoopbackTargets ? Severity.Success : Severity.Info)" Variant="Variant.Outlined">
+        @(HardwareOptions.AllowNonLoopbackTargets
+            ? "ارتباط با شبکه سخت‌افزار باشگاه فعال است."
+            : "حالت محافظت‌شده توسعه فعال است: هیچ بسته شبکه‌ای به تجهیزات زنده باشگاه (192.168.1.*) ارسال نمی‌شود و فقط 127.0.0.1 مجاز است.")
+    </MudAlert>
+
+    <MudPaper Class="pa-4 clubos-panel">
+        <MudText Typo="Typo.subtitle1" Class="mb-3" Style="font-weight:700;">بردهای کنترلر کمد وای‌فای (۶ برد / ۸۴ کمد)</MudText>
+        <MudTable Items="_boards" Dense="true" Hover="true" Elevation="0">
+            <HeaderContent>
+                <MudTh>نام برد</MudTh>
+                <MudTh>آدرس IP</MudTh>
+                <MudTh>پورت TCP</MudTh>
+                <MudTh>تعداد کمد فعال</MudTh>
+                <MudTh>پینگ آخرین بررسی</MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd>@context.Name</MudTd>
+                <MudTd><code>@context.IpAddress</code></MudTd>
+                <MudTd>@context.TcpPort</MudTd>
+                <MudTd>@context.Lockers.Count</MudTd>
+                <MudTd>@(context.LastPingMs.HasValue ? $"{context.LastPingMs} ms" : "بررسی‌نشده (ایزوله)")</MudTd>
+            </RowTemplate>
+        </MudTable>
+    </MudPaper>
+
+    <MudPaper Class="pa-4 clubos-panel">
+        <MudText Typo="Typo.subtitle1" Class="mb-3" Style="font-weight:700;">ترمینال‌های تردد و اثرانگشت</MudText>
+        <MudTable Items="_devices" Dense="true" Hover="true" Elevation="0">
+            <HeaderContent>
+                <MudTh>نام دستگاه</MudTh>
+                <MudTh>آدرس IP</MudTh>
+                <MudTh>پورت شنود</MudTh>
+                <MudTh>پورت فرمان</MudTh>
+                <MudTh>نقش</MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd>@context.Name</MudTd>
+                <MudTd><code>@context.Address</code></MudTd>
+                <MudTd>@context.ListenPort</MudTd>
+                <MudTd>@context.ControlPort</MudTd>
+                <MudTd>@(context.TriggersGate ? "گیت + ثبت اثرانگشت" : "فقط باز کردن کمد")</MudTd>
+            </RowTemplate>
+        </MudTable>
+    </MudPaper>
+</MudStack>
+
+@code {
+    private List<LockerBoard> _boards = new();
+    private List<HardwareDevice> _devices = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        _boards = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.ToListAsync(
+            Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.Include(db.LockerBoards, b => b.Lockers)
+                .OrderBy(b => b.IpAddress));
+        _devices = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.ToListAsync(
+            db.HardwareDevices.OrderBy(d => d.Id));
+    }
+}

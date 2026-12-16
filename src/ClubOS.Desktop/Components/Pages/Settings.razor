@@ -1,0 +1,78 @@
+@page "/settings"
+@inject IBrandSettingsService BrandService
+@inject ISnackbar Snackbar
+
+<MudStack Spacing="4">
+    <MudText Typo="Typo.h5" Style="font-weight:800;">تنظیمات برندینگ و قوانین پذیرش</MudText>
+
+    <MudPaper Class="pa-5 clubos-panel">
+        <MudGrid Spacing="3">
+            <MudItem xs="12" sm="6">
+                <MudTextField @bind-Value="_clubName" Label="نام برند باشگاه" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudTextField @bind-Value="_subtitle" Label="زیرعنوان سامانه" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            </MudItem>
+            <MudItem xs="12" sm="4">
+                <MudTextField @bind-Value="_primaryHex" Label="رنگ تاکیدی اصلی (Hex)" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            </MudItem>
+            <MudItem xs="12" sm="4">
+                <MudTextField @bind-Value="_secondaryHex" Label="رنگ مکمل (Hex)" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            </MudItem>
+            <MudItem xs="12" sm="4" Class="d-flex align-center">
+                <MudSwitch @bind-Value="_darkDefault" Color="Color.Primary" Label="تم تاریک ورزشی پیش‌فرض" />
+            </MudItem>
+            <MudItem xs="12" sm="4">
+                <MudNumericField @bind-Value="_lockerOpenSeconds" Label="مدت باز ماندن کمد (ثانیه)" Min="3" Max="120" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            </MudItem>
+            <MudItem xs="12" sm="4">
+                <MudNumericField @bind-Value="_overdueHours" Label="هشدار کمد اشغالی (ساعت)" Min="1" Max="24" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            </MudItem>
+            <MudItem xs="12" sm="4">
+                <MudNumericField @bind-Value="_cooldownSeconds" Label="محافظت دابل‌اسکن (ثانیه)" Min="5" Max="3600" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            </MudItem>
+            <MudItem xs="12">
+                <MudTextField @bind-Value="_receiptFooter" Label="متن پایین فیش چاپی" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            </MudItem>
+            <MudItem xs="12">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Save" OnClick="SaveAsync">
+                    ذخیره تنظیمات برندینگ
+                </MudButton>
+            </MudItem>
+        </MudGrid>
+    </MudPaper>
+</MudStack>
+
+@code {
+    private string _clubName = string.Empty;
+    private string _subtitle = string.Empty;
+    private string _primaryHex = "#00E5A0";
+    private string _secondaryHex = "#38BDF8";
+    private bool _darkDefault = true;
+    private string _receiptFooter = string.Empty;
+    private int _lockerOpenSeconds = 30;
+    private int _overdueHours = 4;
+    private int _cooldownSeconds = 120;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var profile = await BrandService.GetBrandProfileAsync();
+        _clubName = profile.ClubName;
+        _subtitle = profile.Subtitle;
+        _primaryHex = profile.PrimaryAccentHex;
+        _secondaryHex = profile.SecondaryAccentHex;
+        _darkDefault = profile.IsDarkModeDefault;
+        _receiptFooter = profile.ReceiptFooterText;
+        _lockerOpenSeconds = profile.DefaultLockerOpenSeconds;
+        _overdueHours = profile.OverdueLockerAlertHours;
+        _cooldownSeconds = profile.DoubleScanCooldownSeconds;
+    }
+
+    private async Task SaveAsync()
+    {
+        await BrandService.SaveBrandProfileAsync(new BrandProfileUpdateRequest(
+            _clubName, _subtitle, _primaryHex, _secondaryHex, _darkDefault, _receiptFooter,
+            _lockerOpenSeconds, _overdueHours, _cooldownSeconds));
+        Snackbar.Add("تنظیمات برندینگ با موفقیت در دیتابیس ذخیره شد.", Severity.Success);
+    }
+}

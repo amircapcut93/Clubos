@@ -1,0 +1,138 @@
+@page "/members"
+@inject IReceptionService ReceptionService
+@inject ISnackbar Snackbar
+
+<MudStack Spacing="4">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+        <MudText Typo="Typo.h5" Style="font-weight:800;">مدیریت اعضا</MudText>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.PersonAdd" OnClick="() => _showCreate = !_showCreate">
+            ثبت عضو جدید
+        </MudButton>
+    </MudStack>
+
+    @if (_showCreate)
+    {
+        <MudPaper Class="pa-4 clubos-panel">
+            <MudText Typo="Typo.subtitle1" Class="mb-3" Style="font-weight:700;">افزودن عضو جدید به دیتابیس ایزوله</MudText>
+            <MudGrid Spacing="2">
+                <MudItem xs="12" sm="4">
+                    <MudTextField @bind-Value="_firstName" Label="نام" Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" />
+                </MudItem>
+                <MudItem xs="12" sm="4">
+                    <MudTextField @bind-Value="_lastName" Label="نام خانوادگی" Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" />
+                </MudItem>
+                <MudItem xs="12" sm="4">
+                    <MudTextField @bind-Value="_phone" Label="شماره موبایل" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                </MudItem>
+                <MudItem xs="12" sm="4">
+                    <MudTextField @bind-Value="_cardNumber" Label="شماره کارت RFID (اختیاری)" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                </MudItem>
+                <MudItem xs="12" sm="4">
+                    <MudSelect T="Gender" @bind-Value="_gender" Label="جنسیت" Variant="Variant.Outlined" Margin="Margin.Dense">
+                        <MudSelectItem Value="Gender.Male">آقا</MudSelectItem>
+                        <MudSelectItem Value="Gender.Female">خانم</MudSelectItem>
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" sm="4" Class="d-flex align-center">
+                    <MudButton Variant="Variant.Filled" Color="Color.Success" OnClick="CreateAsync" FullWidth="true">ذخیره عضو</MudButton>
+                </MudItem>
+            </MudGrid>
+        </MudPaper>
+    }
+
+    <MudPaper Class="pa-4 clubos-panel">
+        <MudStack Row="true" Spacing="2" Class="mb-3">
+            <MudTextField @bind-Value="_search" Placeholder="جست‌وجو بر اساس نام، کد عضویت، موبایل یا شماره کارت..."
+                          Variant="Variant.Outlined" Margin="Margin.Dense" Adornment="Adornment.Start"
+                          AdornmentIcon="@Icons.Material.Filled.Search" Immediate="true" DebounceInterval="250"
+                          OnDebounceIntervalElapsed="LoadAsync" />
+            <MudButton Variant="Variant.Outlined" Color="Color.Primary" OnClick="LoadAsync">جست‌وجو</MudButton>
+        </MudStack>
+
+        <MudTable Items="_members" Dense="true" Hover="true" Loading="_loading" Elevation="0">
+            <HeaderContent>
+                <MudTh>کد عضویت</MudTh>
+                <MudTh>نام و نام خانوادگی</MudTh>
+                <MudTh>موبایل</MudTh>
+                <MudTh>احراز هویت</MudTh>
+                <MudTh>جلسات باقیمانده</MudTh>
+                <MudTh>بدهی (ریال)</MudTh>
+                <MudTh>وضعیت</MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd>@context.MemberCode</MudTd>
+                <MudTd>@context.FullName</MudTd>
+                <MudTd>@(context.PhoneNumber ?? "-")</MudTd>
+                <MudTd>
+                    @if (context.HasFingerprint)
+                    {
+                        <MudChip T="string" Size="Size.Small" Color="Color.Primary">اثرانگشت</MudChip>
+                    }
+                    else if (!string.IsNullOrEmpty(context.CardNumber))
+                    {
+                        <MudChip T="string" Size="Size.Small" Color="Color.Info">کارت</MudChip>
+                    }
+                    else
+                    {
+                        <MudText Typo="Typo.caption" Style="color:#94A3B8;">ثبت‌نشده</MudText>
+                    }
+                </MudTd>
+                <MudTd>@context.RemainingSessions</MudTd>
+                <MudTd>@context.DebtAmountIrr.ToString("N0")</MudTd>
+                <MudTd>
+                    <MudChip T="string" Size="Size.Small" Color="@(context.Status == MemberStatus.Active ? Color.Success : Color.Warning)">
+                        @(context.Status == MemberStatus.Active ? "فعال" : context.Status.ToString())
+                    </MudChip>
+                </MudTd>
+            </RowTemplate>
+            <NoRecordsContent>
+                <MudText Class="pa-4" Style="color:#94A3B8;">هیچ عضوی ثبت نشده است. می‌توانید عضو آزمایشی بسازید یا در فاز ۲ بکاپ `.bak` را ایمپورت کنید.</MudText>
+            </NoRecordsContent>
+        </MudTable>
+    </MudPaper>
+</MudStack>
+
+@code {
+    private bool _loading = true;
+    private bool _showCreate;
+    private string? _search;
+    private string _firstName = string.Empty;
+    private string _lastName = string.Empty;
+    private string? _phone;
+    private string? _cardNumber;
+    private Gender _gender = Gender.Male;
+    private IReadOnlyList<MemberListItemDto> _members = Array.Empty<MemberListItemDto>();
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            _members = await ReceptionService.SearchMembersAsync(_search);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task CreateAsync()
+    {
+        try
+        {
+            var created = await ReceptionService.CreateMemberAsync(new CreateMemberRequest(
+                _firstName, _lastName, _phone, null, _cardNumber, _gender, null));
+            Snackbar.Add($"عضو {created.FullName} با کد {created.MemberCode} ثبت شد.", Severity.Success);
+            _firstName = _lastName = string.Empty;
+            _phone = _cardNumber = null;
+            _showCreate = false;
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Warning);
+        }
+    }
+}

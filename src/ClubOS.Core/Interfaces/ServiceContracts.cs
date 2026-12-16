@@ -1,0 +1,116 @@
+namespace ClubOS.Core.Interfaces;
+
+public sealed record LockerCommandResult(
+    bool Succeeded,
+    int LockerNumber,
+    string BoardIp,
+    int BoardPortZeroBased,
+    int AttemptsUsed,
+    long ElapsedMs,
+    bool WasDebounced,
+    string? ErrorMessage = null);
+
+public sealed record BoardHealthSnapshot(
+    string BoardIp,
+    bool Reachable,
+    int? RoundtripMs,
+    double PacketLossPercent,
+    int ConsecutiveFailures,
+    DateTime CheckedAtUtc);
+
+public interface ILockerController
+{
+    Task<LockerCommandResult> OpenLockerAsync(
+        int lockerNumber,
+        string boardIp,
+        int boardPortZeroBased,
+        int openDurationMs = 30000,
+        CancellationToken cancellationToken = default);
+
+    Task<BoardHealthSnapshot> CheckBoardHealthAsync(
+        string boardIp,
+        int tcpPort = 80,
+        CancellationToken cancellationToken = default);
+}
+
+public sealed record AccessScanEvent(
+    string DeviceName,
+    int ListenPort,
+    string? CardNumber,
+    int? FingerprintSlotId,
+    DateTime ReceivedAtUtc);
+
+public sealed record AccessDecisionResponse(
+    bool Allowed,
+    int MemberNumber,
+    int LockerNumber,
+    int GateRelayNumber,
+    int RemainingSessions,
+    int? DeleteOrphanFingerprintSlotId = null);
+
+public interface IAccessReader
+{
+    event Func<AccessScanEvent, Task<AccessDecisionResponse>>? OnScanReceived;
+
+    Task StartListeningAsync(CancellationToken cancellationToken = default);
+    Task StopListeningAsync(CancellationToken cancellationToken = default);
+    Task<bool> TriggerGateRelayAsync(string deviceIp, int relayNumber, int durationSeconds, CancellationToken cancellationToken = default);
+}
+
+public sealed record CameraInfo(string DeviceId, string FriendlyName);
+
+public interface IWebcamService
+{
+    Task<IReadOnlyList<CameraInfo>> GetAvailableCamerasAsync(CancellationToken cancellationToken = default);
+    Task<byte[]?> CaptureJpegAsync(string cameraDeviceId, CancellationToken cancellationToken = default);
+}
+
+public sealed record BackupExecutionResult(
+    bool Succeeded,
+    string? BackupFilePath,
+    long FileSizeBytes,
+    bool ChecksumVerified,
+    bool RestoreVerifyOnlyPassed,
+    string? ErrorMessage = null);
+
+public interface IBackupService
+{
+    Task<BackupExecutionResult> CreateVerifiedBackupAsync(
+        string targetDirectory,
+        CancellationToken cancellationToken = default);
+
+    Task<bool> VerifyBackupAsync(
+        string backupFilePath,
+        CancellationToken cancellationToken = default);
+}
+
+public sealed record LegacyBackupInspection(
+    string BackupFilePath,
+    bool IsValid,
+    string? LogicalDataName,
+    string? LogicalLogName,
+    long EstimatedSizeBytes,
+    string? ErrorMessage = null);
+
+public sealed record MigrationSummaryReport(
+    bool IsDryRun,
+    bool Succeeded,
+    int MembersProcessed,
+    int SubscriptionsProcessed,
+    int AttendancesProcessed,
+    int LockersProcessed,
+    int PaymentsProcessed,
+    IReadOnlyList<string> Warnings,
+    string? ErrorMessage = null);
+
+public interface ILegacyBakMigrator
+{
+    Task<LegacyBackupInspection> InspectBackupAsync(
+        string backupFilePath,
+        CancellationToken cancellationToken = default);
+
+    Task<MigrationSummaryReport> ImportFromBackupAsync(
+        string backupFilePath,
+        bool dryRun,
+        CancellationToken cancellationToken = default);
+}

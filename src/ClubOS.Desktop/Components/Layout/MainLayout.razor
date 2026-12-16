@@ -1,0 +1,132 @@
+@inherits LayoutComponentBase
+@inject IBrandSettingsService BrandService
+@inject ClubOS.Infrastructure.Persistence.DatabaseSafetyOptions SafetyOptions
+@inject ClubOS.Hardware.Options.HardwareRuntimeOptions HardwareOptions
+
+<MudRTLProvider RightToLeft="true">
+    <MudThemeProvider @bind-IsDarkMode="_isDarkMode" Theme="_theme" />
+    <MudPopoverProvider />
+    <MudDialogProvider />
+    <MudSnackbarProvider />
+
+    <MudLayout>
+        <MudAppBar Elevation="0" Style="background:#0F1521; border-bottom:1px solid #233044;">
+            <MudIconButton Icon="@Icons.Material.Filled.Menu" Color="Color.Inherit" Edge="Edge.Start" OnClick="ToggleDrawer" />
+            <MudStack Spacing="0" Class="mr-2">
+                <MudText Typo="Typo.h6" Style="font-weight:800; color:#00E5A0;">@_brand.ClubName</MudText>
+                <MudText Typo="Typo.caption" Style="color:#94A3B8;">@_brand.Subtitle</MudText>
+            </MudStack>
+            <MudSpacer />
+
+            <MudChip T="string" Color="Color.Info" Variant="Variant.Outlined" Size="Size.Small" Icon="@Icons.Material.Filled.CalendarToday" Class="ml-2">
+                @PersianDateHelper.GetPersianDayName(DateTime.Now) @PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDate(DateTime.Now))
+            </MudChip>
+
+            @if (!SafetyOptions.AllowProductionInstance)
+            {
+                <MudChip T="string" Color="Color.Warning" Variant="Variant.Filled" Size="Size.Small" Icon="@Icons.Material.Filled.Shield" Class="ml-2">
+                    محیط ایزوله: @SafetyOptions.ExpectedIsolatedInstance
+                </MudChip>
+            }
+
+            @if (!HardwareOptions.AllowNonLoopbackTargets)
+            {
+                <MudChip T="string" Color="Color.Secondary" Variant="Variant.Outlined" Size="Size.Small" Icon="@Icons.Material.Filled.SensorsOff" Class="ml-2">
+                    سخت‌افزار: حالت شبیه‌ساز
+                </MudChip>
+            }
+
+            <MudTooltip Text="تغییر تم روشن / تاریک">
+                <MudIconButton Icon="@(_isDarkMode ? Icons.Material.Filled.LightMode : Icons.Material.Filled.DarkMode)"
+                               Color="Color.Inherit"
+                               OnClick="() => _isDarkMode = !_isDarkMode" />
+            </MudTooltip>
+        </MudAppBar>
+
+        <MudDrawer @bind-Open="_drawerOpen" Elevation="0" Variant="DrawerVariant.Responsive" Width="256px"
+                   Style="background:#0F1521; border-left:1px solid #233044;">
+            <MudDrawerHeader Class="pa-4">
+                <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                    <MudAvatar Color="Color.Primary" Variant="Variant.Filled" Size="Size.Medium">
+                        <MudIcon Icon="@Icons.Material.Filled.FitnessCenter" />
+                    </MudAvatar>
+                    <MudStack Spacing="0">
+                        <MudText Typo="Typo.subtitle1" Style="font-weight:800;">ClubOS v1.0</MudText>
+                        <MudText Typo="Typo.caption" Style="color:#94A3B8;">فاز ۱ | Clean-Room</MudText>
+                    </MudStack>
+                </MudStack>
+            </MudDrawerHeader>
+
+            <MudNavMenu Rounded="true" Margin="Margin.Dense" Color="Color.Primary" Class="pa-2">
+                <MudNavLink Href="/" Match="NavLinkMatch.All" Icon="@Icons.Material.Filled.Dashboard">داشبورد پذیرش</MudNavLink>
+                <MudNavLink Href="/members" Icon="@Icons.Material.Filled.Groups">اعضا و شهریه</MudNavLink>
+                <MudNavLink Href="/lockers" Icon="@Icons.Material.Filled.LockOpen">مدیریت زنده کمدها</MudNavLink>
+                <MudNavLink Href="/devices" Icon="@Icons.Material.Filled.Router">دستگاه‌ها و شبکه</MudNavLink>
+                <MudNavLink Href="/migration" Icon="@Icons.Material.Filled.RestorePage">بکاپ و مهاجرت .bak</MudNavLink>
+                <MudDivider Class="my-2" />
+                <MudNavLink Href="/settings" Icon="@Icons.Material.Filled.Palette">برندینگ و تنظیمات</MudNavLink>
+            </MudNavMenu>
+        </MudDrawer>
+
+        <MudMainContent Class="pa-5" Style="min-height:100vh;">
+            <MudContainer MaxWidth="MaxWidth.ExtraLarge" Class="px-0">
+                @Body
+            </MudContainer>
+        </MudMainContent>
+    </MudLayout>
+</MudRTLProvider>
+
+@code {
+    private bool _drawerOpen = true;
+    private bool _isDarkMode = true;
+    private BrandProfile _brand = new();
+
+    private MudTheme _theme = BuildTheme("#00E5A0", "#38BDF8");
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _brand = await BrandService.GetBrandProfileAsync();
+            _isDarkMode = _brand.IsDarkModeDefault;
+            _theme = BuildTheme(_brand.PrimaryAccentHex, _brand.SecondaryAccentHex);
+        }
+        catch
+        {
+            // Keep safe defaults if DB is still initializing on first launch.
+        }
+    }
+
+    private void ToggleDrawer() => _drawerOpen = !_drawerOpen;
+
+    private static MudTheme BuildTheme(string primaryHex, string secondaryHex) => new()
+    {
+        PaletteDark = new PaletteDark
+        {
+            Primary = primaryHex,
+            Secondary = secondaryHex,
+            Background = "#0B0F17",
+            Surface = "#131A26",
+            DrawerBackground = "#0F1521",
+            AppbarBackground = "#0F1521",
+            TextPrimary = "#F1F5F9",
+            TextSecondary = "#94A3B8",
+            Success = "#00E5A0",
+            Warning = "#F59E0B",
+            Error = "#EF4444",
+            Info = "#38BDF8",
+            LinesDefault = "#233044"
+        },
+        PaletteLight = new PaletteLight
+        {
+            Primary = "#059669",
+            Secondary = "#0284C7",
+            Background = "#F8FAFC",
+            Surface = "#FFFFFF",
+            DrawerBackground = "#FFFFFF",
+            AppbarBackground = "#FFFFFF",
+            TextPrimary = "#0F172A",
+            TextSecondary = "#475569"
+        }
+    };
+}

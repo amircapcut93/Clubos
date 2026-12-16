@@ -1,0 +1,110 @@
+using System.Globalization;
+
+namespace ClubOS.Core.Utilities;
+
+public static class PersianDateHelper
+{
+    private static readonly PersianCalendar Calendar = new();
+
+    private static readonly string[] PersianWeekDays =
+    [
+        "یکشنبه", "دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه", "جمعه", "شنبه"
+    ];
+
+    public static string ToPersianDate(DateTime dateTime)
+    {
+        var year = Calendar.GetYear(dateTime);
+        var month = Calendar.GetMonth(dateTime);
+        var day = Calendar.GetDayOfMonth(dateTime);
+        return $"{year:0000}/{month:00}/{day:00}";
+    }
+
+    public static string ToPersianDateTime(DateTime dateTime)
+    {
+        return $"{ToPersianDate(dateTime)} {dateTime:HH:mm}";
+    }
+
+    public static string GetPersianDayName(DateTime dateTime)
+    {
+        return PersianWeekDays[(int)dateTime.DayOfWeek];
+    }
+
+    public static bool TryParsePersianDate(string? persianDate, out DateTime gregorianDate)
+    {
+        gregorianDate = default;
+        if (string.IsNullOrWhiteSpace(persianDate))
+        {
+            return false;
+        }
+
+        var normalized = NormalizeDigits(persianDate.Trim()).Replace('-', '/');
+        var datePart = normalized.Split(' ', StringSplitOptions.RemoveEmptyEntries)[0];
+        var parts = datePart.Split('/');
+        if (parts.Length != 3)
+        {
+            return false;
+        }
+
+        if (!int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var year) ||
+            !int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var month) ||
+            !int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out var day))
+        {
+            return false;
+        }
+
+        if (year < 1300 || year > 1500 || month < 1 || month > 12 || day < 1 || day > 31)
+        {
+            return false;
+        }
+
+        try
+        {
+            gregorianDate = Calendar.ToDateTime(year, month, day, 0, 0, 0, 0);
+            return true;
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            return false;
+        }
+    }
+
+    public static string NormalizeDigits(string input)
+    {
+        if (string.IsNullOrEmpty(input))
+        {
+            return input;
+        }
+
+        var chars = input.ToCharArray();
+        for (var i = 0; i < chars.Length; i++)
+        {
+            chars[i] = chars[i] switch
+            {
+                >= '\u06F0' and <= '\u06F9' => (char)('0' + (chars[i] - '\u06F0')),
+                >= '\u0660' and <= '\u0669' => (char)('0' + (chars[i] - '\u0660')),
+                _ => chars[i]
+            };
+        }
+
+        return new string(chars);
+    }
+
+    public static string ToPersianDigits(string input)
+    {
+        if (string.IsNullOrEmpty(input))
+        {
+            return input;
+        }
+
+        var chars = input.ToCharArray();
+        for (var i = 0; i < chars.Length; i++)
+        {
+            if (chars[i] is >= '0' and <= '9')
+            {
+                chars[i] = (char)('\u06F0' + (chars[i] - '0'));
+            }
+        }
+
+        return new string(chars);
+    }
+}

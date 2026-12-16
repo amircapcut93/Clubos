@@ -1,0 +1,223 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using ClubOS.Application.DTOs;
+using ClubOS.Core.Enums;
+using ClubOS.Core.Utilities;
+using ClubOS.Hardware.Drivers;
+using ClubOS.Hardware.Options;
+using ClubOS.Infrastructure.Persistence;
+using ClubOS.Infrastructure.Services;
+using Microsoft.EntityFrameworkCore;
+
+namespace ClubOS.Tests;
+
+public sealed class Phase1FoundationTests
+{
+    [Fact]
+    public void PersianDateHelper_ConvertsAndParsesLegacyDates()
+    {
+        Assert.True(PersianDateHelper.TryParsePersianDate("1405/09/25", out var gregorian));
+        Assert.Equal("1405/09/25", PersianDateHelper.ToPersianDate(gregorian));
+
+        Assert.True(PersianDateHelper.TryParsePersianDate("۱۴۰۵/۰۹/۲۵", out var gregorianPersianDigits));
+        Assert.Equal(gregorian, gregorianPersianDigits);
+    }
+
+    [Fact]
+    public async Task WifiLockerController_BlocksNonLoopbackInIsolatedMode()
+    {
+        using var controller = new ResilientWifiLockerController(new HardwareRuntimeOptions
+        {
+            AllowNonLoopbackTargets = false
+        });
+
+        var result = await controller.OpenLockerAsync(15, "192.168.1.201", 14);
+
+        Assert.False(result.Succeeded);
+        Assert.Equal(0, result.AttemptsUsed);
+        Assert.Contains("ایزوله", result.ErrorMessage);
+    }
+
+    [Fact]
+    public async Task WifiLockerController_SendsExactFrameAndDebouncesConcurrentClicks()
+    {
+        var receivedFrames = new ConcurrentQueue<string>();
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var serverTask = Task.Run(async () =>
+        {
+            while (!cts.IsCancellationRequested)
+            {
+                try
+                {
+                    using var client = await listener.AcceptTcpClientAsync(cts.Token);
+                    using var stream = client.GetStream();
+                    var buf = new byte[256];
+                    var read = await stream.ReadAsync(buf, cts.Token);
+                    receivedFrames.Enqueue(Encoding.ASCII.GetString(buf, 0, read));
+                    await stream.WriteAsync(new byte[] { 0x01, 0x00 }, cts.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+            }
+        });
+
+        using var controller = new ResilientWifiLockerController(new HardwareRuntimeOptions
+        {
+            AllowNonLoopbackTargets = false,
+            DefaultLockerBoardPort = port,
+            ConnectTimeoutMs = 1500,
+            ReceiveTimeoutMs = 1500,
+            DuplicateDebounceMs = 1500,
+            PerBoardPacingDelayMs = 60
+        });
+
+        var tasks = Enumerable.Range(0, 6)
+            .Select(_ => controller.OpenLockerAsync(15, "127.0.0.1", 14, 30000))
+            .ToArray();
+
+        var results = await Task.WhenAll(tasks);
+        cts.Cancel();
+        listener.Stop();
+        await serverTask;
+
+        Assert.All(results, r => Assert.True(r.Succeeded));
+        Assert.Single(receivedFrames);
+        Assert.True(receivedFrames.TryDequeue(out var frame));
+        Assert.StartsWith("?port=14;status=0;time=30000;rnd=", frame);
+        Assert.EndsWith(";\r", frame);
+    }
+
+    [Fact]
+    public async Task WifiLockerController_SerializesPerIpWithPacing()
+    {
+        var activeCount = 0;
+        var maxObservedConcurrency = 0;
+
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var serverTask = Task.Run(async () =>
+        {
+            while (!cts.IsCancellationRequested)
+            {
+                try
+                {
+                    using var client = await listener.AcceptTcpClientAsync(cts.Token);
+                    var current = Interlocked.Increment(ref activeCount);
+                    maxObservedConcurrency = Math.Max(maxObservedConcurrency, current);
+                    await Task.Delay(25, cts.Token);
+                    using var stream = client.GetStream();
+                    var buf = new byte[128];
+                    _ = await stream.ReadAsync(buf, cts.Token);
+                    await stream.WriteAsync(new byte[] { 0x01, 0x00 }, cts.Token);
+                    Interlocked.Decrement(ref activeCount);
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+            }
+        });
+
+        using var controller = new ResilientWifiLockerController(new HardwareRuntimeOptions
+        {
+            AllowNonLoopbackTargets = false,
+            DefaultLockerBoardPort = port,
+            PerBoardPacingDelayMs = 60
+        });
+
+        var calls = new[]
+        {
+            controller.OpenLockerAsync(1, "127.0.0.1", 0),
+            controller.OpenLockerAsync(2, "127.0.0.1", 1),
+            controller.OpenLockerAsync(3, "127.0.0.1", 2)
+        };
+
+        var results = await Task.WhenAll(calls);
+        cts.Cancel();
+        listener.Stop();
+        await serverTask;
+
+        Assert.All(results, r => Assert.True(r.Succeeded));
+        Assert.Equal(1, maxObservedConcurrency);
+    }
+
+    [Fact]
+    public async Task DatabaseInitializer_Seeds84LockersAcross6BoardsAndReceptionWorks()
+    {
+        var dbName = $"ClubOS_Test_{Guid.NewGuid():N}";
+        var factory = new TestDbContextFactory(dbName);
+
+        await DatabaseInitializer.EnsureInitializedAsync(factory);
+
+        using var controller = new ResilientWifiLockerController();
+        var reception = new ReceptionService(factory, controller);
+        var brandService = new BrandSettingsService(factory);
+
+        var summary = await reception.GetDashboardSummaryAsync();
+        Assert.Equal(6, summary.TotalBoardsCount);
+        Assert.Equal(84, summary.TotalEnabledLockersCount);
+
+        var created = await reception.CreateMemberAsync(new CreateMemberRequest(
+            "آرش", "رادمنش", "09120000000", null, "100200300", Gender.Male, "تست فاز ۱"));
+        Assert.StartsWith("M-", created.MemberCode);
+
+        var found = await reception.SearchMembersAsync("آرش");
+        Assert.Single(found);
+
+        var updatedBrand = await brandService.SaveBrandProfileAsync(new BrandProfileUpdateRequest(
+            "باشگاه نمونه", "تست", "#00E5A0", "#38BDF8", true, "خوش آمدید", 30, 4, 120));
+        Assert.Equal("باشگاه نمونه", updatedBrand.ClubName);
+    }
+
+    [Fact]
+    public async Task IsolatedSqlServer_SafetyGuardAndRealDatabaseInitializationWork()
+    {
+        const string connStr = "Server=127.0.0.1,49733;Database=ClubOS_Dev;Trusted_Connection=True;TrustServerCertificate=True;";
+        var safety = new DatabaseSafetyOptions
+        {
+            AllowProductionInstance = false,
+            ExpectedIsolatedInstance = "BORNA_TEST"
+        };
+
+        await DatabaseSafetyGuard.VerifyTargetInstanceAsync(connStr, safety);
+
+        var options = new DbContextOptionsBuilder<ClubOsDbContext>()
+            .UseSqlServer(connStr)
+            .Options;
+
+        var factory = new SimpleSqlDbContextFactory(options);
+        await DatabaseInitializer.EnsureInitializedAsync(factory);
+
+        await using var db = factory.CreateDbContext();
+        Assert.Equal(6, await db.LockerBoards.CountAsync());
+        Assert.Equal(84, await db.Lockers.CountAsync());
+        Assert.Equal(2, await db.HardwareDevices.CountAsync());
+    }
+
+    private sealed class TestDbContextFactory(string dbName) : IDbContextFactory<ClubOsDbContext>
+    {
+        public ClubOsDbContext CreateDbContext()
+        {
+            var opts = new DbContextOptionsBuilder<ClubOsDbContext>()
+                .UseInMemoryDatabase(dbName)
+                .Options;
+            return new ClubOsDbContext(opts);
+        }
+    }
+
+    private sealed class SimpleSqlDbContextFactory(DbContextOptions<ClubOsDbContext> options) : IDbContextFactory<ClubOsDbContext>
+    {
+        public ClubOsDbContext CreateDbContext() => new(options);
+    }
+}

@@ -1,0 +1,103 @@
+using System.IO;
+using System.Windows;
+using ClubOS.Application.Services;
+using ClubOS.Core.Interfaces;
+using ClubOS.Hardware.Drivers;
+using ClubOS.Hardware.Options;
+using ClubOS.Infrastructure.Persistence;
+using ClubOS.Infrastructure.Services;
+using ClubOS.Migration.Services;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using MudBlazor.Services;
+
+namespace ClubOS.Desktop;
+
+public partial class MainWindow : Window
+{
+    public MainWindow()
+    {
+        var services = new ServiceCollection();
+        ConfigureServices(services);
+
+        var provider = services.BuildServiceProvider();
+        Resources.Add("services", provider);
+
+        InitializeComponent();
+        Loaded += async (_, _) => await InitializeDatabaseSafelyAsync(provider);
+    }
+
+    private static void ConfigureServices(IServiceCollection services)
+    {
+        var config = new ConfigurationBuilder()
+            .SetBasePath(AppContext.BaseDirectory)
+            .AddJsonFile("appsettings.json", optional: false, reloadOnChange: false)
+            .AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: false)
+            .Build();
+
+        var connectionString = config.GetConnectionString("ClubOs")
+            ?? "Server=127.0.0.1,49733;Database=ClubOS_Dev;Trusted_Connection=True;TrustServerCertificate=True;";
+        var isolatedMaster = config.GetConnectionString("IsolatedMaster")
+            ?? "Server=127.0.0.1,49733;Database=master;Trusted_Connection=True;TrustServerCertificate=True;";
+
+        var safetyOptions = new DatabaseSafetyOptions
+        {
+            AllowProductionInstance = config.GetValue("Safety:AllowProductionInstance", false),
+            ExpectedIsolatedInstance = config.GetValue("Safety:ExpectedIsolatedInstance", "BORNA_TEST") ?? "BORNA_TEST"
+        };
+
+        var hardwareOptions = new HardwareRuntimeOptions
+        {
+            AllowNonLoopbackTargets = config.GetValue("Safety:AllowNonLoopbackHardware", false),
+            ConnectTimeoutMs = config.GetValue("Hardware:ConnectTimeoutMs", 1500),
+            ReceiveTimeoutMs = config.GetValue("Hardware:ReceiveTimeoutMs", 1500),
+            PerBoardPacingDelayMs = config.GetValue("Hardware:PerBoardPacingDelayMs", 60),
+            DuplicateDebounceMs = config.GetValue("Hardware:DuplicateDebounceMs", 1500),
+            MaxAttemptsOnFailure = config.GetValue("Hardware:MaxAttemptsOnFailure", 3),
+            RetryBackoffMs = config.GetValue("Hardware:RetryBackoffMs", 150),
+            DefaultLockerBoardPort = config.GetValue("Hardware:DefaultLockerBoardPort", 80),
+            DefaultLockerOpenDurationMs = config.GetValue("Hardware:DefaultLockerOpenDurationMs", 30000)
+        };
+
+        services.AddSingleton<IConfiguration>(config);
+        services.AddSingleton(safetyOptions);
+        services.AddSingleton(hardwareOptions);
+
+        services.AddWpfBlazorWebView();
+        services.AddMudServices();
+
+        services.AddDbContextFactory<ClubOsDbContext>(opt =>
+            opt.UseSqlServer(connectionString, sql => sql.EnableRetryOnFailure(2)));
+
+        services.AddSingleton<ILockerController, ResilientWifiLockerController>();
+        services.AddSingleton<IWebcamService, PlaceholderWebcamService>();
+        services.AddSingleton<IBackupService>(_ => new SqlBackupService(connectionString, safetyOptions));
+        services.AddSingleton<ILegacyBakMigrator>(_ => new LegacyBakMigrationService(isolatedMaster));
+
+        services.AddScoped<IReceptionService, ReceptionService>();
+        services.AddScoped<IBrandSettingsService, BrandSettingsService>();
+    }
+
+    private static async Task InitializeDatabaseSafelyAsync(IServiceProvider provider)
+    {
+        try
+        {
+            var config = provider.GetRequiredService<IConfiguration>();
+            var safety = provider.GetRequiredService<DatabaseSafetyOptions>();
+            var connectionString = config.GetConnectionString("ClubOs")!;
+
+            await DatabaseSafetyGuard.VerifyTargetInstanceAsync(connectionString, safety);
+            var factory = provider.GetRequiredService<IDbContextFactory<ClubOsDbContext>>();
+            await DatabaseInitializer.EnsureInitializedAsync(factory);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(
+                $"خطا در راه‌اندازی دیتابیس ایزوله:\n{ex.Message}",
+                "هشدار ایمنی ClubOS",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+        }
+    }
+}

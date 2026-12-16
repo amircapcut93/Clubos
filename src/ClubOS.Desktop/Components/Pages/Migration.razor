@@ -1,0 +1,95 @@
+@page "/migration"
+@inject ILegacyBakMigrator Migrator
+@inject IBackupService BackupService
+@inject ISnackbar Snackbar
+
+<MudStack Spacing="4">
+    <MudText Typo="Typo.h5" Style="font-weight:800;">پشتیبان‌گیری امن و مهاجرت از فایل .bak قدیمی</MudText>
+
+    <MudGrid Spacing="3">
+        <MudItem xs="12" md="6">
+            <MudPaper Class="pa-4 clubos-panel">
+                <MudText Typo="Typo.subtitle1" Class="mb-2" Style="font-weight:700;">بررسی و تست خشک (Dry-Run) فایل .bak قدیمی</MudText>
+                <MudText Typo="Typo.caption" Style="color:#94A3B8;" Class="mb-3">
+                    فایل بکاپ فقط روی نمونه ایزوله BORNA_TEST بررسی می‌شود و هیچ تغییری روی دیتابیس زنده ایجاد نمی‌کند.
+                </MudText>
+                <MudTextField @bind-Value="_bakPath" Label="مسیر فایل .bak" Placeholder="مثلاً D:\BackUp\BornaMCP\..." Variant="Variant.Outlined" Margin="Margin.Dense" />
+                <MudButton Class="mt-3" Variant="Variant.Filled" Color="Color.Primary" OnClick="InspectAsync" Disabled="_busy">
+                    بررسی ساختار فایل .bak
+                </MudButton>
+
+                @if (_inspection is not null)
+                {
+                    <MudAlert Class="mt-3" Severity="@(_inspection.IsValid ? Severity.Success : Severity.Error)" Variant="Variant.Outlined">
+                        @if (_inspection.IsValid)
+                        {
+                            <span>معتبر | Data: @_inspection.LogicalDataName | Log: @_inspection.LogicalLogName</span>
+                        }
+                        else
+                        {
+                            <span>@_inspection.ErrorMessage</span>
+                        }
+                    </MudAlert>
+                }
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12" md="6">
+            <MudPaper Class="pa-4 clubos-panel">
+                <MudText Typo="Typo.subtitle1" Class="mb-2" Style="font-weight:700;">تهیه بکاپ تاییدشده از دیتابیس ClubOS</MudText>
+                <MudText Typo="Typo.caption" Style="color:#94A3B8;" Class="mb-3">
+                    بکاپ فشرده با CHECKSUM و بررسی خودکار سلامت (RESTORE VERIFYONLY) از دیتابیس ClubOS_Dev.
+                </MudText>
+                <MudTextField @bind-Value="_backupDir" Label="پوشه ذخیره بکاپ" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                <MudButton Class="mt-3" Variant="Variant.Filled" Color="Color.Secondary" OnClick="RunBackupAsync" Disabled="_busy">
+                    اجرای بکاپ و تایید سلامت
+                </MudButton>
+
+                @if (_backupResult is not null)
+                {
+                    <MudAlert Class="mt-3" Severity="@(_backupResult.Succeeded ? Severity.Success : Severity.Error)" Variant="Variant.Outlined">
+                        @(_backupResult.Succeeded
+                            ? $"بکاپ با موفقیت ساخته و تایید شد: {_backupResult.BackupFilePath}"
+                            : _backupResult.ErrorMessage)
+                    </MudAlert>
+                }
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+</MudStack>
+
+@code {
+    private bool _busy;
+    private string _bakPath = string.Empty;
+    private string _backupDir = @"C:\Users\alpha\OpenBot\Shared\ClubOS\backups";
+    private LegacyBackupInspection? _inspection;
+    private BackupExecutionResult? _backupResult;
+
+    private async Task InspectAsync()
+    {
+        _busy = true;
+        try
+        {
+            _inspection = await Migrator.InspectBackupAsync(_bakPath);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task RunBackupAsync()
+    {
+        _busy = true;
+        try
+        {
+            _backupResult = await BackupService.CreateVerifiedBackupAsync(_backupDir);
+            Snackbar.Add(_backupResult.Succeeded ? "بکاپ با موفقیت تایید شد." : (_backupResult.ErrorMessage ?? "خطا در بکاپ"),
+                _backupResult.Succeeded ? Severity.Success : Severity.Error);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

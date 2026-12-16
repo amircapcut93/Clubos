@@ -1,0 +1,13 @@
+<Router AppAssembly="@typeof(Routes).Assembly">
+    <Found Context="routeData">
+        <RouteView RouteData="@routeData" DefaultLayout="@typeof(MainLayout)" />
+    </Found>
+    <NotFound>
+        <LayoutView Layout="@typeof(MainLayout)">
+            <MudPaper Class="pa-6 clubos-panel">
+                <MudText Typo="Typo.h6" Color="Color.Warning">صفحه مورد نظر یافت نشد</MudText>
+                <MudButton Class="mt-4" Variant="Variant.Filled" Color="Color.Primary" Href="/">بازگشت به داشبورد پذیرش</MudButton>
+            </MudPaper>
+        </LayoutView>
+    </NotFound>
+</Router>
