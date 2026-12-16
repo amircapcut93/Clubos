@@ -20,6 +20,7 @@ ClubOS\
 ├── docs\
 │   ├── 01-architecture-and-roadmap.md  # High-level architecture
 │   ├── 02-project-map-and-handoff.md   # Detailed Persian feature-to-file map
+│   ├── 03-borna-legacy-lessons-and-bugs.md # Operational workflows & resolved legacy bugs from Borna
 │   ├── previews\                       # UI verification screenshots
 │   └── ui-inspiration\                 # External UX/UI reference screenshots
 ├── src\
