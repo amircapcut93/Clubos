@@ -235,6 +235,166 @@ html, body {
     border: 1px solid rgba(245, 158, 11, 0.5);
 }
 
+/* Live Fingerprint Check-In Entry Sheet */
+.checkin-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(4, 8, 15, 0.78);
+    backdrop-filter: blur(6px);
+    z-index: 1600;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+}
+
+.checkin-sheet {
+    width: 100%;
+    max-width: 920px;
+    border-radius: 20px;
+    overflow: hidden;
+    background: #101724;
+    border: 2px solid #233044;
+    box-shadow: 0 28px 70px rgba(0, 0, 0, 0.65);
+}
+
+.checkin-sheet.checkin-allowed {
+    border-color: rgba(0, 229, 160, 0.7);
+    box-shadow: 0 28px 70px rgba(0, 0, 0, 0.65), 0 0 40px rgba(0, 229, 160, 0.15);
+}
+
+.checkin-sheet.checkin-grace {
+    border-color: rgba(245, 158, 11, 0.8);
+    box-shadow: 0 28px 70px rgba(0, 0, 0, 0.65), 0 0 40px rgba(245, 158, 11, 0.18);
+}
+
+.checkin-sheet.checkin-blocked {
+    border-color: rgba(239, 68, 68, 0.8);
+    box-shadow: 0 28px 70px rgba(0, 0, 0, 0.65), 0 0 40px rgba(239, 68, 68, 0.22);
+}
+
+.checkin-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 16px 22px;
+    color: #FFFFFF;
+}
+
+.checkin-sheet.checkin-allowed .checkin-banner {
+    background: linear-gradient(120deg, #059669 0%, #047857 100%);
+}
+
+.checkin-sheet.checkin-grace .checkin-banner {
+    background: linear-gradient(120deg, #D97706 0%, #B45309 100%);
+}
+
+.checkin-sheet.checkin-blocked .checkin-banner {
+    background: linear-gradient(120deg, #DC2626 0%, #991B1B 100%);
+}
+
+.checkin-body {
+    padding: 22px;
+}
+
+.checkin-profile-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 18px 14px;
+    border-radius: 16px;
+    background: #151E2E;
+    border: 1px solid #233044;
+    height: 100%;
+}
+
+.checkin-avatar-ring {
+    width: 108px;
+    height: 108px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #0B0F17;
+    border: 3px solid #00E5A0;
+}
+
+.checkin-avatar-ring.checkin-blocked {
+    border-color: #EF4444;
+}
+
+.checkin-avatar-ring.checkin-grace {
+    border-color: #F59E0B;
+}
+
+.checkin-meta-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 3px 0;
+}
+
+.checkin-meta-row .meta-label {
+    color: #94A3B8;
+}
+
+.checkin-meta-row .meta-val {
+    color: #F1F5F9;
+    font-weight: 600;
+}
+
+.checkin-stat-box {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 16px;
+    border-radius: 14px;
+    background: #151E2E;
+    border: 1px solid #233044;
+    height: 100%;
+}
+
+.stat-caption {
+    font-size: 0.78rem;
+    color: #94A3B8;
+}
+
+.stat-big-locker {
+    font-size: 2rem;
+    font-weight: 900;
+    color: #00E5A0;
+    line-height: 1.2;
+}
+
+.stat-big-locker.blocked {
+    font-size: 1.35rem;
+    color: #F87171;
+}
+
+.stat-big-sessions {
+    font-size: 2rem;
+    font-weight: 900;
+    color: #38BDF8;
+    line-height: 1.2;
+}
+
+.stat-big-sessions.warn {
+    color: #F87171;
+}
+
+.stat-of {
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: #94A3B8;
+    margin-right: 6px;
+}
+
+.stat-sub {
+    font-size: 0.78rem;
+    color: #94A3B8;
+}
+
 #blazor-error-ui {
     background: #3B1219;
     color: #FECACA;

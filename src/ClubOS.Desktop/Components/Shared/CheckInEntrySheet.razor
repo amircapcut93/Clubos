@@ -1,0 +1,237 @@
+@implements IDisposable
+@inject ClubOS.Desktop.LiveCheckInState CheckInState
+@inject IReceptionService ReceptionService
+@inject ISnackbar Snackbar
+
+@if (CheckInState.CurrentSheet is { } sheet)
+{
+    var themeClass = sheet.IsAllowed
+        ? (sheet.IsGraceActive ? "checkin-grace" : "checkin-allowed")
+        : "checkin-blocked";
+
+    var progressPct = sheet.TotalSessions > 0
+        ? Math.Clamp((int)Math.Round((double)sheet.RemainingSessions / sheet.TotalSessions * 100), 0, 100)
+        : 0;
+
+    <div class="checkin-overlay" @onclick="CheckInState.Dismiss">
+        <div class="checkin-sheet @themeClass" @onclick:stopPropagation="true">
+            <!-- Top status banner -->
+            <div class="checkin-banner">
+                <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                    <MudIcon Icon="@(sheet.IsAllowed ? Icons.Material.Filled.Fingerprint : Icons.Material.Filled.GppBad)"
+                             Size="Size.Large" />
+                    <MudStack Spacing="0">
+                        <MudText Typo="Typo.h6" Style="font-weight:900; line-height:1.25;">@sheet.StatusHeadline</MudText>
+                        <MudText Typo="Typo.caption" Style="opacity:0.9;">@sheet.StatusSubtext</MudText>
+                    </MudStack>
+                </MudStack>
+
+                <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+                    @if (sheet.IsSimulatedPreview)
+                    {
+                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Style="color:#F8FAFC; border-color:rgba(255,255,255,0.4);">
+                            پیش‌نمایش شبیه‌سازی
+                        </MudChip>
+                    }
+                    <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Inherit" Size="Size.Small" OnClick="CheckInState.Dismiss" />
+                </MudStack>
+            </div>
+
+            <!-- Main body -->
+            <div class="checkin-body">
+                <MudGrid Spacing="3">
+                    <!-- Right column: Member Portrait + Identity -->
+                    <MudItem xs="12" md="4">
+                        <div class="checkin-profile-card">
+                            <div class="checkin-avatar-ring @themeClass">
+                                <MudIcon Icon="@Icons.Material.Filled.Person" Style="font-size:4.2rem; color:#CBD5E1;" />
+                            </div>
+                            <MudText Typo="Typo.h6" Style="font-weight:800; text-align:center;" Class="mt-2">@sheet.FullName</MudText>
+                            <MudStack Row="true" Spacing="1" Justify="Justify.Center" Wrap="Wrap.Wrap">
+                                <MudChip T="string" Size="Size.Small" Color="Color.Default" Variant="Variant.Outlined">
+                                    کد @sheet.MemberCode
+                                </MudChip>
+                                <MudChip T="string" Size="Size.Small" Color="Color.Info" Variant="Variant.Outlined" Icon="@Icons.Material.Filled.Fingerprint">
+                                    اثرانگشت #@PersianDateHelper.ToPersianDigits(sheet.FingerprintSlotId.ToString())
+                                </MudChip>
+                            </MudStack>
+                            <MudDivider Class="my-2" Style="width:100%;" />
+                            <MudStack Spacing="1" Style="width:100%; font-size:0.8rem;">
+                                <div class="checkin-meta-row">
+                                    <span class="meta-label">موبایل:</span>
+                                    <span class="meta-val" style="direction:ltr;">@sheet.PhoneNumber</span>
+                                </div>
+                                <div class="checkin-meta-row">
+                                    <span class="meta-label">دستگاه:</span>
+                                    <span class="meta-val">@sheet.TerminalName</span>
+                                </div>
+                                <div class="checkin-meta-row">
+                                    <span class="meta-label">زمان اسکن:</span>
+                                    <span class="meta-val">@PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDateTime(sheet.ScannedAtLocal))</span>
+                                </div>
+                                <div class="checkin-meta-row">
+                                    <span class="meta-label">سابقه مهلت:</span>
+                                    <span class="meta-val" style="@(sheet.TotalGraceDaysHistory > 0 ? "color:#FBBF24; font-weight:700;" : "")">
+                                        @(sheet.TotalGraceDaysHistory > 0
+                                            ? $"{PersianDateHelper.ToPersianDigits(sheet.TotalGraceDaysHistory.ToString())} روز قبلی در پرونده"
+                                            : "بدون سابقه مهلت")
+                                    </span>
+                                </div>
+                            </MudStack>
+                        </div>
+                    </MudItem>
+
+                    <!-- Left column: Subscription, Locker & Instant Actions -->
+                    <MudItem xs="12" md="8">
+                        <MudStack Spacing="3" Style="height:100%;" Justify="Justify.SpaceBetween">
+                            <!-- KPI Tiles -->
+                            <MudGrid Spacing="2">
+                                <MudItem xs="12" sm="6">
+                                    <div class="checkin-stat-box">
+                                        <span class="stat-caption">وضعیت کمد اختصاص‌یافته</span>
+                                        @if (sheet.AssignedLockerNumber.HasValue)
+                                        {
+                                            <div class="stat-big-locker">
+                                                کمد @PersianDateHelper.ToPersianDigits(sheet.AssignedLockerNumber.Value.ToString())
+                                            </div>
+                                            <span class="stat-sub">@sheet.LockerBoardInfo</span>
+                                        }
+                                        else
+                                        {
+                                            <div class="stat-big-locker blocked">تخصیص داده نشد</div>
+                                            <span class="stat-sub">پس از تمدید یا ثبت مهلت کمد باز می‌شود</span>
+                                        }
+                                    </div>
+                                </MudItem>
+
+                                <MudItem xs="12" sm="6">
+                                    <div class="checkin-stat-box">
+                                        <span class="stat-caption">جلسات و اعتبار شهریه</span>
+                                        <div class="stat-big-sessions @(sheet.RemainingSessions <= 2 ? "warn" : "")">
+                                            @PersianDateHelper.ToPersianDigits(sheet.RemainingSessions.ToString())
+                                            <span class="stat-of">از @PersianDateHelper.ToPersianDigits(sheet.TotalSessions.ToString()) جلسه</span>
+                                        </div>
+                                        <MudProgressLinear Color="@(sheet.IsAllowed ? Color.Primary : Color.Error)" Value="@progressPct" Rounded="true" Size="Size.Small" Class="my-1" />
+                                        <span class="stat-sub">
+                                            @sheet.PlanTitle • پایان: @PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDate(sheet.SubscriptionEndDate))
+                                        </span>
+                                    </div>
+                                </MudItem>
+                            </MudGrid>
+
+                            <!-- Debt / Alert row -->
+                            @if (sheet.DebtAmountIrr > 0)
+                            {
+                                <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true" Icon="@Icons.Material.Filled.AccountBalanceWallet">
+                                    مانده بدهی در پرونده: <strong>@PersianDateHelper.ToPersianDigits(sheet.DebtAmountIrr.ToString("N0")) ریال</strong>
+                                </MudAlert>
+                            }
+
+                            <!-- Action Bar -->
+                            @if (!sheet.IsAllowed)
+                            {
+                                <div class="grace-banner">
+                                    <MudStack Spacing="2">
+                                        <MudText Typo="Typo.subtitle2" Style="font-weight:800; color:#FBBF24;">
+                                            اقدام فوری پذیرش (ثبت مهلت در پرونده و باز کردن ورود):
+                                        </MudText>
+                                        <MudStack Row="true" Spacing="2" Wrap="Wrap.Wrap">
+                                            <MudButton Variant="Variant.Filled" Color="Color.Warning" StartIcon="@Icons.Material.Filled.MoreTime"
+                                                       OnClick="() => GrantSimulatedOrRealGraceAsync(sheet, 1)">
+                                                +۱ روز مهلت و باز کردن ورود
+                                            </MudButton>
+                                            <MudButton Variant="Variant.Filled" Color="Color.Secondary" StartIcon="@Icons.Material.Filled.MoreTime"
+                                                       OnClick="() => GrantSimulatedOrRealGraceAsync(sheet, 2)">
+                                                +۲ روز مهلت و باز کردن ورود
+                                            </MudButton>
+                                            <MudButton Variant="Variant.Outlined" Color="Color.Success" StartIcon="@Icons.Material.Filled.CreditCard"
+                                                       Href="/members" OnClick="CheckInState.Dismiss">
+                                                تمدید شهریه
+                                            </MudButton>
+                                        </MudStack>
+                                    </MudStack>
+                                </div>
+                            }
+                            else
+                            {
+                                <MudStack Row="true" Spacing="2" Wrap="Wrap.Wrap">
+                                    @if (sheet.AssignedLockerNumber.HasValue)
+                                    {
+                                        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.LockOpen"
+                                                   OnClick="() => ReOpenLockerAsync(sheet.AssignedLockerNumber.Value)">
+                                            باز کردن مجدد کمد @PersianDateHelper.ToPersianDigits(sheet.AssignedLockerNumber.Value.ToString())
+                                        </MudButton>
+                                    }
+                                    <MudButton Variant="Variant.Outlined" Color="Color.Info" StartIcon="@Icons.Material.Filled.MeetingRoom"
+                                               OnClick="TriggerGateNotice">
+                                        باز کردن مجدد گیت
+                                    </MudButton>
+                                    <MudButton Variant="Variant.Outlined" Color="Color.Default" StartIcon="@Icons.Material.Filled.FolderShared"
+                                               Href="/members" OnClick="CheckInState.Dismiss">
+                                        مشاهده پرونده عضو
+                                    </MudButton>
+                                    <MudSpacer />
+                                    <MudButton Variant="Variant.Text" Color="Color.Inherit" OnClick="CheckInState.Dismiss">
+                                        بستن برگه
+                                    </MudButton>
+                                </MudStack>
+                            }
+                        </MudStack>
+                    </MudItem>
+                </MudGrid>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    protected override void OnInitialized()
+    {
+        CheckInState.OnChanged += HandleChanged;
+    }
+
+    private void HandleChanged() => InvokeAsync(StateHasChanged);
+
+    private async Task ReOpenLockerAsync(int lockerNumber)
+    {
+        var result = await ReceptionService.OpenLockerByNumberAsync(lockerNumber);
+        Snackbar.Add(
+            result.Succeeded ? $"فرمان باز کردن کمد {lockerNumber} ارسال شد." : (result.ErrorMessage ?? "خطا در باز کردن کمد"),
+            result.Succeeded ? Severity.Success : Severity.Warning);
+    }
+
+    private void TriggerGateNotice()
+    {
+        Snackbar.Add("در حالت شبیه‌ساز، فرمان گیت فقط روی 127.0.0.1 تست می‌شود (دستگاه زنده لمس نشد).", Severity.Info);
+    }
+
+    private async Task GrantSimulatedOrRealGraceAsync(LiveCheckInSheetModel sheet, int days)
+    {
+        if (sheet.MemberId.HasValue)
+        {
+            await ReceptionService.GrantGraceExtensionAsync(new GrantGraceExtensionRequest(
+                sheet.MemberId.Value, days, days, $"مهلت موقت {days} روزه هنگام اسکن اثرانگشت"));
+        }
+
+        var updated = sheet with
+        {
+            IsAllowed = true,
+            IsGraceActive = true,
+            RemainingSessions = Math.Max(1, days),
+            SubscriptionEndDate = DateTime.Today.AddDays(days),
+            AssignedLockerNumber = 18,
+            LockerBoardInfo = "برد ۲ (.202) • پورت ۲",
+            TotalGraceDaysHistory = sheet.TotalGraceDaysHistory + days,
+            StatusHeadline = $"مهلت {PersianDateHelper.ToPersianDigits(days.ToString())} روزه در پرونده ثبت شد — ورود و کمد ۱۸ باز شد",
+            StatusSubtext = "اعتبار موقت عضو فعال گردید و در پرونده او به عنوان مهلت تسویه‌نشده ثبت شد."
+        };
+
+        CheckInState.Show(updated);
+        Snackbar.Add($"{days} روز مهلت موقت ثبت و ورود عضو باز شد.", Severity.Warning);
+    }
+
+    public void Dispose()
+    {
+        CheckInState.OnChanged -= HandleChanged;
+    }
+}

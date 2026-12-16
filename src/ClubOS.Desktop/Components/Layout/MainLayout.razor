@@ -3,6 +3,7 @@
 @inject ClubOS.Infrastructure.Persistence.DatabaseSafetyOptions SafetyOptions
 @inject ClubOS.Hardware.Options.HardwareRuntimeOptions HardwareOptions
 @inject ClubOS.Desktop.StartupNavigationState StartupNav
+@inject ClubOS.Desktop.LiveCheckInState CheckInState
 @inject NavigationManager Navigation
 
 <MudRTLProvider RightToLeft="true">
@@ -33,9 +34,20 @@
 
             @if (!HardwareOptions.AllowNonLoopbackTargets)
             {
-                <MudChip T="string" Color="Color.Secondary" Variant="Variant.Outlined" Size="Size.Small" Icon="@Icons.Material.Filled.SensorsOff" Class="ml-2">
-                    سخت‌افزار: حالت شبیه‌ساز
-                </MudChip>
+                <MudTooltip Text="شبیه‌سازی اسکن اثرانگشت (ورود مجاز)">
+                    <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Success"
+                               StartIcon="@Icons.Material.Filled.Fingerprint" Class="ml-2"
+                               OnClick="() => CheckInState.Show(ClubOS.Desktop.LiveCheckInState.CreateSampleAllowed())">
+                        تست ورود
+                    </MudButton>
+                </MudTooltip>
+                <MudTooltip Text="شبیه‌سازی اسکن عضو با شهریه تمام‌شده">
+                    <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Error"
+                               StartIcon="@Icons.Material.Filled.GppBad" Class="ml-2"
+                               OnClick="() => CheckInState.Show(ClubOS.Desktop.LiveCheckInState.CreateSampleExpired())">
+                        تست منقضی
+                    </MudButton>
+                </MudTooltip>
             }
 
             <MudTooltip Text="تغییر تم روشن / تاریک">
@@ -76,6 +88,8 @@
             </MudContainer>
         </MudMainContent>
     </MudLayout>
+
+    <ClubOS.Desktop.Components.Shared.CheckInEntrySheet />
 </MudRTLProvider>
 
 @code {

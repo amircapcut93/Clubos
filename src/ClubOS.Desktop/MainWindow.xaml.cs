@@ -81,10 +81,22 @@ public partial class MainWindow : Window
             DefaultLockerOpenDurationMs = config.GetValue("Hardware:DefaultLockerOpenDurationMs", 30000)
         };
 
+        var checkInState = new LiveCheckInState();
+        var previewMode = ResolveArgValue("--preview-checkin");
+        if (string.Equals(previewMode, "allowed", StringComparison.OrdinalIgnoreCase))
+        {
+            checkInState.Show(LiveCheckInState.CreateSampleAllowed());
+        }
+        else if (string.Equals(previewMode, "expired", StringComparison.OrdinalIgnoreCase))
+        {
+            checkInState.Show(LiveCheckInState.CreateSampleExpired());
+        }
+
         services.AddSingleton<IConfiguration>(config);
         services.AddSingleton(safetyOptions);
         services.AddSingleton(hardwareOptions);
-        services.AddSingleton(new StartupNavigationState(ResolveInitialRoute()));
+        services.AddSingleton(new StartupNavigationState(ResolveArgValue("--route")));
+        services.AddSingleton(checkInState);
 
         services.AddWpfBlazorWebView();
         services.AddMudServices();
@@ -101,12 +113,12 @@ public partial class MainWindow : Window
         services.AddScoped<IBrandSettingsService, BrandSettingsService>();
     }
 
-    private static string? ResolveInitialRoute()
+    private static string? ResolveArgValue(string flag)
     {
         var args = Environment.GetCommandLineArgs();
         for (var i = 0; i < args.Length - 1; i++)
         {
-            if (string.Equals(args[i], "--route", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(args[i + 1]))
+            if (string.Equals(args[i], flag, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(args[i + 1]))
             {
                 return args[i + 1].Trim();
             }
