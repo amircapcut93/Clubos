@@ -135,7 +135,8 @@ public sealed class SqlBackupService : IBackupService
                 return new BackupExecutionResult(false, null, null, 0, null, false, false, 0, "نام دیتابیس هدف برای بکاپ نامعتبر یا محافظت‌شده است.");
             }
 
-            var fileName = $"{dbName}_{DateTime.Now:yyyyMMdd_HHmmss}.bak";
+            var tehranNow = ClubOS.Core.Utilities.PersianDateHelper.TehranNow;
+            var fileName = $"{dbName}_{tehranNow:yyyyMMdd_HHmmss}.bak";
             var fullPath = Path.Combine(primaryDir, fileName);
 
             var masterBuilder = new SqlConnectionStringBuilder(_connectionString) { InitialCatalog = "master" };

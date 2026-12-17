@@ -81,6 +81,7 @@
                 <MudTh>نام عضو</MudTh>
                 <MudTh>موبایل</MudTh>
                 <MudTh>وضعیت اشتراک</MudTh>
+                <MudTh>بیمه (۱ ساله)</MudTh>
                 <MudTh>کمد اختصاصی</MudTh>
                 <MudTh>جلسات / پایان</MudTh>
                 <MudTh>سابقه مهلت</MudTh>
@@ -109,6 +110,22 @@
                         <MudChip T="string" Size="Size.Small" Color="Color.Success" Variant="Variant.Filled">
                             اشتراک فعال
                         </MudChip>
+                    }
+                </MudTd>
+                <MudTd>
+                    @if (context.HasInsurance && context.InsuranceStartDate.HasValue)
+                    {
+                        var expiry = PersianDateHelper.GetInsuranceExpiryDate(context.InsuranceStartDate)!.Value;
+                        var valid = PersianDateHelper.IsInsuranceValid(context.HasInsurance, context.InsuranceStartDate);
+                        <MudChip T="string" Size="Size.Small" Color="@(valid ? Color.Info : Color.Error)" Variant="Variant.Outlined">
+                            @(valid
+                                ? $"تا {PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDate(expiry))}"
+                                : "منقضی شده")
+                        </MudChip>
+                    }
+                    else
+                    {
+                        <MudText Typo="Typo.caption" Style="color:#64748B;">ندارد</MudText>
                     }
                 </MudTd>
                 <MudTd>
@@ -242,7 +259,7 @@
 
                             <MudGrid Spacing="2">
                                 <MudItem xs="12" sm="5">
-                                    <MudNumericField @bind-Value="_debtPayToman" Label="مبلغ پرداختی (تومان)" Min="1" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                                    <TomanInput Label="مبلغ پرداختی" @bind-Value="_debtPayToman" />
                                 </MudItem>
                                 <MudItem xs="12" sm="7">
                                     <MudTextField @bind-Value="_debtPayNote" Label="توضیح (اختیاری)" Placeholder="مثلاً تسویه قسط دوم" Variant="Variant.Outlined" Margin="Margin.Dense" />
@@ -270,6 +287,49 @@
                         </MudStack>
                     </div>
                 }
+
+                <div class="insurance-banner">
+                    <MudStack Spacing="2">
+                        <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+                            <MudText Typo="Typo.subtitle1" Style="font-weight:800; color:#38BDF8;">
+                                وضعیت بیمه ورزشی عضو
+                            </MudText>
+                            @if (_selectedFile.HasInsurance && _selectedFile.InsuranceStartDate.HasValue)
+                            {
+                                var insValid = PersianDateHelper.IsInsuranceValid(_selectedFile.HasInsurance, _selectedFile.InsuranceStartDate);
+                                <MudChip T="string" Size="Size.Small" Color="@(insValid ? Color.Info : Color.Error)" Variant="Variant.Filled">
+                                    @(insValid ? "بیمه فعال (۱ ساله)" : "بیمه منقضی شده")
+                                </MudChip>
+                            }
+                            else
+                            {
+                                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">بدون بیمه</MudChip>
+                            }
+                        </MudStack>
+                        <MudGrid Spacing="2">
+                            <MudItem xs="12" sm="5" Class="d-flex align-center">
+                                <MudSwitch @bind-Value="_editHasInsurance" Color="Color.Info" Label="دارای بیمه ورزشی" />
+                            </MudItem>
+                            <MudItem xs="12" sm="7">
+                                <MudTextField @bind-Value="_editInsuranceStartJalali" Label="تاریخ شروع بیمه (شمسی)"
+                                              Placeholder="1405/09/25" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                              Disabled="@(!_editHasInsurance)" />
+                            </MudItem>
+                            <MudItem xs="12">
+                                <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Wrap="Wrap.Wrap">
+                                    <MudText Typo="Typo.caption" Style="color:#94A3B8;">
+                                        @(_selectedFile.HasInsurance && _selectedFile.InsuranceStartDate.HasValue
+                                            ? $"شروع: {PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDate(_selectedFile.InsuranceStartDate.Value))} • اعتبار ۱ ساله تا: {PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDate(_selectedFile.InsuranceStartDate.Value.AddYears(1)))}"
+                                            : "بیمه ورزشی هنوز ثبت نشده است")
+                                    </MudText>
+                                    <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Info" OnClick="SaveInsuranceFromDrawerAsync">
+                                        ذخیره بیمه
+                                    </MudButton>
+                                </MudStack>
+                            </MudItem>
+                        </MudGrid>
+                    </MudStack>
+                </div>
 
                 <div class="reserved-banner">
                     <MudStack Spacing="2">
@@ -384,7 +444,7 @@
                                 <MudTh>وضعیت</MudTh>
                             </HeaderContent>
                             <RowTemplate>
-                                <MudTd>@PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDateTime(context.GrantedAtUtc.ToLocalTime()))</MudTd>
+                                <MudTd>@PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDateTime(PersianDateHelper.ToTehranTime(context.GrantedAtUtc)))</MudTd>
                                 <MudTd>+@PersianDateHelper.ToPersianDigits(context.DaysAdded.ToString()) روز</MudTd>
                                 <MudTd>@PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDate(context.NewEndDate))</MudTd>
                                 <MudTd>@context.Reason</MudTd>
@@ -444,16 +504,16 @@
                     </MudAlert>
                 }
 
-                <MudSelect T="int" @bind-Value="_selectedPlanId" Label="انتخاب پکیج شهریه" Variant="Variant.Outlined" Margin="Margin.Dense">
+                <MudSelect T="int" Value="_selectedPlanId" ValueChanged="OnRenewPlanChanged" ToStringFunc="FormatRenewPlan" Label="انتخاب رشته / پکیج شهریه" Variant="Variant.Outlined" Margin="Margin.Dense">
                     @foreach (var p in _plans)
                     {
                         <MudSelectItem Value="@p.Id">
-                            @p.Title (@PersianDateHelper.ToPersianDigits(p.DurationDays.ToString()) روز / @PersianDateHelper.ToPersianDigits(p.TotalSessions.ToString()) جلسه - @PersianDateHelper.ToPersianDigits(p.PriceIrr.ToString("N0")) ریال)
+                            @p.Title (@PersianDateHelper.ToPersianDigits(p.TotalSessions.ToString()) جلسه - @PersianDateHelper.ToPersianDigits((p.PriceIrr / 10).ToString("N0")) تومان)
                         </MudSelectItem>
                     }
                 </MudSelect>
 
-                <MudNumericField @bind-Value="_paidAmount" Label="مبلغ پرداختی (ریال)" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                <TomanInput Label="مبلغ پرداختی" @bind-Value="_paidTomanRenew" />
 
                 <MudSelect T="PaymentMethod" @bind-Value="_paymentMethod" Label="روش پرداخت" Variant="Variant.Outlined" Margin="Margin.Dense">
                     <MudSelectItem Value="PaymentMethod.CardPos">کارت‌خوان (POS)</MudSelectItem>
@@ -487,6 +547,8 @@
     private MemberFileDto? _selectedFile;
     private IReadOnlyList<int> _reservableLockers = Array.Empty<int>();
     private int _selectedReservedLockerNum;
+    private bool _editHasInsurance;
+    private string _editInsuranceStartJalali = PersianDateHelper.ToPersianDate(PersianDateHelper.TehranToday);
     private long _debtPayToman;
     private string? _debtPayNote;
     private PaymentMethod _debtPayMethod = PaymentMethod.CardPos;
@@ -495,7 +557,7 @@
 
     private MemberListItemDto? _renewMember;
     private int _selectedPlanId;
-    private long _paidAmount;
+    private long _paidTomanRenew;
     private PaymentMethod _paymentMethod = PaymentMethod.CardPos;
 
     private IEnumerable<MemberListItemDto> FilteredMembers => _members.Where(m => _filter switch
@@ -565,9 +627,27 @@
         _selectedFile = await ReceptionService.GetMemberFileAsync(memberId);
         _reservableLockers = await ReceptionService.GetReservableLockerNumbersAsync(memberId);
         _selectedReservedLockerNum = _selectedFile?.ReservedLockerNumber ?? _reservableLockers.FirstOrDefault();
+        _editHasInsurance = _selectedFile?.HasInsurance ?? false;
+        _editInsuranceStartJalali = _selectedFile?.InsuranceStartDate.HasValue == true
+            ? PersianDateHelper.ToPersianDate(_selectedFile.InsuranceStartDate.Value)
+            : PersianDateHelper.ToPersianDate(PersianDateHelper.TehranToday);
         _debtPayToman = (_selectedFile?.TotalDebtIrr ?? 0) / 10;
         _debtPayNote = null;
         _debtPayMethod = PaymentMethod.CardPos;
+    }
+
+    private async Task SaveInsuranceFromDrawerAsync()
+    {
+        if (_selectedFile is null) return;
+        DateTime? parsed = null;
+        if (_editHasInsurance)
+        {
+            parsed = PersianDateHelper.TryParsePersianDate(_editInsuranceStartJalali, out var d) ? d : PersianDateHelper.TehranToday;
+        }
+        await ReceptionService.UpdateMemberInsuranceAsync(_selectedFile.Id, _editHasInsurance, parsed);
+        Snackbar.Add("اطلاعات بیمه ورزشی در پرونده عضو ذخیره شد.", Severity.Info);
+        await OpenMemberFileAsync(_selectedFile.Id);
+        await LoadAsync();
     }
 
     private async Task SettleDebtFromDrawerAsync()
@@ -641,8 +721,23 @@
         _renewMember = member;
         var defaultPlan = _plans.FirstOrDefault();
         _selectedPlanId = defaultPlan?.Id ?? 0;
-        _paidAmount = defaultPlan?.PriceIrr ?? 0;
+        _paidTomanRenew = (defaultPlan?.PriceIrr ?? 0) / 10;
         _paymentMethod = PaymentMethod.CardPos;
+    }
+
+    private void OnRenewPlanChanged(int planId)
+    {
+        _selectedPlanId = planId;
+        var plan = _plans.FirstOrDefault(p => p.Id == planId);
+        if (plan is not null) _paidTomanRenew = plan.PriceIrr / 10;
+    }
+
+    private string FormatRenewPlan(int planId)
+    {
+        var p = _plans.FirstOrDefault(x => x.Id == planId);
+        return p is null
+            ? "انتخاب رشته..."
+            : $"{p.Title} ({PersianDateHelper.ToPersianDigits(p.TotalSessions.ToString())} جلسه - {PersianDateHelper.ToPersianDigits((p.PriceIrr / 10).ToString("N0"))} تومان)";
     }
 
     private void CloseRenewModal() => _renewMember = null;
@@ -653,7 +748,7 @@
         try
         {
             await ReceptionService.AssignSubscriptionAsync(new AssignSubscriptionRequest(
-                _renewMember.Id, _selectedPlanId, _paidAmount, 0, _paymentMethod));
+                _renewMember.Id, _selectedPlanId, _paidTomanRenew * 10, 0, _paymentMethod));
             Snackbar.Add($"شهریه برای {_renewMember.FullName} ثبت و مهلت‌های قبلی تسویه شد.", Severity.Success);
             var refreshedId = _renewMember.Id;
             _renewMember = null;

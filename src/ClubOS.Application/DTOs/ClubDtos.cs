@@ -57,7 +57,9 @@ public sealed record MemberListItemDto(
     int TotalGraceDaysTaken,
     int UnsettledGraceCount,
     long DebtAmountIrr,
-    int? ReservedLockerNumber = null);
+    int? ReservedLockerNumber = null,
+    bool HasInsurance = false,
+    DateTime? InsuranceStartDate = null);
 
 public sealed record GraceExtensionItemDto(
     long Id,
@@ -100,6 +102,8 @@ public sealed record MemberFileDto(
     int UnsettledGraceCount,
     int? ReservedLockerNumber,
     long TotalDebtIrr,
+    bool HasInsurance,
+    DateTime? InsuranceStartDate,
     IReadOnlyList<SubscriptionItemDto> Subscriptions,
     IReadOnlyList<GraceExtensionItemDto> GraceExtensions,
     IReadOnlyList<RecentAttendanceItemDto> RecentAttendances);
@@ -118,14 +122,18 @@ public sealed record CreateMemberRequest(
     string? CardNumber,
     Gender Gender,
     string? Notes,
-    IReadOnlyList<FingerprintEnrollmentInput>? Fingerprints = null);
+    IReadOnlyList<FingerprintEnrollmentInput>? Fingerprints = null,
+    bool HasInsurance = false,
+    DateTime? InsuranceStartDate = null);
 
 public sealed record AssignSubscriptionRequest(
     int MemberId,
     int PlanId,
     long PaidAmountIrr,
     long DiscountIrr,
-    PaymentMethod Method);
+    PaymentMethod Method,
+    long ExtraFeeIrr = 0,
+    string? ExtraFeeLabel = null);
 
 public sealed record GrantGraceExtensionRequest(
     int MemberId,

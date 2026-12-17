@@ -253,7 +253,7 @@ public sealed class ReceptionService : IReceptionService
             .GroupBy(x => x.MemberId)
             .ToDictionary(g => g.Key, g => g.Min(x => x.LockerNumber));
 
-        var today = DateTime.Today;
+        var today = PersianDateHelper.TehranToday;
         return members.Select(m =>
         {
             var latestSub = m.Subscriptions
@@ -288,7 +288,9 @@ public sealed class ReceptionService : IReceptionService
                 totalGraceDays,
                 unsettledGraces.Count,
                 totalDebt,
-                resLocker > 0 ? resLocker : null);
+                resLocker > 0 ? resLocker : null,
+                m.HasInsurance,
+                m.InsuranceStartDate);
         }).ToList();
     }
 
@@ -318,7 +320,7 @@ public sealed class ReceptionService : IReceptionService
             return null;
         }
 
-        var today = DateTime.Today;
+        var today = PersianDateHelper.TehranToday;
         var orderedSubs = member.Subscriptions
             .OrderByDescending(s => s.EndDate)
             .ThenByDescending(s => s.Id)
@@ -360,6 +362,8 @@ public sealed class ReceptionService : IReceptionService
             unsettledCount,
             reservedLockerNum,
             totalDebt,
+            member.HasInsurance,
+            member.InsuranceStartDate,
             orderedSubs.Select(s => new SubscriptionItemDto(
                 s.Id,
                 s.Plan?.Title ?? "اشتراک آزاد",
@@ -411,8 +415,9 @@ public sealed class ReceptionService : IReceptionService
         var plan = await db.MembershipPlans.FirstOrDefaultAsync(p => p.Id == request.PlanId, cancellationToken).ConfigureAwait(false)
             ?? throw new InvalidOperationException("پکیج شهریه انتخاب‌شده یافت نشد.");
 
-        var start = DateTime.Today;
+        var start = PersianDateHelper.TehranToday;
         var end = start.AddDays(Math.Max(1, plan.DurationDays));
+        var extraIrr = Math.Max(0, request.ExtraFeeIrr);
 
         var sub = new MemberSubscription
         {
@@ -422,7 +427,7 @@ public sealed class ReceptionService : IReceptionService
             EndDate = end,
             TotalSessions = plan.TotalSessions,
             UsedSessions = 0,
-            TotalAmountIrr = plan.PriceIrr,
+            TotalAmountIrr = plan.PriceIrr + extraIrr,
             DiscountIrr = Math.Max(0, request.DiscountIrr),
             PaidAmountIrr = Math.Max(0, request.PaidAmountIrr),
             Status = SubscriptionStatus.Active,
@@ -444,13 +449,17 @@ public sealed class ReceptionService : IReceptionService
 
         if (request.PaidAmountIrr > 0)
         {
+            var feeDesc = string.IsNullOrWhiteSpace(request.ExtraFeeLabel)
+                ? $"پرداخت شهریه ({plan.Title})"
+                : $"پرداخت شهریه ({plan.Title}) + {request.ExtraFeeLabel}";
+
             db.PaymentTransactions.Add(new PaymentTransaction
             {
                 MemberId = member.Id,
                 AmountIrr = request.PaidAmountIrr,
                 Method = request.Method,
                 Category = PaymentCategory.MembershipFee,
-                Description = $"پرداخت شهریه ({plan.Title})",
+                Description = feeDesc,
                 PaidAtUtc = nowUtc
             });
         }
@@ -549,7 +558,7 @@ public sealed class ReceptionService : IReceptionService
             .FirstOrDefaultAsync(m => m.Id == request.MemberId, cancellationToken).ConfigureAwait(false)
             ?? throw new InvalidOperationException("عضو انتخاب‌شده یافت نشد.");
 
-        var today = DateTime.Today;
+        var today = PersianDateHelper.TehranToday;
         var latestSub = member.Subscriptions
             .OrderByDescending(s => s.EndDate)
             .ThenByDescending(s => s.Id)
@@ -652,6 +661,8 @@ public sealed class ReceptionService : IReceptionService
             NationalCode = string.IsNullOrWhiteSpace(request.NationalCode) ? null : PersianDateHelper.NormalizeDigits(request.NationalCode.Trim()),
             CardNumber = string.IsNullOrWhiteSpace(request.CardNumber) ? null : PersianDateHelper.NormalizeDigits(request.CardNumber.Trim()),
             Gender = request.Gender,
+            HasInsurance = request.HasInsurance,
+            InsuranceStartDate = request.HasInsurance ? (request.InsuranceStartDate ?? PersianDateHelper.TehranToday) : request.InsuranceStartDate,
             Notes = string.IsNullOrWhiteSpace(request.Notes) ? null : PersianDateHelper.NormalizePersianText(request.Notes),
             Status = MemberStatus.Active,
             CreatedAtUtc = DateTime.UtcNow,
@@ -702,6 +713,33 @@ public sealed class ReceptionService : IReceptionService
 
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         return member;
+    }
+
+    public async Task<bool> UpdateMemberInsuranceAsync(int memberId, bool hasInsurance, DateTime? insuranceStartDate, CancellationToken cancellationToken = default)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+
+        var member = await db.Members.FirstOrDefaultAsync(m => m.Id == memberId, cancellationToken).ConfigureAwait(false);
+        if (member is null)
+        {
+            return false;
+        }
+
+        member.HasInsurance = hasInsurance;
+        member.InsuranceStartDate = hasInsurance ? (insuranceStartDate ?? PersianDateHelper.TehranToday) : null;
+        member.UpdatedAtUtc = DateTime.UtcNow;
+
+        db.AuditLogs.Add(new AuditLog
+        {
+            Category = "Members",
+            Action = "InsuranceUpdated",
+            Details = hasInsurance
+                ? $"بیمه ورزشی عضو {member.FullName} ثبت شد (شروع: {PersianDateHelper.ToPersianDate(member.InsuranceStartDate!.Value)})"
+                : $"وضعیت بیمه ورزشی عضو {member.FullName} غیرفعال شد."
+        });
+
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        return true;
     }
 
     public async Task<Member?> FindMemberByFingerprintIdAsync(int terminalFingerprintId, CancellationToken cancellationToken = default)

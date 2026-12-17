@@ -5,11 +5,53 @@ namespace ClubOS.Core.Utilities;
 public static class PersianDateHelper
 {
     private static readonly PersianCalendar Calendar = new();
+    private static readonly TimeZoneInfo TehranTimeZone = ResolveTehranTimeZone();
 
     private static readonly string[] PersianWeekDays =
     [
         "یکشنبه", "دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه", "جمعه", "شنبه"
     ];
+
+    private static TimeZoneInfo ResolveTehranTimeZone()
+    {
+        foreach (var id in new[] { "Iran Standard Time", "Asia/Tehran" })
+        {
+            try
+            {
+                return TimeZoneInfo.FindSystemTimeZoneById(id);
+            }
+            catch (TimeZoneNotFoundException)
+            {
+            }
+            catch (InvalidTimeZoneException)
+            {
+            }
+        }
+
+        return TimeZoneInfo.CreateCustomTimeZone("TehranFixed", TimeSpan.FromHours(3.5), "Iran Standard Time", "Iran Standard Time");
+    }
+
+    public static DateTime TehranNow => TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, TehranTimeZone);
+
+    public static DateTime TehranToday => TehranNow.Date;
+
+    public static DateTime ToTehranTime(DateTime dateTime)
+    {
+        var utc = dateTime.Kind switch
+        {
+            DateTimeKind.Utc => dateTime,
+            DateTimeKind.Local => dateTime.ToUniversalTime(),
+            _ => DateTime.SpecifyKind(dateTime, DateTimeKind.Utc)
+        };
+
+        return TimeZoneInfo.ConvertTimeFromUtc(utc, TehranTimeZone);
+    }
+
+    public static DateTime? GetInsuranceExpiryDate(DateTime? startDate) =>
+        startDate.HasValue ? startDate.Value.Date.AddYears(1) : null;
+
+    public static bool IsInsuranceValid(bool hasInsurance, DateTime? startDate) =>
+        hasInsurance && startDate.HasValue && startDate.Value.Date.AddYears(1) >= TehranToday;
 
     public static string ToPersianDate(DateTime dateTime)
     {

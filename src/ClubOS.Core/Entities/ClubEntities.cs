@@ -35,6 +35,8 @@ public sealed class Member
     public int? FingerprintSlotId { get; set; }
     public byte[]? FingerprintTemplate { get; set; }
     public MemberStatus Status { get; set; } = MemberStatus.Active;
+    public bool HasInsurance { get; set; }
+    public DateTime? InsuranceStartDate { get; set; }
     public string? Notes { get; set; }
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;

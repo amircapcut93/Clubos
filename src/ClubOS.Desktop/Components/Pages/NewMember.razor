@@ -13,7 +13,7 @@
                     <MudText Typo="Typo.h5" Style="font-weight:900;">ثبت عضو جدید</MudText>
                 </MudStack>
                 <MudText Typo="Typo.caption" Style="color:#94A3B8;">
-                    ثبت سریع پرونده عضو، تا ۳ اثرانگشت پشتیبان برای یک حساب و فعال‌سازی هم‌زمان اشتراک
+                    ثبت سریع پرونده عضو، بیمه ورزشی، تا ۳ اثرانگشت پشتیبان و فعال‌سازی هم‌زمان شهریه
                 </MudText>
             </MudStack>
 
@@ -30,7 +30,7 @@
         </div>
 
         <MudGrid Spacing="3">
-            <!-- Right Column (7 cols): Fast-Entry Identity + Visual Subscription Picker -->
+            <!-- Right Column (7 cols): Fast-Entry Identity + Sport Plans + Insurance + Toman Checkout -->
             <MudItem xs="12" lg="7">
                 <MudStack Spacing="3">
                     <!-- Section 1: Identity -->
@@ -105,20 +105,20 @@
                         </MudGrid>
                     </MudPaper>
 
-                    <!-- Section 2: Initial Subscription & Checkout -->
+                    <!-- Section 2: Default Sports, Insurance (+210,000 Toman) & Checkout -->
                     <MudPaper Class="reg-section-card">
                         <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-3">
                             <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
                                 <span class="reg-step-num">۲</span>
-                                <MudText Typo="Typo.subtitle1" Style="font-weight:800;">انتخاب اشتراک و ثبت شهریه اولیه</MudText>
+                                <MudText Typo="Typo.subtitle1" Style="font-weight:800;">رشته ورزشی، بیمه و شهریه اولیه</MudText>
                             </MudStack>
-                            <MudSwitch @bind-Value="_includeSubscription" Color="Color.Primary" Label="فعال" />
+                            <MudSwitch @bind-Value="_includeSubscription" Color="Color.Primary" Label="ثبت شهریه" />
                         </MudStack>
 
-                        @if (_includeSubscription)
-                        {
-                            <MudStack Spacing="3">
-                                <!-- Visual Selectable Plan Cards -->
+                        <MudStack Spacing="3">
+                            @if (_includeSubscription)
+                            {
+                                <!-- Clickable Default Sport Cards -->
                                 <div class="plan-cards-grid">
                                     @foreach (var p in _plans)
                                     {
@@ -132,28 +132,65 @@
                                                 }
                                             </MudStack>
                                             <MudText Typo="Typo.caption" Style="color:#94A3B8;">
-                                                @PersianDateHelper.ToPersianDigits(p.DurationDays.ToString()) روز • @PersianDateHelper.ToPersianDigits(p.TotalSessions.ToString()) جلسه
+                                                @PersianDateHelper.ToPersianDigits(p.TotalSessions.ToString()) جلسه • @PersianDateHelper.ToPersianDigits(p.DurationDays.ToString()) روز
                                             </MudText>
-                                            <MudText Typo="Typo.subtitle2" Color="@(isSelected ? Color.Primary : Color.Info)" Style="font-weight:900; margin-top:2px;">
+                                            <MudText Typo="Typo.subtitle1" Color="@(isSelected ? Color.Primary : Color.Info)" Style="font-weight:900; margin-top:2px;">
                                                 @PersianDateHelper.ToPersianDigits((p.PriceIrr / 10).ToString("N0")) تومان
                                             </MudText>
                                         </div>
                                     }
                                 </div>
+                            }
 
-                                <!-- Payment Inputs & Method Pills -->
+                            <!-- Sports Insurance Button (+210,000 Toman) + Jalali Start Date -->
+                            <MudGrid Spacing="2">
+                                <MudItem xs="12" sm="7">
+                                    <div class="insurance-toggle-card @(_hasInsurance ? "active" : "")" @onclick="ToggleInsurance">
+                                        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                                            <MudIcon Icon="@(_hasInsurance ? Icons.Material.Filled.VerifiedUser : Icons.Material.Filled.HealthAndSafety)"
+                                                     Color="@(_hasInsurance ? Color.Info : Color.Default)" />
+                                            <MudStack Spacing="0">
+                                                <MudText Typo="Typo.body2" Style="font-weight:800;">بیمه ورزشی</MudText>
+                                                <MudText Typo="Typo.caption" Style="color:#94A3B8;">
+                                                    @(_hasInsurance ? "+۲۱۰,۰۰۰ تومان به شهریه اضافه شد" : "کلیک کنید تا ۲۱۰,۰۰۰ تومان بیمه اضافه شود")
+                                                </MudText>
+                                            </MudStack>
+                                        </MudStack>
+                                        <MudChip T="string" Size="Size.Small" Color="@(_hasInsurance ? Color.Info : Color.Default)"
+                                                 Variant="@(_hasInsurance ? Variant.Filled : Variant.Outlined)">
+                                            @(_hasInsurance ? "فعال (+۲۱۰,۰۰۰ ت)" : "افزودن بیمه")
+                                        </MudChip>
+                                    </div>
+                                </MudItem>
+                                <MudItem xs="12" sm="5" Class="d-flex align-center">
+                                    <div data-enter-step="7" style="width:100%;">
+                                        <MudTextField @bind-Value="_insuranceStartJalali"
+                                                      Label="تاریخ شروع بیمه (شمسی)"
+                                                      Placeholder="1405/09/25"
+                                                      Variant="Variant.Outlined"
+                                                      Margin="Margin.Dense"
+                                                      Disabled="@(!_hasInsurance)"
+                                                      Adornment="Adornment.Start"
+                                                      AdornmentIcon="@Icons.Material.Filled.EventAvailable" />
+                                    </div>
+                                </MudItem>
+                            </MudGrid>
+
+                            @if (_includeSubscription)
+                            {
+                                <!-- Toman Inputs with Live 3-Digit Comma Separator -->
                                 <MudGrid Spacing="2">
                                     <MudItem xs="12" sm="4">
-                                        <div data-enter-step="7">
-                                            <MudNumericField @bind-Value="_paidToman" Label="پرداختی (تومان)" Min="0" Variant="Variant.Outlined" Margin="Margin.Dense" />
-                                        </div>
-                                    </MudItem>
-                                    <MudItem xs="12" sm="4">
                                         <div data-enter-step="8">
-                                            <MudNumericField @bind-Value="_discountToman" Label="تخفیف (تومان)" Min="0" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                                            <TomanInput Label="مبلغ پرداختی" @bind-Value="_paidToman" />
                                         </div>
                                     </MudItem>
                                     <MudItem xs="12" sm="4">
+                                        <div data-enter-step="9">
+                                            <TomanInput Label="تخفیف" Value="_discountToman" ValueChanged="OnDiscountChanged" />
+                                        </div>
+                                    </MudItem>
+                                    <MudItem xs="12" sm="4" Class="d-flex align-center">
                                         <MudStack Row="true" Spacing="1">
                                             <MudChip T="string" Size="Size.Small" Color="@(_paymentMethod == PaymentMethod.CardPos ? Color.Primary : Color.Default)"
                                                      Variant="@(_paymentMethod == PaymentMethod.CardPos ? Variant.Filled : Variant.Outlined)"
@@ -171,9 +208,11 @@
                                 <!-- Live Checkout Summary -->
                                 <div class="checkout-summary-bar">
                                     <MudStack Spacing="0">
-                                        <MudText Typo="Typo.caption" Style="color:#94A3B8;">مبلغ قابل پرداخت</MudText>
+                                        <MudText Typo="Typo.caption" Style="color:#94A3B8;">
+                                            جمع قابل پرداخت @(_hasInsurance ? "(شامل بیمه)" : "")
+                                        </MudText>
                                         <MudText Typo="Typo.body2" Style="font-weight:800;">
-                                            @PersianDateHelper.ToPersianDigits(Math.Max(0, _planPriceToman - _discountToman).ToString("N0")) تومان
+                                            @PersianDateHelper.ToPersianDigits(PayableTotalToman.ToString("N0")) تومان
                                         </MudText>
                                     </MudStack>
                                     <MudStack Spacing="0">
@@ -189,8 +228,8 @@
                                         </MudText>
                                     </MudStack>
                                 </div>
-                            </MudStack>
-                        }
+                            }
+                        </MudStack>
                     </MudPaper>
                 </MudStack>
             </MudItem>
@@ -212,10 +251,16 @@
                                 <MudText Typo="Typo.caption" Style="color:#94A3B8; direction:ltr; text-align:right;">
                                     @(string.IsNullOrWhiteSpace(_phone) ? "۰۹۱۲-۰۰۰-۰۰۰۰" : _phone)
                                 </MudText>
-                                <MudStack Row="true" Spacing="1" Class="mt-1">
+                                <MudStack Row="true" Spacing="1" Wrap="Wrap.Wrap" Class="mt-1">
                                     <MudChip T="string" Size="Size.Small" Color="Color.Info" Variant="Variant.Outlined">
                                         @(_includeSubscription ? SelectedPlanTitle : "بدون شهریه اولیه")
                                     </MudChip>
+                                    @if (_hasInsurance)
+                                    {
+                                        <MudChip T="string" Size="Size.Small" Color="Color.Info" Variant="Variant.Filled">
+                                            بیمه فعال
+                                        </MudChip>
+                                    }
                                     <MudChip T="string" Size="Size.Small" Color="@(EnrolledFingerCount > 0 ? Color.Success : Color.Default)" Variant="Variant.Filled">
                                         @PersianDateHelper.ToPersianDigits(EnrolledFingerCount.ToString()) از ۳ انگشت
                                     </MudChip>
@@ -295,7 +340,7 @@
 
                     <!-- Save & Reset Actions -->
                     <MudStack Row="true" Spacing="2">
-                        <div data-enter-step="9" style="flex:1;">
+                        <div data-enter-step="10" style="flex:1;">
                             <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Large" FullWidth="true"
                                        StartIcon="@Icons.Material.Filled.Save" OnClick="SaveMemberAsync" Disabled="_saving">
                                 ذخیره عضو و تکمیل ثبت‌نام
@@ -312,6 +357,8 @@
 </div>
 
 @code {
+    private const long InsuranceFeeToman = 210_000;
+
     private sealed class FingerSlotVm
     {
         public int SlotIndex { get; init; }
@@ -337,6 +384,9 @@
     private string? _notes;
     private string? _photoLabel;
 
+    private bool _hasInsurance;
+    private string _insuranceStartJalali = PersianDateHelper.ToPersianDate(PersianDateHelper.TehranToday);
+
     private bool _includeSubscription = true;
     private IReadOnlyList<MembershipPlan> _plans = Array.Empty<MembershipPlan>();
     private IReadOnlyList<int> _reservableLockers = Array.Empty<int>();
@@ -348,7 +398,9 @@
     private PaymentMethod _paymentMethod = PaymentMethod.CardPos;
 
     private int EnrolledFingerCount => _fingerSlots.Count(f => f.IsEnrolled);
-    private long RemainingDebtToman => Math.Max(0, _planPriceToman - _discountToman - _paidToman);
+    private long InsuranceAdditionToman => _hasInsurance ? InsuranceFeeToman : 0;
+    private long PayableTotalToman => Math.Max(0, _planPriceToman + InsuranceAdditionToman - _discountToman);
+    private long RemainingDebtToman => Math.Max(0, PayableTotalToman - _paidToman);
 
     private string LivePreviewFullName
     {
@@ -371,7 +423,7 @@
         {
             _selectedPlanId = first.Id;
             _planPriceToman = first.PriceIrr / 10;
-            _paidToman = _planPriceToman;
+            _paidToman = PayableTotalToman;
         }
     }
 
@@ -385,8 +437,24 @@
         if (selected is not null)
         {
             _planPriceToman = selected.PriceIrr / 10;
-            _paidToman = Math.Max(0, _planPriceToman - _discountToman);
+            _paidToman = PayableTotalToman;
         }
+    }
+
+    private void ToggleInsurance()
+    {
+        _hasInsurance = !_hasInsurance;
+        if (_hasInsurance && string.IsNullOrWhiteSpace(_insuranceStartJalali))
+        {
+            _insuranceStartJalali = PersianDateHelper.ToPersianDate(PersianDateHelper.TehranToday);
+        }
+        _paidToman = PayableTotalToman;
+    }
+
+    private void OnDiscountChanged(long newDiscount)
+    {
+        _discountToman = newDiscount;
+        _paidToman = PayableTotalToman;
     }
 
     private void EnrollFingerSlot(FingerSlotVm slot)
@@ -419,6 +487,9 @@
         _firstName = _lastName = string.Empty;
         _phone = _nationalCode = _cardNumber = _notes = _photoLabel = null;
         _gender = Gender.Male;
+        _hasInsurance = false;
+        _insuranceStartJalali = PersianDateHelper.ToPersianDate(PersianDateHelper.TehranToday);
+        _reservedLockerNumber = 0;
         _discountToman = 0;
         foreach (var s in _fingerSlots)
         {
@@ -433,13 +504,22 @@
         _saving = true;
         try
         {
+            DateTime? insuranceStart = null;
+            if (_hasInsurance)
+            {
+                insuranceStart = PersianDateHelper.TryParsePersianDate(_insuranceStartJalali, out var parsedDate)
+                    ? parsedDate
+                    : PersianDateHelper.TehranToday;
+            }
+
             var enrolledFingerprints = _fingerSlots
                 .Where(f => f.IsEnrolled)
                 .Select(f => new FingerprintEnrollmentInput(f.SlotIndex, f.Label, null, f.SimulatedTemplate))
                 .ToList();
 
             var created = await ReceptionService.CreateMemberAsync(new CreateMemberRequest(
-                _firstName, _lastName, _phone, _nationalCode, _cardNumber, _gender, _notes, enrolledFingerprints));
+                _firstName, _lastName, _phone, _nationalCode, _cardNumber, _gender, _notes,
+                enrolledFingerprints, _hasInsurance, insuranceStart));
 
             if (_reservedLockerNumber > 0)
             {
@@ -449,10 +529,16 @@
             if (_includeSubscription && _selectedPlanId > 0)
             {
                 await ReceptionService.AssignSubscriptionAsync(new AssignSubscriptionRequest(
-                    created.Id, _selectedPlanId, _paidToman * 10, _discountToman * 10, _paymentMethod));
+                    created.Id,
+                    _selectedPlanId,
+                    _paidToman * 10,
+                    _discountToman * 10,
+                    _paymentMethod,
+                    ExtraFeeIrr: InsuranceAdditionToman * 10,
+                    ExtraFeeLabel: _hasInsurance ? "بیمه ورزشی" : null));
             }
 
-            Snackbar.Add($"عضو {created.FullName} با {enrolledFingerprints.Count} اثرانگشت با موفقیت ثبت شد.", Severity.Success);
+            Snackbar.Add($"عضو {created.FullName} با موفقیت ثبت شد.", Severity.Success);
             Navigation.NavigateTo("/members");
         }
         catch (Exception ex)

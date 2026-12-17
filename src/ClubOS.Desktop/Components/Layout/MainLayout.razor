@@ -1,4 +1,5 @@
 @inherits LayoutComponentBase
+@implements IDisposable
 @inject IBrandSettingsService BrandService
 @inject ClubOS.Infrastructure.Persistence.DatabaseSafetyOptions SafetyOptions
 @inject ClubOS.Hardware.Options.HardwareRuntimeOptions HardwareOptions
@@ -21,8 +22,8 @@
             </MudStack>
             <MudSpacer />
 
-            <MudChip T="string" Color="Color.Info" Variant="Variant.Outlined" Size="Size.Small" Icon="@Icons.Material.Filled.CalendarToday" Class="ml-2">
-                @PersianDateHelper.GetPersianDayName(DateTime.Now) @PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDate(DateTime.Now))
+            <MudChip T="string" Color="Color.Info" Variant="Variant.Outlined" Size="Size.Small" Icon="@Icons.Material.Filled.Schedule" Class="ml-2">
+                @PersianDateHelper.GetPersianDayName(_tehranNow) @PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDate(_tehranNow)) • تهران @PersianDateHelper.ToPersianDigits(_tehranNow.ToString("HH:mm:ss"))
             </MudChip>
 
             @if (!SafetyOptions.AllowProductionInstance)
@@ -96,11 +97,19 @@
     private bool _drawerOpen = true;
     private bool _isDarkMode = true;
     private BrandProfile _brand = new();
+    private DateTime _tehranNow = PersianDateHelper.TehranNow;
+    private System.Threading.Timer? _clockTimer;
 
     private MudTheme _theme = BuildTheme("#00E5A0", "#38BDF8");
 
     protected override async Task OnInitializedAsync()
     {
+        _clockTimer = new System.Threading.Timer(_ =>
+        {
+            _tehranNow = PersianDateHelper.TehranNow;
+            _ = InvokeAsync(StateHasChanged);
+        }, null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+
         var initialRoute = StartupNav.ConsumeInitialRoute();
         if (!string.IsNullOrWhiteSpace(initialRoute))
         {
@@ -120,6 +129,11 @@
     }
 
     private void ToggleDrawer() => _drawerOpen = !_drawerOpen;
+
+    public void Dispose()
+    {
+        _clockTimer?.Dispose();
+    }
 
     private static MudTheme BuildTheme(string primaryHex, string secondaryHex) => new()
     {

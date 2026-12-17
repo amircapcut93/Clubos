@@ -27,6 +27,13 @@ public sealed class Phase1FoundationTests
         // Arabic Yeh/Kaf -> Persian normalization + Arabic legacy variant
         Assert.Equal("علی کریمی", PersianDateHelper.NormalizePersianText("  علي   كريمي  "));
         Assert.Equal("علي كريمي", PersianDateHelper.ToArabicLegacyVariant("علی کریمی"));
+
+        // Tehran timezone (UTC+03:30) independent of OS timezone + 1-year insurance validity
+        var sampleUtc = new DateTime(2026, 12, 16, 10, 0, 0, DateTimeKind.Utc);
+        var tehranTime = PersianDateHelper.ToTehranTime(sampleUtc);
+        Assert.Equal(new DateTime(2026, 12, 16, 13, 30, 0), tehranTime);
+        Assert.True(PersianDateHelper.IsInsuranceValid(true, PersianDateHelper.TehranToday.AddMonths(-6)));
+        Assert.False(PersianDateHelper.IsInsuranceValid(true, PersianDateHelper.TehranToday.AddYears(-1).AddDays(-1)));
     }
 
     [Fact]
@@ -265,14 +272,22 @@ public sealed class Phase1FoundationTests
         Assert.Single(fileAfterGrace.GraceExtensions);
 
         var plans = await reception.GetMembershipPlansAsync();
-        Assert.NotEmpty(plans);
-        // Assign with partial payment -> leaves 2,000,000 IRR debt, then test partial + full debt settlement!
-        var partialPaid = plans[0].PriceIrr - 2_000_000;
-        await reception.AssignSubscriptionAsync(new AssignSubscriptionRequest(created.Id, plans[0].Id, partialPaid, 0, PaymentMethod.CardPos));
+        Assert.Equal(2, plans.Count);
+        Assert.Contains(plans, p => p.Title == "بدنسازی هر روز" && p.TotalSessions == 26 && p.PriceIrr == 25_000_000);
+        Assert.Contains(plans, p => p.Title.StartsWith("بدنسازی ۳ روز") && p.TotalSessions == 12 && p.PriceIrr == 20_000_000);
+
+        // Assign with insurance (+210,000 Toman = 2,100,000 IRR) and partial payment -> verify debt & insurance update
+        Assert.True(await reception.UpdateMemberInsuranceAsync(created.Id, true, DateTime.Today));
+        const long insuranceFeeIrr = 2_100_000;
+        var partialPaid = plans[0].PriceIrr + insuranceFeeIrr - 2_000_000;
+        await reception.AssignSubscriptionAsync(new AssignSubscriptionRequest(
+            created.Id, plans[0].Id, partialPaid, 0, PaymentMethod.CardPos, insuranceFeeIrr, "بیمه ورزشی"));
 
         var fileWithDebt = await reception.GetMemberFileAsync(created.Id);
         Assert.NotNull(fileWithDebt);
-        Assert.Equal(0, fileWithDebt!.UnsettledGraceCount);
+        Assert.True(fileWithDebt!.HasInsurance);
+        Assert.NotNull(fileWithDebt.InsuranceStartDate);
+        Assert.Equal(0, fileWithDebt.UnsettledGraceCount);
         Assert.Equal(2, fileWithDebt.TotalGraceDaysTaken);
         Assert.True(fileWithDebt.GraceExtensions[0].IsSettled);
         Assert.Equal(2_000_000, fileWithDebt.TotalDebtIrr);
@@ -296,7 +311,7 @@ public sealed class Phase1FoundationTests
         var reportsService = new ReportsService(factory);
         var report = await reportsService.GetComprehensiveReportAsync(ReportPeriod.Last30Days, allowSampleFallback: false);
         Assert.False(report.IsSampleData);
-        Assert.Equal(plans[0].PriceIrr, report.TotalRevenueIrr);
+        Assert.Equal(plans[0].PriceIrr + insuranceFeeIrr, report.TotalRevenueIrr);
         Assert.Equal(2, report.TotalAttendances);
 
         var tempDir = Path.Combine(Path.GetTempPath(), $"clubos_export_{Guid.NewGuid():N}");

@@ -44,7 +44,7 @@
                             <MudText Typo="Typo.caption" Style="color:#94A3B8;">
                                 آخرین بکاپ تاییدشده:
                                 @(_lastBackupUtc.HasValue
-                                    ? PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDateTime(_lastBackupUtc.Value.ToLocalTime()))
+                                    ? PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDateTime(PersianDateHelper.ToTehranTime(_lastBackupUtc.Value)))
                                     : "هنوز ثبت نشده")
                             </MudText>
                             <MudButton Variant="Variant.Outlined" Color="Color.Secondary" StartIcon="@Icons.Material.Filled.Save"
@@ -133,7 +133,7 @@
             </HeaderContent>
             <RowTemplate>
                 <MudTd><code>@context.FileName</code></MudTd>
-                <MudTd>@PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDateTime(context.CreatedAtLocal))</MudTd>
+                <MudTd>@PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDateTime(PersianDateHelper.ToTehranTime(context.CreatedAtLocal)))</MudTd>
                 <MudTd>@FormatSize(context.FileSizeBytes)</MudTd>
                 <MudTd><code>@(context.Sha256Short ?? "—")</code></MudTd>
                 <MudTd>

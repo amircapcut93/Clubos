@@ -73,6 +73,8 @@ public sealed record MemberGraphicalReportDto(
     DateTime RegisteredAtUtc,
     int FingerprintsCount,
     int? ReservedLockerNumber,
+    bool HasInsurance,
+    DateTime? InsuranceStartDate,
     string CurrentStatusLabel,
     int TotalAttendances,
     int ThisMonthAttendances,

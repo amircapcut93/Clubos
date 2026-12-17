@@ -83,6 +83,16 @@ public static class DatabaseInitializer
                         [UpdatedAtUtc] DATETIME2 NOT NULL
                     );
                 END
+
+                IF COL_LENGTH(N'dbo.Members', N'HasInsurance') IS NULL
+                BEGIN
+                    ALTER TABLE [dbo].[Members] ADD [HasInsurance] BIT NOT NULL CONSTRAINT [DF_Members_HasInsurance] DEFAULT 0;
+                END
+
+                IF COL_LENGTH(N'dbo.Members', N'InsuranceStartDate') IS NULL
+                BEGIN
+                    ALTER TABLE [dbo].[Members] ADD [InsuranceStartDate] DATETIME2 NULL;
+                END
                 """, cancellationToken).ConfigureAwait(false);
         }
 
@@ -106,11 +116,64 @@ public static class DatabaseInitializer
         if (!await db.MembershipPlans.AnyAsync(cancellationToken).ConfigureAwait(false))
         {
             db.MembershipPlans.AddRange(
-                new MembershipPlan { Title = "ماهانه ۱۲ جلسه", DurationDays = 30, TotalSessions = 12, PriceIrr = 12_000_000 },
-                new MembershipPlan { Title = "ماهانه ۱۶ جلسه", DurationDays = 30, TotalSessions = 16, PriceIrr = 15_000_000 },
-                new MembershipPlan { Title = "ماهانه نامحدود (VIP)", DurationDays = 30, TotalSessions = 30, AllowsUnlimitedSessions = true, PriceIrr = 20_000_000 }
-            );
+                new MembershipPlan
+                {
+                    Title = "بدنسازی هر روز",
+                    DurationDays = 30,
+                    TotalSessions = 26,
+                    AllowsUnlimitedSessions = false,
+                    PriceIrr = 25_000_000, // 2,500,000 Toman
+                    IsActive = true
+                },
+                new MembershipPlan
+                {
+                    Title = "بدنسازی ۳ روز در هفته (یک روز در میان)",
+                    DurationDays = 30,
+                    TotalSessions = 12,
+                    AllowsUnlimitedSessions = false,
+                    PriceIrr = 20_000_000, // 2,000,000 Toman
+                    IsActive = true
+                });
             await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            // Upgrade old placeholder starter plans on clean dev DBs to the club's exact 2 default sports
+            var existingPlans = await db.MembershipPlans.ToListAsync(cancellationToken).ConfigureAwait(false);
+            var hasOldPlaceholders = existingPlans.Any(p => p.Title.StartsWith("ماهانه ۱۲") || p.Title.StartsWith("ماهانه ۱۶") || p.Title.Contains("VIP"));
+            if (hasOldPlaceholders)
+            {
+                foreach (var old in existingPlans.Where(p => p.Title.StartsWith("ماهانه ۱۲") || p.Title.StartsWith("ماهانه ۱۶") || p.Title.Contains("VIP")))
+                {
+                    old.IsActive = false;
+                }
+
+                if (!existingPlans.Any(p => p.Title == "بدنسازی هر روز"))
+                {
+                    db.MembershipPlans.Add(new MembershipPlan
+                    {
+                        Title = "بدنسازی هر روز",
+                        DurationDays = 30,
+                        TotalSessions = 26,
+                        PriceIrr = 25_000_000,
+                        IsActive = true
+                    });
+                }
+
+                if (!existingPlans.Any(p => p.Title.StartsWith("بدنسازی ۳ روز")))
+                {
+                    db.MembershipPlans.Add(new MembershipPlan
+                    {
+                        Title = "بدنسازی ۳ روز در هفته (یک روز در میان)",
+                        DurationDays = 30,
+                        TotalSessions = 12,
+                        PriceIrr = 20_000_000,
+                        IsActive = true
+                    });
+                }
+
+                await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            }
         }
 
         if (!await db.LockerBoards.AnyAsync(cancellationToken).ConfigureAwait(false))

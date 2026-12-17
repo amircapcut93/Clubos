@@ -59,7 +59,7 @@ public sealed class ReportsService : IReportsService
         var avgDaily = Math.Max(0, (int)Math.Round((double)totalEntries / Math.Max(1, daysSpan)));
 
         var hourlyGroups = attendances
-            .GroupBy(a => a.EnteredAtUtc.ToLocalTime().Hour)
+            .GroupBy(a => PersianDateHelper.ToTehranTime(a.EnteredAtUtc).Hour)
             .ToDictionary(g => g.Key, g => g.Count());
 
         var peakHour = hourlyGroups.Count > 0
@@ -91,7 +91,7 @@ public sealed class ReportsService : IReportsService
             ("نقدی", cashSum, "#F59E0B")
         }, isCurrency: true);
 
-        var today = DateTime.Today;
+        var today = PersianDateHelper.TehranToday;
         var soonCutoff = today.AddDays(5);
 
         var activeCount = 0;
@@ -261,16 +261,16 @@ public sealed class ReportsService : IReportsService
 
         var avgDuration = durations.Count > 0 ? (int)Math.Round(durations.Average()) : 0;
 
-        var today = DateTime.Today;
+        var today = PersianDateHelper.TehranToday;
         var monthStart = new DateTime(today.Year, today.Month, 1);
-        var thisMonthCount = validAttendances.Count(a => a.EnteredAtUtc.ToLocalTime() >= monthStart);
+        var thisMonthCount = validAttendances.Count(a => PersianDateHelper.ToTehranTime(a.EnteredAtUtc) >= monthStart);
 
         var monthly = new List<ChartPointDto>(6);
         for (var i = 5; i >= 0; i--)
         {
             var mStart = monthStart.AddMonths(-i);
             var mEnd = mStart.AddMonths(1);
-            var cnt = validAttendances.Count(a => a.EnteredAtUtc.ToLocalTime() >= mStart && a.EnteredAtUtc.ToLocalTime() < mEnd);
+            var cnt = validAttendances.Count(a => PersianDateHelper.ToTehranTime(a.EnteredAtUtc) >= mStart && PersianDateHelper.ToTehranTime(a.EnteredAtUtc) < mEnd);
             var label = PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDate(mStart)[..7]);
             monthly.Add(new ChartPointDto(label, cnt, $"{PersianDateHelper.ToPersianDigits(cnt.ToString())} جلسه", label));
         }
@@ -288,7 +288,7 @@ public sealed class ReportsService : IReportsService
 
         var weekdayPattern = persianWeekOrder.Select(w =>
         {
-            var cnt = validAttendances.Count(a => a.EnteredAtUtc.ToLocalTime().DayOfWeek == w.Day);
+            var cnt = validAttendances.Count(a => PersianDateHelper.ToTehranTime(a.EnteredAtUtc).DayOfWeek == w.Day);
             return new ChartPointDto(w.Label, cnt, $"{PersianDateHelper.ToPersianDigits(cnt.ToString())} ورود", w.Label);
         }).ToList();
 
@@ -312,6 +312,8 @@ public sealed class ReportsService : IReportsService
             RegisteredAtUtc: member.CreatedAtUtc,
             FingerprintsCount: Math.Max(member.Fingerprints.Count, member.FingerprintSlotId.HasValue ? 1 : 0),
             ReservedLockerNumber: reservedLocker,
+            HasInsurance: member.HasInsurance,
+            InsuranceStartDate: member.InsuranceStartDate,
             CurrentStatusLabel: statusLabel,
             TotalAttendances: validAttendances.Count,
             ThisMonthAttendances: thisMonthCount,
@@ -380,6 +382,8 @@ public sealed class ReportsService : IReportsService
             RegisteredAtUtc: now.AddMonths(-6),
             FingerprintsCount: 3,
             ReservedLockerNumber: 15,
+            HasInsurance: true,
+            InsuranceStartDate: PersianDateHelper.TehranToday.AddMonths(-3),
             CurrentStatusLabel: "اشتراک فعال",
             TotalAttendances: 74,
             ThisMonthAttendances: 11,

@@ -98,8 +98,8 @@
                         <RowTemplate>
                             <MudTd Style="font-weight:700;">@context.MemberFullName</MudTd>
                             <MudTd>@(context.LockerNumber.HasValue ? PersianDateHelper.ToPersianDigits(context.LockerNumber.Value.ToString()) : "—")</MudTd>
-                            <MudTd>@PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDateTime(context.EnteredAtUtc.ToLocalTime()))</MudTd>
-                            <MudTd>@(context.ExitedAtUtc.HasValue ? PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDateTime(context.ExitedAtUtc.Value.ToLocalTime())) : "در باشگاه")</MudTd>
+                            <MudTd>@PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDateTime(PersianDateHelper.ToTehranTime(context.EnteredAtUtc)))</MudTd>
+                            <MudTd>@(context.ExitedAtUtc.HasValue ? PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDateTime(PersianDateHelper.ToTehranTime(context.ExitedAtUtc.Value))) : "در باشگاه")</MudTd>
                             <MudTd>
                                 <MudChip T="string" Size="Size.Small" Color="@(context.ExitedAtUtc.HasValue ? Color.Default : Color.Success)">
                                     @(context.ExitedAtUtc.HasValue ? "خارج شده" : "حاضر")
@@ -523,7 +523,7 @@
     private static string FormatJalaliDateTime(DateTime? utc)
     {
         if (!utc.HasValue) return "—";
-        return PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDateTime(utc.Value.ToLocalTime()));
+        return PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDateTime(PersianDateHelper.ToTehranTime(utc.Value)));
     }
 
     private static string ShortBoardLabel(string ip)

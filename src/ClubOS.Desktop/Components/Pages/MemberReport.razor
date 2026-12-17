@@ -51,9 +51,23 @@
                                     کمد اختصاصی @PersianDateHelper.ToPersianDigits(_report.ReservedLockerNumber.Value.ToString())
                                 </MudChip>
                             }
+                            @if (_report.HasInsurance && _report.InsuranceStartDate.HasValue)
+                            {
+                                var exp = PersianDateHelper.GetInsuranceExpiryDate(_report.InsuranceStartDate)!.Value;
+                                var insOk = PersianDateHelper.IsInsuranceValid(_report.HasInsurance, _report.InsuranceStartDate);
+                                <MudChip T="string" Size="Size.Small" Color="@(insOk ? Color.Info : Color.Error)" Variant="Variant.Outlined" Icon="@Icons.Material.Filled.HealthAndSafety">
+                                    @(insOk
+                                        ? $"بیمه فعال تا {PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDate(exp))}"
+                                        : $"بیمه منقضی ({PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDate(exp))})")
+                                </MudChip>
+                            }
+                            else
+                            {
+                                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">بدون بیمه ورزشی</MudChip>
+                            }
                         </MudStack>
                         <MudText Typo="Typo.caption" Style="color:#94A3B8;">
-                            موبایل: @(_report.PhoneNumber ?? "—") • تاریخ عضویت: @PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDate(_report.RegisteredAtUtc.ToLocalTime())) • اثرانگشت ثبت‌شده: @PersianDateHelper.ToPersianDigits(_report.FingerprintsCount.ToString()) از ۳
+                            موبایل: @(_report.PhoneNumber ?? "—") • تاریخ عضویت: @PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDate(PersianDateHelper.ToTehranTime(_report.RegisteredAtUtc))) • اثرانگشت ثبت‌شده: @PersianDateHelper.ToPersianDigits(_report.FingerprintsCount.ToString()) از ۳
                         </MudText>
                     </MudStack>
                 </MudStack>
@@ -208,8 +222,8 @@
                             <MudTh>کمد</MudTh>
                         </HeaderContent>
                         <RowTemplate>
-                            <MudTd>@PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDateTime(context.EnteredAtUtc.ToLocalTime()))</MudTd>
-                            <MudTd>@(context.ExitedAtUtc.HasValue ? PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDateTime(context.ExitedAtUtc.Value.ToLocalTime())) : "در باشگاه")</MudTd>
+                            <MudTd>@PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDateTime(PersianDateHelper.ToTehranTime(context.EnteredAtUtc)))</MudTd>
+                            <MudTd>@(context.ExitedAtUtc.HasValue ? PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDateTime(PersianDateHelper.ToTehranTime(context.ExitedAtUtc.Value))) : "در باشگاه")</MudTd>
                             <MudTd>@(context.DurationMinutes.HasValue ? $"{PersianDateHelper.ToPersianDigits(context.DurationMinutes.Value.ToString())} دقیقه" : "—")</MudTd>
                             <MudTd>@(context.LockerNumber.HasValue ? $"کمد {PersianDateHelper.ToPersianDigits(context.LockerNumber.Value.ToString())}" : "—")</MudTd>
                         </RowTemplate>

@@ -418,8 +418,38 @@ html, body {
 
 .plan-cards-grid {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
     gap: 10px;
+}
+
+.insurance-toggle-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 14px;
+    border-radius: 12px;
+    cursor: pointer;
+    background: rgba(11, 15, 23, 0.55);
+    border: 1px solid #2A3B54;
+    transition: all 0.15s ease;
+}
+
+.insurance-toggle-card:hover {
+    border-color: rgba(56, 189, 248, 0.6);
+}
+
+.insurance-toggle-card.active {
+    border-color: #38BDF8;
+    background: linear-gradient(145deg, rgba(56, 189, 248, 0.16) 0%, rgba(15, 21, 33, 0.94) 80%);
+    box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.35);
+}
+
+.insurance-banner {
+    padding: 14px;
+    border-radius: 14px;
+    background: linear-gradient(155deg, rgba(56, 189, 248, 0.15) 0%, rgba(19, 26, 38, 0.96) 75%);
+    border: 1px solid rgba(56, 189, 248, 0.5);
 }
 
 .plan-pick-card {

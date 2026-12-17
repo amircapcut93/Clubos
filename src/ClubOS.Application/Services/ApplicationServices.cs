@@ -12,6 +12,7 @@ public interface IReceptionService
     Task<IReadOnlyList<MembershipPlan>> GetMembershipPlansAsync(CancellationToken cancellationToken = default);
     Task<MemberFileDto?> GetMemberFileAsync(int memberId, CancellationToken cancellationToken = default);
     Task<Member> CreateMemberAsync(CreateMemberRequest request, CancellationToken cancellationToken = default);
+    Task<bool> UpdateMemberInsuranceAsync(int memberId, bool hasInsurance, DateTime? insuranceStartDate, CancellationToken cancellationToken = default);
     Task<Member?> FindMemberByFingerprintIdAsync(int terminalFingerprintId, CancellationToken cancellationToken = default);
     Task<MemberSubscription> AssignSubscriptionAsync(AssignSubscriptionRequest request, CancellationToken cancellationToken = default);
     Task<DebtSettlementResult> SettleMemberDebtAsync(SettleDebtRequest request, CancellationToken cancellationToken = default);
