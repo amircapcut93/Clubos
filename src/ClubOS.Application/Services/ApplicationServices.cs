@@ -14,6 +14,7 @@ public interface IReceptionService
     Task<Member> CreateMemberAsync(CreateMemberRequest request, CancellationToken cancellationToken = default);
     Task<Member?> FindMemberByFingerprintIdAsync(int terminalFingerprintId, CancellationToken cancellationToken = default);
     Task<MemberSubscription> AssignSubscriptionAsync(AssignSubscriptionRequest request, CancellationToken cancellationToken = default);
+    Task<DebtSettlementResult> SettleMemberDebtAsync(SettleDebtRequest request, CancellationToken cancellationToken = default);
     Task<GraceExtensionRecord> GrantGraceExtensionAsync(GrantGraceExtensionRequest request, CancellationToken cancellationToken = default);
     Task<LockerCommandResult> OpenLockerByNumberAsync(int lockerNumber, CancellationToken cancellationToken = default);
     Task<AttendanceRecord> CheckInMemberToLockerAsync(int lockerNumber, int memberId, CancellationToken cancellationToken = default);

@@ -99,6 +99,7 @@ public sealed record MemberFileDto(
     int TotalGraceDaysTaken,
     int UnsettledGraceCount,
     int? ReservedLockerNumber,
+    long TotalDebtIrr,
     IReadOnlyList<SubscriptionItemDto> Subscriptions,
     IReadOnlyList<GraceExtensionItemDto> GraceExtensions,
     IReadOnlyList<RecentAttendanceItemDto> RecentAttendances);
@@ -131,6 +132,18 @@ public sealed record GrantGraceExtensionRequest(
     int DaysAdded,
     int SessionsAdded = 1,
     string? Reason = null);
+
+public sealed record SettleDebtRequest(
+    int MemberId,
+    long AmountIrr,
+    PaymentMethod Method,
+    string? Note = null);
+
+public sealed record DebtSettlementResult(
+    bool Succeeded,
+    long AppliedAmountIrr,
+    long RemainingDebtIrr,
+    string? Message = null);
 
 public sealed record BrandProfileUpdateRequest(
     string ClubName,

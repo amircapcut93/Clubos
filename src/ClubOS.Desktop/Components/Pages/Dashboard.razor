@@ -348,10 +348,10 @@
         if (!matchesFilter) return false;
         if (string.IsNullOrWhiteSpace(_search)) return true;
 
-        var term = PersianDateHelper.NormalizeDigits(_search.Trim());
+        var term = PersianDateHelper.NormalizePersianText(_search);
         return t.LockerNumber.ToString().Contains(term, StringComparison.OrdinalIgnoreCase)
-               || (!string.IsNullOrWhiteSpace(t.AssignedMemberName) && t.AssignedMemberName.Contains(term, StringComparison.OrdinalIgnoreCase))
-               || (!string.IsNullOrWhiteSpace(t.ReservedForMemberName) && t.ReservedForMemberName.Contains(term, StringComparison.OrdinalIgnoreCase));
+               || (!string.IsNullOrWhiteSpace(t.AssignedMemberName) && PersianDateHelper.NormalizePersianText(t.AssignedMemberName).Contains(term, StringComparison.OrdinalIgnoreCase))
+               || (!string.IsNullOrWhiteSpace(t.ReservedForMemberName) && PersianDateHelper.NormalizePersianText(t.ReservedForMemberName).Contains(term, StringComparison.OrdinalIgnoreCase));
     });
 
     protected override async Task OnInitializedAsync() => await LoadAsync();

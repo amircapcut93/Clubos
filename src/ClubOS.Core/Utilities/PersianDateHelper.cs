@@ -107,4 +107,42 @@ public static class PersianDateHelper
 
         return new string(chars);
     }
+
+    /// <summary>
+    /// Normalizes Arabic Yeh/Kaf variants to standard Persian (ی / ک), normalizes digits to ASCII,
+    /// and collapses extraneous whitespace so searches match regardless of keyboard layout.
+    /// </summary>
+    public static string NormalizePersianText(string? input)
+    {
+        if (string.IsNullOrWhiteSpace(input))
+        {
+            return string.Empty;
+        }
+
+        var normalizedDigits = NormalizeDigits(input.Trim());
+        var chars = normalizedDigits.ToCharArray();
+        for (var i = 0; i < chars.Length; i++)
+        {
+            chars[i] = chars[i] switch
+            {
+                '\u064A' or '\u0649' or '\u06D2' => '\u06CC', // ي / ى / ے -> ی
+                '\u0643' => '\u06A9',                         // ك -> ک
+                _ => chars[i]
+            };
+        }
+
+        return string.Join(' ', new string(chars).Split(' ', StringSplitOptions.RemoveEmptyEntries));
+    }
+
+    public static string ToArabicLegacyVariant(string normalizedPersian)
+    {
+        if (string.IsNullOrEmpty(normalizedPersian))
+        {
+            return normalizedPersian;
+        }
+
+        return normalizedPersian
+            .Replace('\u06CC', '\u064A') // ی -> ي
+            .Replace('\u06A9', '\u0643'); // ک -> ك
+    }
 }

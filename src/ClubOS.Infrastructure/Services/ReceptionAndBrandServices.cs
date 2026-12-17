@@ -3,6 +3,7 @@ using ClubOS.Application.Services;
 using ClubOS.Core.Entities;
 using ClubOS.Core.Enums;
 using ClubOS.Core.Interfaces;
+using ClubOS.Core.Utilities;
 using ClubOS.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -220,13 +221,19 @@ public sealed class ReceptionService : IReceptionService
 
         if (!string.IsNullOrWhiteSpace(query))
         {
-            var term = query.Trim();
+            var normalizedTerm = PersianDateHelper.NormalizePersianText(query);
+            var arabicTerm = PersianDateHelper.ToArabicLegacyVariant(normalizedTerm);
+
             membersQuery = membersQuery.Where(m =>
-                m.FirstName.Contains(term) ||
-                m.LastName.Contains(term) ||
-                m.MemberCode.Contains(term) ||
-                (m.PhoneNumber != null && m.PhoneNumber.Contains(term)) ||
-                (m.CardNumber != null && m.CardNumber.Contains(term)));
+                m.FirstName.Contains(normalizedTerm) ||
+                m.LastName.Contains(normalizedTerm) ||
+                (m.FirstName + " " + m.LastName).Contains(normalizedTerm) ||
+                m.FirstName.Contains(arabicTerm) ||
+                m.LastName.Contains(arabicTerm) ||
+                (m.FirstName + " " + m.LastName).Contains(arabicTerm) ||
+                m.MemberCode.Contains(normalizedTerm) ||
+                (m.PhoneNumber != null && m.PhoneNumber.Contains(normalizedTerm)) ||
+                (m.CardNumber != null && m.CardNumber.Contains(normalizedTerm)));
         }
 
         var members = await membersQuery
@@ -335,6 +342,8 @@ public sealed class ReceptionService : IReceptionService
             .Select(l => (int?)l.LockerNumber)
             .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
 
+        var totalDebt = orderedSubs.Sum(s => s.DebtAmountIrr);
+
         return new MemberFileDto(
             member.Id,
             member.MemberCode,
@@ -350,6 +359,7 @@ public sealed class ReceptionService : IReceptionService
             orderedGraces.Sum(g => g.DaysAdded),
             unsettledCount,
             reservedLockerNum,
+            totalDebt,
             orderedSubs.Select(s => new SubscriptionItemDto(
                 s.Id,
                 s.Plan?.Title ?? "اشتراک آزاد",
@@ -454,6 +464,75 @@ public sealed class ReceptionService : IReceptionService
 
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         return sub;
+    }
+
+    public async Task<DebtSettlementResult> SettleMemberDebtAsync(SettleDebtRequest request, CancellationToken cancellationToken = default)
+    {
+        if (request.AmountIrr <= 0)
+        {
+            return new DebtSettlementResult(false, 0, 0, "مبلغ پرداخت بدهی باید بزرگ‌تر از صفر باشد.");
+        }
+
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+
+        var member = await db.Members
+            .Include(m => m.Subscriptions)
+            .FirstOrDefaultAsync(m => m.Id == request.MemberId, cancellationToken).ConfigureAwait(false);
+
+        if (member is null)
+        {
+            return new DebtSettlementResult(false, 0, 0, "عضو انتخاب‌شده یافت نشد.");
+        }
+
+        var openDebtSubs = member.Subscriptions
+            .Where(s => s.DebtAmountIrr > 0)
+            .OrderBy(s => s.StartDate)
+            .ThenBy(s => s.Id)
+            .ToList();
+
+        var totalDebtBefore = openDebtSubs.Sum(s => s.DebtAmountIrr);
+        if (totalDebtBefore <= 0)
+        {
+            return new DebtSettlementResult(false, 0, 0, "این عضو هیچ بدهی باز ندارد.");
+        }
+
+        var remainingToApply = Math.Min(request.AmountIrr, totalDebtBefore);
+        var appliedTotal = 0L;
+
+        foreach (var sub in openDebtSubs)
+        {
+            if (remainingToApply <= 0) break;
+            var take = Math.Min(sub.DebtAmountIrr, remainingToApply);
+            sub.PaidAmountIrr += take;
+            remainingToApply -= take;
+            appliedTotal += take;
+        }
+
+        var remainingDebtAfter = Math.Max(0, totalDebtBefore - appliedTotal);
+        var noteText = string.IsNullOrWhiteSpace(request.Note)
+            ? "تسویه بدهی شهریه"
+            : $"تسویه بدهی شهریه ({PersianDateHelper.NormalizePersianText(request.Note)})";
+
+        db.PaymentTransactions.Add(new PaymentTransaction
+        {
+            MemberId = member.Id,
+            SubscriptionId = openDebtSubs.FirstOrDefault()?.Id,
+            AmountIrr = appliedTotal,
+            Method = request.Method,
+            Category = PaymentCategory.MembershipFee,
+            Description = noteText,
+            PaidAtUtc = DateTime.UtcNow
+        });
+
+        db.AuditLogs.Add(new AuditLog
+        {
+            Category = "Finance",
+            Action = "DebtSettled",
+            Details = $"ثبت پرداخت بدهی برای {member.FullName} ({member.MemberCode}): {appliedTotal:N0} ریال | مانده جدید: {remainingDebtAfter:N0} ریال"
+        });
+
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        return new DebtSettlementResult(true, appliedTotal, remainingDebtAfter, "پرداخت بدهی با موفقیت ثبت شد.");
     }
 
     public async Task<GraceExtensionRecord> GrantGraceExtensionAsync(GrantGraceExtensionRequest request, CancellationToken cancellationToken = default)
@@ -567,13 +646,13 @@ public sealed class ReceptionService : IReceptionService
         var member = new Member
         {
             MemberCode = $"M-{maxId + 1:D5}",
-            FirstName = request.FirstName.Trim(),
-            LastName = request.LastName.Trim(),
-            PhoneNumber = string.IsNullOrWhiteSpace(request.PhoneNumber) ? null : request.PhoneNumber.Trim(),
-            NationalCode = string.IsNullOrWhiteSpace(request.NationalCode) ? null : request.NationalCode.Trim(),
-            CardNumber = string.IsNullOrWhiteSpace(request.CardNumber) ? null : request.CardNumber.Trim(),
+            FirstName = PersianDateHelper.NormalizePersianText(request.FirstName),
+            LastName = PersianDateHelper.NormalizePersianText(request.LastName),
+            PhoneNumber = string.IsNullOrWhiteSpace(request.PhoneNumber) ? null : PersianDateHelper.NormalizeDigits(request.PhoneNumber.Trim()),
+            NationalCode = string.IsNullOrWhiteSpace(request.NationalCode) ? null : PersianDateHelper.NormalizeDigits(request.NationalCode.Trim()),
+            CardNumber = string.IsNullOrWhiteSpace(request.CardNumber) ? null : PersianDateHelper.NormalizeDigits(request.CardNumber.Trim()),
             Gender = request.Gender,
-            Notes = string.IsNullOrWhiteSpace(request.Notes) ? null : request.Notes.Trim(),
+            Notes = string.IsNullOrWhiteSpace(request.Notes) ? null : PersianDateHelper.NormalizePersianText(request.Notes),
             Status = MemberStatus.Active,
             CreatedAtUtc = DateTime.UtcNow,
             UpdatedAtUtc = DateTime.UtcNow

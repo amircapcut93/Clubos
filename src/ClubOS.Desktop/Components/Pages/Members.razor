@@ -60,6 +60,10 @@
                          OnClick="@(() => _filter = "grace")">
                     دارای مهلت موقت (@PersianDateHelper.ToPersianDigits(_members.Count(m => m.HasActiveGraceExtension || m.UnsettledGraceCount > 0).ToString()))
                 </MudChip>
+                <MudChip T="string" Color="@(_filter == "debt" ? Color.Error : Color.Default)" Variant="@(_filter == "debt" ? Variant.Filled : Variant.Outlined)"
+                         OnClick="@(() => _filter = "debt")">
+                    بدهکاران (@PersianDateHelper.ToPersianDigits(_members.Count(m => m.DebtAmountIrr > 0).ToString()))
+                </MudChip>
             </MudStack>
 
             <MudStack Row="true" Spacing="2">
@@ -80,6 +84,7 @@
                 <MudTh>کمد اختصاصی</MudTh>
                 <MudTh>جلسات / پایان</MudTh>
                 <MudTh>سابقه مهلت</MudTh>
+                <MudTh>بدهی</MudTh>
                 <MudTh>عملیات سریع</MudTh>
             </HeaderContent>
             <RowTemplate>
@@ -141,7 +146,27 @@
                     }
                 </MudTd>
                 <MudTd>
+                    @if (context.DebtAmountIrr > 0)
+                    {
+                        <MudChip T="string" Size="Size.Small" Color="Color.Error" Variant="Variant.Outlined">
+                            @PersianDateHelper.ToPersianDigits((context.DebtAmountIrr / 10).ToString("N0")) ت
+                        </MudChip>
+                    }
+                    else
+                    {
+                        <MudText Typo="Typo.caption" Style="color:#00E5A0;">تسویه</MudText>
+                    }
+                </MudTd>
+                <MudTd>
                     <MudStack Row="true" Spacing="1" Wrap="Wrap.Wrap">
+                        @if (context.DebtAmountIrr > 0)
+                        {
+                            <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Error"
+                                       StartIcon="@Icons.Material.Filled.Payments"
+                                       OnClick="() => OpenMemberFileAsync(context.Id)">
+                                پرداخت بدهی
+                            </MudButton>
+                        }
                         @if (context.IsSubscriptionExpired)
                         {
                             <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Warning"
@@ -201,6 +226,50 @@
                         <MudIconButton Icon="@Icons.Material.Filled.Close" OnClick="CloseMemberFile" />
                     </MudStack>
                 </MudStack>
+
+                @if (_selectedFile.TotalDebtIrr > 0)
+                {
+                    <div class="debt-banner">
+                        <MudStack Spacing="2">
+                            <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+                                <MudText Typo="Typo.subtitle1" Style="font-weight:800; color:#F87171;">
+                                    ثبت پرداخت بدهی عضو
+                                </MudText>
+                                <MudChip T="string" Size="Size.Small" Color="Color.Error" Variant="Variant.Filled">
+                                    مانده بدهی: @PersianDateHelper.ToPersianDigits((_selectedFile.TotalDebtIrr / 10).ToString("N0")) تومان
+                                </MudChip>
+                            </MudStack>
+
+                            <MudGrid Spacing="2">
+                                <MudItem xs="12" sm="5">
+                                    <MudNumericField @bind-Value="_debtPayToman" Label="مبلغ پرداختی (تومان)" Min="1" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                                </MudItem>
+                                <MudItem xs="12" sm="7">
+                                    <MudTextField @bind-Value="_debtPayNote" Label="توضیح (اختیاری)" Placeholder="مثلاً تسویه قسط دوم" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                                </MudItem>
+                                <MudItem xs="12">
+                                    <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Wrap="Wrap.Wrap" Spacing="1">
+                                        <MudStack Row="true" Spacing="1">
+                                            <MudChip T="string" Size="Size.Small" Color="@(_debtPayMethod == PaymentMethod.CardPos ? Color.Primary : Color.Default)"
+                                                     Variant="@(_debtPayMethod == PaymentMethod.CardPos ? Variant.Filled : Variant.Outlined)"
+                                                     OnClick="() => _debtPayMethod = PaymentMethod.CardPos">کارت‌خوان</MudChip>
+                                            <MudChip T="string" Size="Size.Small" Color="@(_debtPayMethod == PaymentMethod.BankTransfer ? Color.Primary : Color.Default)"
+                                                     Variant="@(_debtPayMethod == PaymentMethod.BankTransfer ? Variant.Filled : Variant.Outlined)"
+                                                     OnClick="() => _debtPayMethod = PaymentMethod.BankTransfer">کارت‌به‌کارت</MudChip>
+                                            <MudChip T="string" Size="Size.Small" Color="@(_debtPayMethod == PaymentMethod.Cash ? Color.Primary : Color.Default)"
+                                                     Variant="@(_debtPayMethod == PaymentMethod.Cash ? Variant.Filled : Variant.Outlined)"
+                                                     OnClick="() => _debtPayMethod = PaymentMethod.Cash">نقدی</MudChip>
+                                        </MudStack>
+                                        <MudButton Variant="Variant.Filled" Color="Color.Error" StartIcon="@Icons.Material.Filled.Payments"
+                                                   OnClick="SettleDebtFromDrawerAsync">
+                                            ثبت پرداخت بدهی
+                                        </MudButton>
+                                    </MudStack>
+                                </MudItem>
+                            </MudGrid>
+                        </MudStack>
+                    </div>
+                }
 
                 <div class="reserved-banner">
                     <MudStack Spacing="2">
@@ -418,6 +487,9 @@
     private MemberFileDto? _selectedFile;
     private IReadOnlyList<int> _reservableLockers = Array.Empty<int>();
     private int _selectedReservedLockerNum;
+    private long _debtPayToman;
+    private string? _debtPayNote;
+    private PaymentMethod _debtPayMethod = PaymentMethod.CardPos;
     private int _customGraceDays = 1;
     private string _graceReason = "مهلت موقت پرداخت شهریه";
 
@@ -430,6 +502,7 @@
     {
         "expired" => m.IsSubscriptionExpired,
         "grace" => m.HasActiveGraceExtension || m.UnsettledGraceCount > 0,
+        "debt" => m.DebtAmountIrr > 0,
         _ => true
     });
 
@@ -492,6 +565,28 @@
         _selectedFile = await ReceptionService.GetMemberFileAsync(memberId);
         _reservableLockers = await ReceptionService.GetReservableLockerNumbersAsync(memberId);
         _selectedReservedLockerNum = _selectedFile?.ReservedLockerNumber ?? _reservableLockers.FirstOrDefault();
+        _debtPayToman = (_selectedFile?.TotalDebtIrr ?? 0) / 10;
+        _debtPayNote = null;
+        _debtPayMethod = PaymentMethod.CardPos;
+    }
+
+    private async Task SettleDebtFromDrawerAsync()
+    {
+        if (_selectedFile is null || _debtPayToman <= 0) return;
+        var res = await ReceptionService.SettleMemberDebtAsync(new SettleDebtRequest(
+            _selectedFile.Id, _debtPayToman * 10, _debtPayMethod, _debtPayNote));
+
+        Snackbar.Add(
+            res.Succeeded
+                ? $"مبلغ {PersianDateHelper.ToPersianDigits((res.AppliedAmountIrr / 10).ToString("N0"))} تومان پرداخت بدهی ثبت شد (مانده: {PersianDateHelper.ToPersianDigits((res.RemainingDebtIrr / 10).ToString("N0"))} تومان)."
+                : (res.Message ?? "خطا در ثبت پرداخت بدهی"),
+            res.Succeeded ? Severity.Success : Severity.Warning);
+
+        if (res.Succeeded)
+        {
+            await OpenMemberFileAsync(_selectedFile.Id);
+            await LoadAsync();
+        }
     }
 
     private string FormatLockerPick(int num) =>

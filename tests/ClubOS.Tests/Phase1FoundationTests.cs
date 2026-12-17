@@ -23,6 +23,10 @@ public sealed class Phase1FoundationTests
 
         Assert.True(PersianDateHelper.TryParsePersianDate("۱۴۰۵/۰۹/۲۵", out var gregorianPersianDigits));
         Assert.Equal(gregorian, gregorianPersianDigits);
+
+        // Arabic Yeh/Kaf -> Persian normalization + Arabic legacy variant
+        Assert.Equal("علی کریمی", PersianDateHelper.NormalizePersianText("  علي   كريمي  "));
+        Assert.Equal("علي كريمي", PersianDateHelper.ToArabicLegacyVariant("علی کریمی"));
     }
 
     [Fact]
@@ -262,13 +266,31 @@ public sealed class Phase1FoundationTests
 
         var plans = await reception.GetMembershipPlansAsync();
         Assert.NotEmpty(plans);
-        await reception.AssignSubscriptionAsync(new AssignSubscriptionRequest(created.Id, plans[0].Id, plans[0].PriceIrr, 0, PaymentMethod.CardPos));
+        // Assign with partial payment -> leaves 2,000,000 IRR debt, then test partial + full debt settlement!
+        var partialPaid = plans[0].PriceIrr - 2_000_000;
+        await reception.AssignSubscriptionAsync(new AssignSubscriptionRequest(created.Id, plans[0].Id, partialPaid, 0, PaymentMethod.CardPos));
 
-        var fileAfterRenew = await reception.GetMemberFileAsync(created.Id);
-        Assert.NotNull(fileAfterRenew);
-        Assert.Equal(0, fileAfterRenew!.UnsettledGraceCount);
-        Assert.Equal(2, fileAfterRenew.TotalGraceDaysTaken);
-        Assert.True(fileAfterRenew.GraceExtensions[0].IsSettled);
+        var fileWithDebt = await reception.GetMemberFileAsync(created.Id);
+        Assert.NotNull(fileWithDebt);
+        Assert.Equal(0, fileWithDebt!.UnsettledGraceCount);
+        Assert.Equal(2, fileWithDebt.TotalGraceDaysTaken);
+        Assert.True(fileWithDebt.GraceExtensions[0].IsSettled);
+        Assert.Equal(2_000_000, fileWithDebt.TotalDebtIrr);
+
+        var partialSettle = await reception.SettleMemberDebtAsync(new SettleDebtRequest(created.Id, 500_000, PaymentMethod.Cash, "قسط اول"));
+        Assert.True(partialSettle.Succeeded);
+        Assert.Equal(500_000, partialSettle.AppliedAmountIrr);
+        Assert.Equal(1_500_000, partialSettle.RemainingDebtIrr);
+
+        var fullSettle = await reception.SettleMemberDebtAsync(new SettleDebtRequest(created.Id, 1_500_000, PaymentMethod.CardPos, "تسویه نهایی"));
+        Assert.True(fullSettle.Succeeded);
+        Assert.Equal(0, fullSettle.RemainingDebtIrr);
+
+        // Arabic Yeh/Kaf search test: create with Arabic variants, find with Persian query & vice versa
+        var arabicMember = await reception.CreateMemberAsync(new CreateMemberRequest("علي", "كريمي", "۰۹۱۲۱۱۱۲۲۳۳", null, null, Gender.Male, null));
+        Assert.Equal("علی کریمی", arabicMember.FullName);
+        Assert.Single(await reception.SearchMembersAsync("علی کریمی"));
+        Assert.Single(await reception.SearchMembersAsync("علي كريمي"));
 
         // Comprehensive ReportsService real data + CSV export verification
         var reportsService = new ReportsService(factory);
