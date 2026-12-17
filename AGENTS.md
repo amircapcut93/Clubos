@@ -1,70 +1,65 @@
-# AGENTS.md — راهنمای مهندسی برای ایجنت‌های هوش مصنوعی (ClubOS — ALPHA FITNESS GYM)
+# ClubOS — Agent & Developer Handoff Guide (`AGENTS.md`)
 
-این فایل مرجع رسمی تمام ایجنت‌های هوش مصنوعی (Claude Code، Cursor، OpenBot، Gemini و غیره) برای توسعه، نگهداری و بیلد پروژه **ClubOS (Tauri v2 + Rust + React + TypeScript + Tailwind)** است.
+This repository (`C:\Users\alpha\OpenBot\Shared\ClubOS`) is a **100% Clean-Room** `.NET 8 + WPF Blazor Hybrid (MudBlazor)` desktop application for gym membership, attendance, smart Wi-Fi lockers, analytics, and verified SQL backups.
 
----
+## Mandatory Safety Rules (NEVER Violate)
+1. **Live Production DB Isolation:** NEVER connect to, modify, or test against `MSSQL$SQLEXPRESS2022` or database `club`. All development/testing MUST target isolated instance `127.0.0.1,49733` (`MSSQL$BORNA_TEST`, database `ClubOS_Dev`). `DatabaseSafetyGuard` enforces this in code.
+2. **Live Hardware Isolation:** NEVER send network packets to live club devices (`192.168.1.101-102`, `192.168.1.201-206`) during development/testing. Keep `Safety:AllowNonLoopbackHardware = false` in `appsettings.json` so `ResilientWifiLockerController` blocks non-loopback targets (`127.0.0.1` only).
+3. **Clean-Room Rule:** NEVER copy code from legacy Borna binaries or touch hardware dongles.
 
-## ۱. معماری و استک فنی پروژه
-- **پوسته دسکتاپ ویندوز ۱۱:** `Tauri v2` (`src-tauri/`) با WebView2 بومی ویندوز (خروجی `.msi` و `.exe` سبک حدود ۱۰ مگابایت).
-- **فرانت‌اند ماژولار:** `React 18` + `TypeScript` + `Vite 5` + `Tailwind CSS v3` + `lucide-react` (راست‌به‌چپ کامل فارسی `dir="rtl"` با اعداد هم‌عرض `tabular-nums`).
-- **بک‌اند و سرور MCP محلی:** هسته `Rust` بدون وابستگی سنگین روی `http://127.0.0.1:43880` شامل REST API (`/api/*`) و سرور محلی `JSON-RPC 2.0 MCP` روی `/mcp` (۱۲ ابزار زنده).
-
----
-
-## ۲. نقشه فایل‌ها (تغییرات یک‌به‌یک و جراحی)
-هر صفحه و کامپوننت در یک فایل کوچک و مستقل قرار دارد؛ برای تغییر هر بخش فقط فایل مربوط به همان بخش را ویرایش کنید:
-
-- `src/styles/index.css` — توکن‌های معنایی (`--club-*` و `--lk-*`) و ۵ پوسته ظاهری (`alabaster-studio` پیش‌فرض روز، `obsidian-coral` شب مات، `alpha-dark`، `midnight-gold`، `arctic-light`).
-- `src/types/clubos.ts` — تایپ‌های اصلی (`Member`, `Locker`, `BackupItem`, `REAL_BOARDS`, `SKINS`).
-- `src/api/client.ts` — کلاینت ارتباط با هسته Rust، نگاشت داده‌های `/api/bootstrap`، اعداد فارسی (`faNum`) و نرمال‌سازی حروف فارسی (`ی/ک`).
-- `src/components/TopBar.tsx` — نوار فرمان شناور بالا، دکمه همبرگری (`☰`)، جستجوی سراسری `Ctrl+K`، ساعت تهران، منوی `ابزار تست` و سوییچ شب/روز.
-- `src/components/SidebarDrawer.tsx` — منوی کشویی سمت راست (به‌صورت پیش‌فرض مخفی زیر دکمه `☰`).
-- `src/components/LockerCard.tsx` — کارت کمد با عدد بزرگ، حذف واژه «کمد»، رنگ وضعیت غالب روی کل کارت، و **دکمه `⏻` فعال/غیرفعال**.
-- `src/pages/DashboardPage.tsx` — داشبورد تمام‌عرض ۸۴ کمد با فیلتر وضعیت و فیلتر ۶ برد.
-- `src/pages/MembersPage.tsx` — لیست اعضا، جستجوی `ی/ک`، پرونده جانبی، تمدید سریع اشتراک، تخصیص کمد رزروی، تسویه بدهی و مهلت موقت.
-- `src/pages/NewMemberPage.tsx` — فرم دو ستونه ثبت عضو جدید، پیش‌نمایش زنده کارت VIP، بیمه ۱ ساله و پنل ثبت ۳ اثرانگشت.
-- `src/pages/ReportsPage.tsx` — مرکز گزارش‌های گرافیکی (Sparkline، نمودار ترکیبی Area+Bar درآمد، دونات روش‌های پرداخت، ساعات اوج شلوغی و حلقه بیمه).
-- `src/pages/AssistantPage.tsx` — چت دستیار هوشمند و لیست زنده ابزارهای MCP.
-- `src/pages/DevicesPage.tsx` — مانیتور رله‌های ۶ برد کمد و ترمینال ورودی/اثرانگشت (`.101`).
-- `src/pages/MigrationPage.tsx` — پشتیبان‌گیری `.bak` و تایید سلامت `SHA-256 / VERIFYONLY`.
-- `src/pages/SettingsPage.tsx` — برندینگ **ALPHA FITNESS GYM** (`@alpha_gymmmm`) و تعویض پوسته‌ها.
-
----
-
-## ۳. قوانین سخت‌گیرانه محصول و ایمنی (MUST NOT BREAK)
-1. **محافظت سخت‌افزاری Loopback-Only:** در حالت توسعه هرگز نباید هیچ بسته TCP/HTTP به آدرس‌های واقعی باشگاه (`192.168.1.*`) ارسال شود؛ تمام ارتباطات تست فقط روی `127.0.0.1` مجاز است.
-2. **حفظ دکمه `⏻` (فعال/غیرفعال کمد):** هرگز دکمه `⏻` روی کارت‌های کمد (`LockerCard.tsx`) را حذف، مخفی یا جابه‌جا نکنید.
-3. **طراحی کارت کمد بدون شلوغی:** عدد کمد باید درشت و خوانا باشد، واژه تکراری «کمد» روی کارت نباشد، و رنگ وضعیت روی کل پس‌زمینه کارت غالب باشد (با کنتراست استاندارد در هر دو حالت روز و شب).
-4. **منوی همبرگری:** منوی اصلی همیشه به‌صورت پیش‌فرض بسته است و فقط از طریق دکمه همبرگری (`☰`) باز می‌شود.
-5. **تقسیم‌بندی واقعی ۶ برد کمد (مجموع ۸۴ کمد):**
-   - برد ۱ (`192.168.1.201:80`): کمد `1–16` (۱۶ رله)
-   - برد ۲ (`192.168.1.202:80`): کمد `17–32` (۱۶ رله)
-   - برد ۳ (`192.168.1.203:80`): کمد `33–44` (۱۲ رله)
-   - برد ۴ (`192.168.1.204:80`): کمد `45–60` (۱۶ رله)
-   - برد ۵ (`192.168.1.205:80`): کمد `61–76` (۱۶ رله)
-   - برد ۶ (`192.168.1.206:80`): کمد `77–84` (۸ رله)
-   - ترمینال ورودی و اثرانگشت (`192.168.1.101`): پورت شنود `43101`، پورت فرمان `80`.
-6. **تعرفه‌های پیش‌فرض:** بدنسازی هر روز `۲٬۵۰۰٬۰۰۰ تومان` (۲۶ جلسه)، بدنسازی ۳ روز در هفته `۲٬۰۰۰٬۰۰۰ تومان` (۱۲ جلسه)، بیمه ورزشی ۱ ساله `+۲۱۰٬۰۰۰ تومان`.
-
----
-
-## ۴. دستورات بیلد و تست
-```bash
-# نصب وابستگی‌ها
-npm install
-
-# بررسی تایپ‌های TypeScript (باید بدون خطا باشد)
-npx tsc --noEmit
-
-# اجرای توسعه دسکتاپ روی ویندوز ۱۱
-npm run tauri dev
-
-# ساخت نصاب نهایی ویندوز (.msi و .exe)
-npm run tauri build
+## Folder & Project Map
+```text
+ClubOS\
+├── ClubOS.sln                          # 7-project .NET 8 solution
+├── AGENTS.md                           # This handoff guide for any AI agent/dev
+├── README.md                           # Quick start
+├── backups\                            # Verified primary SQL backups (.bak + .sha256)
+├── backups-mirror\                     # Automatic secondary mirror backups
+├── exports\                            # Exported Persian UTF-8 BOM CSV reports
+├── installer\                          # Inno Setup 6 scripts (Phase 3)
+├── docs\
+│   ├── 01-architecture-and-roadmap.md  # High-level architecture
+│   ├── 02-project-map-and-handoff.md   # Detailed Persian feature-to-file map
+│   ├── 03-borna-legacy-lessons-and-bugs.md # Operational workflows & resolved legacy bugs from Borna
+│   ├── previews\                       # UI verification screenshots
+│   └── ui-inspiration\                 # External UX/UI reference screenshots
+├── src\
+│   ├── ClubOS.Core\                    # Entities, Enums, PersianDateHelper, Service Contracts
+│   ├── ClubOS.Application\             # DTOs & Service Interfaces (IReceptionService, IReportsService)
+│   ├── ClubOS.Infrastructure\          # EF Core 8 DbContext, Initializer, Reception/Reports/Backup services
+│   ├── ClubOS.Hardware\                # ResilientWifiLockerController (1500ms timeout, per-IP queue, debounce)
+│   ├── ClubOS.Migration\               # Legacy .bak inspector & Phase 2 migrator
+│   └── ClubOS.Desktop\                 # WPF Host + Blazor Hybrid UI (Dark-First RTL MudBlazor)
+└── tests\
+    └── ClubOS.Tests\                   # xUnit tests (domain, hardware loopback, isolated SQL, backup, reports)
 ```
 
-## ۵. چک‌لیست پیش از تحویل هر تغییر توسط ایجنت
-- اجرای `npx tsc --noEmit` و `npm run build` با `0` خطا.
-- بررسی نبود سرریز افقی (`scrollWidth <= innerWidth`) در عرض `1440px` و `1280px`.
-- بررسی کنتراست خوانا در هر دو پوسته `alabaster-studio` (روز) و `obsidian-coral` (شب).
-- عدم تغییر ناخواسته در سایر صفحات و ثبت کامیت اتمیک در Git.
+## Where to Edit Each Feature (Quick Cheat Sheet)
+| Feature / Screen | Exact Files to Edit |
+|---|---|
+| **Reception Dashboard & 84 Lockers (4-color cards + resizable)** | `src\ClubOS.Desktop\Components\Pages\Dashboard.razor`, `src\ClubOS.Desktop\Services\UiLayoutService.cs`, `src\ClubOS.Desktop\wwwroot\css\clubos.css` |
+| **Members List, Member File Drawer, Debt/Discount, Insurance, Grace +1/+2 Days, Reserved Locker** | `src\ClubOS.Desktop\Components\Pages\Members.razor`, `src\ClubOS.Infrastructure\Services\ReceptionAndBrandServices.cs` |
+| **New Member Registration (Auto-paid + Debt/Discount toggle, Insurance +210k, Enter-to-next, 3 Fingerprints)** | `src\ClubOS.Desktop\Components\Pages\NewMember.razor`, `src\ClubOS.Desktop\Components\Shared\TomanInput.razor`, `src\ClubOS.Desktop\wwwroot\index.html` |
+| **Individual Member Graphical Report (`/members/{id}/report`)** | `src\ClubOS.Desktop\Components\Pages\MemberReport.razor`, `src\ClubOS.Infrastructure\Services\ReportsService.cs` |
+| **Live Fingerprint Check-In Pop-Up (5s auto-dismiss)** | `src\ClubOS.Desktop\Components\Shared\CheckInEntrySheet.razor`, `src\ClubOS.Desktop\LiveCheckInState.cs` |
+| **Club Comprehensive Graphical Reports (`/reports` — Finance, Discounts, Insurance, Sport Plans, Lockers)** | `src\ClubOS.Desktop\Components\Pages\Reports.razor`, `src\ClubOS.Infrastructure\Services\ReportsService.cs` |
+| **Built-in Local MCP Server (`127.0.0.1:43880/mcp`) & In-App AI Assistant (`/assistant`, DPAPI API Key)** | `src\ClubOS.Desktop\Components\Pages\Assistant.razor`, `src\ClubOS.Desktop\Services\ClubOsMcpEngine.cs`, `EmbeddedMcpHttpServer.cs`, `InAppAiAssistantService.cs` |
+| **ALPHA FITNESS GYM Branding, Swappable Skins (`wwwroot/skins/*.css`) & Layout Customizer (`ui-layout.json`)** | `src\ClubOS.Desktop\Components\Pages\Settings.razor`, `src\ClubOS.Desktop\wwwroot\skins\`, `src\ClubOS.Desktop\wwwroot\branding\`, `src\ClubOS.Desktop\Assets\alpha-icon.ico` |
+| **Backup System (CHECKSUM + VERIFYONLY + SHA-256 + Mirror) & `.bak` Migration** | `src\ClubOS.Desktop\Components\Pages\Migration.razor`, `src\ClubOS.Infrastructure\Persistence\DatabaseSafetyAndBackup.cs`, `src\ClubOS.Migration\Services\LegacyBakMigrationService.cs` |
+| **Navigation Sidebar, Theme & AppBar** | `src\ClubOS.Desktop\Components\Layout\MainLayout.razor`, `src\ClubOS.Desktop\MainWindow.xaml` |
+| **Database Schema & Idempotent Dev Upgrades** | `src\ClubOS.Core\Entities\*.cs`, `src\ClubOS.Infrastructure\Persistence\ClubOsDbContext.cs`, `DatabaseInitializer.cs` |
+| **Wi-Fi Locker Hardware Driver** | `src\ClubOS.Hardware\Drivers\ResilientWifiLockerController.cs`, `HardwareRuntimeOptions.cs` |
+
+## Build, Test & Launch Commands
+```powershell
+cd C:\Users\alpha\OpenBot\Shared\ClubOS
+dotnet build ClubOS.sln -c Debug --nologo
+dotnet test tests\ClubOS.Tests\ClubOS.Tests.csproj -c Debug --no-build --nologo
+# Run desktop app (supports optional --route /members | /members/new | /reports | /migration | /members/0/report)
+.\src\ClubOS.Desktop\bin\Debug\net8.0-windows\ClubOS.Desktop.exe --route /
+```
+
+## Known Rules & Gotchas
+- **NEVER set `FlowDirection="RightToLeft"` on WPF `MainWindow.xaml`** — it mirrors the entire `WebView2` surface horizontally. Keep RTL purely in `index.html` (`dir="rtl"`) and `MudRTLProvider`.
+- **SQL Server Express Backup:** `SqlBackupService` tries `WITH COMPRESSION, CHECKSUM` and automatically falls back to `WITH CHECKSUM` if Express returns error `1844`, always followed by `RESTORE VERIFYONLY WITH CHECKSUM`.
+- **Idempotent Schema Updates:** When adding tables/columns to `DatabaseInitializer.EnsureInitializedAsync`, place `ALTER TABLE ... ADD` in a separate `ExecuteSqlRawAsync` call from subsequent `CREATE INDEX` / `ADD CONSTRAINT` statements.
