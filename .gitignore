@@ -1,6 +1,23 @@
-node_modules/
-dist/
-src-tauri/target/
+## .NET / Visual Studio / Rider
+bin/
+obj/
+.vs/
+.idea/
+*.user
+*.suo
+*.cache
 *.log
-.DS_Store
-dist/_snap_tmp.html
+TestResults/
+publish/
+artifacts/
+
+## Local secrets & runtime data
+appsettings.Local.json
+*.bak
+*.sha256
+*.mdf
+*.ldf
+logs/
+backups/
+backups-mirror/
+exports/
