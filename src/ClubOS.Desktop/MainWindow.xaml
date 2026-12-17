@@ -4,7 +4,6 @@
         xmlns:blazor="clr-namespace:Microsoft.AspNetCore.Components.WebView.Wpf;assembly=Microsoft.AspNetCore.Components.WebView.Wpf"
         xmlns:components="clr-namespace:ClubOS.Desktop.Components"
         Title="ALPHA FITNESS GYM | باشگاه بدنسازی آلفا"
-        Icon="pack://application:,,,/Assets/alpha-icon.ico"
         Height="860"
         Width="1440"
         MinHeight="680"

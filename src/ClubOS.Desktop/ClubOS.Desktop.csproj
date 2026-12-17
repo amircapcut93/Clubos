@@ -8,10 +8,13 @@
     <UseWPF>true</UseWPF>
     <RootNamespace>ClubOS.Desktop</RootNamespace>
     <EnableDefaultCssItems>true</EnableDefaultCssItems>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="Exists('Assets\alpha-icon.ico')">
     <ApplicationIcon>Assets\alpha-icon.ico</ApplicationIcon>
   </PropertyGroup>
 
-  <ItemGroup>
+  <ItemGroup Condition="Exists('Assets\alpha-icon.ico')">
     <Resource Include="Assets\alpha-icon.ico" />
   </ItemGroup>
 

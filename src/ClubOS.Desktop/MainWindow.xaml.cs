@@ -28,6 +28,11 @@ public partial class MainWindow : Window
         Resources.Add("services", provider);
 
         InitializeComponent();
+        try
+        {
+            Icon = new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/Assets/alpha-icon.ico"));
+        }
+        catch { }
         SourceInitialized += (_, _) => EnableWindows11DarkTitleBar();
         Loaded += async (_, _) =>
         {
