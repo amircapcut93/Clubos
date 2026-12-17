@@ -1,9 +1,12 @@
 import React, { useState } from 'react';
 import { Fingerprint, Check, Shield, UserPlus, Sparkles } from 'lucide-react';
+import type { RuntimeModulesConfig } from '../types/clubos';
+import { DEFAULT_MODULES_CONFIG } from '../types/clubos';
 import { faNum } from '../api/client';
 import { cn } from '../utils/cn';
 
 interface Props {
+  plansConfig?: RuntimeModulesConfig['plans'];
   onCreateMember: (payload: {
     fullName: string;
     phone: string;
@@ -17,29 +20,32 @@ interface Props {
   }) => Promise<void>;
 }
 
-export const NewMemberPage: React.FC<Props> = ({ onCreateMember }) => {
+export const NewMemberPage: React.FC<Props> = ({ plansConfig, onCreateMember }) => {
+  const cfg = plansConfig || DEFAULT_MODULES_CONFIG.plans;
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
   const [nationalCode, setNationalCode] = useState('');
   const [gender, setGender] = useState<'آقا' | 'خانم'>('آقا');
   const [plan, setPlan] = useState<'daily' | '3days'>('daily');
   const [hasInsurance, setHasInsurance] = useState(false);
-  const [paidAmount, setPaidAmount] = useState(2500000);
+  const [paidAmount, setPaidAmount] = useState(cfg.dailyPriceToman);
   const [asDiscount, setAsDiscount] = useState(false);
   const [fingers, setFingers] = useState([true, false, false]);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
-  const planPrice = plan === 'daily' ? 2500000 : 2000000;
-  const planName = plan === 'daily' ? 'بدنسازی هر روز' : 'بدنسازی ۳ روز در هفته';
-  const total = planPrice + (hasInsurance ? 210000 : 0);
+  const planPrice = plan === 'daily' ? cfg.dailyPriceToman : cfg.threeDaysPriceToman;
+  const planName = plan === 'daily' ? cfg.dailyTitle : cfg.threeDaysTitle;
+  const total = planPrice + (hasInsurance ? cfg.insurancePriceToman : 0);
   const diff = Math.max(0, total - paidAmount);
   const enrolledCount = fingers.filter(Boolean).length;
   const initials = fullName.trim().slice(0, 2) || 'آلفا';
 
   const selectPlan = (nextPlan: 'daily' | '3days') => {
     setPlan(nextPlan);
-    const nextTotal = (nextPlan === 'daily' ? 2500000 : 2000000) + (hasInsurance ? 210000 : 0);
+    const nextTotal =
+      (nextPlan === 'daily' ? cfg.dailyPriceToman : cfg.threeDaysPriceToman) +
+      (hasInsurance ? cfg.insurancePriceToman : 0);
     setPaidAmount(nextTotal);
     setAsDiscount(false);
   };
@@ -47,7 +53,7 @@ export const NewMemberPage: React.FC<Props> = ({ onCreateMember }) => {
   const toggleInsurance = () => {
     setHasInsurance((prev) => {
       const next = !prev;
-      setPaidAmount(planPrice + (next ? 210000 : 0));
+      setPaidAmount(planPrice + (next ? cfg.insurancePriceToman : 0));
       return next;
     });
   };
@@ -221,13 +227,13 @@ export const NewMemberPage: React.FC<Props> = ({ onCreateMember }) => {
                 )}
               >
                 <div className="flex items-center justify-between">
-                  <span className="font-black text-[13.5px]">بدنسازی هر روز</span>
+                  <span className="font-black text-[13.5px]">{cfg.dailyTitle}</span>
                   <span className="text-[11px] px-2 py-0.5 rounded-full bg-club-primary/15 text-club-primary font-bold tnum">
-                    ۲۶ جلسه
+                    {faNum(cfg.dailySessions)} جلسه
                   </span>
                 </div>
                 <div className="text-[15px] font-black text-club-primary mt-2 tnum">
-                  ۲٬۵۰۰٬۰۰۰ تومان
+                  {faNum(cfg.dailyPriceToman)} تومان
                 </div>
               </button>
 
@@ -242,13 +248,13 @@ export const NewMemberPage: React.FC<Props> = ({ onCreateMember }) => {
                 )}
               >
                 <div className="flex items-center justify-between">
-                  <span className="font-black text-[13.5px]">بدنسازی ۳ روز در هفته</span>
+                  <span className="font-black text-[13.5px]">{cfg.threeDaysTitle}</span>
                   <span className="text-[11px] px-2 py-0.5 rounded-full bg-club-surface2 text-club-muted font-bold tnum">
-                    ۱۲ جلسه
+                    {faNum(cfg.threeDaysSessions)} جلسه
                   </span>
                 </div>
                 <div className="text-[15px] font-black text-club-secondary mt-2 tnum">
-                  ۲٬۰۰۰٬۰۰۰ تومان
+                  {faNum(cfg.threeDaysPriceToman)} تومان
                 </div>
               </button>
             </div>
@@ -268,7 +274,7 @@ export const NewMemberPage: React.FC<Props> = ({ onCreateMember }) => {
                 <Shield className="w-4 h-4 text-sky-400 shrink-0" />
                 <div>
                   <div className="text-[12.5px] font-extrabold text-sky-400 tnum">
-                    بیمه ورزشی ۱ ساله (+۲۱۰٬۰۰۰ تومان)
+                    بیمه ورزشی ۱ ساله (+{faNum(cfg.insurancePriceToman)} تومان)
                   </div>
                   <div className="text-[11px] text-club-muted">
                     ثبت تاریخ شروع امروز با اعتبار ۱۲ ماهه خودکار
@@ -409,7 +415,7 @@ export const NewMemberPage: React.FC<Props> = ({ onCreateMember }) => {
                     {fullName.trim() || 'نام عضو جدید'}
                   </div>
                   <div className="text-[11px] text-zinc-400 mt-0.5 tnum">
-                    {planName} ({plan === 'daily' ? '۲۶ جلسه' : '۱۲ جلسه'}) •{' '}
+                    {planName} ({faNum(plan === 'daily' ? cfg.dailySessions : cfg.threeDaysSessions)} جلسه) •{' '}
                     {hasInsurance ? 'بیمه ۱ ساله' : 'بدون بیمه'}
                   </div>
                 </div>

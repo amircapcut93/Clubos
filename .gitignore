@@ -23,3 +23,5 @@ backups-mirror/
 exports/
 node_modules/
 src/ClubOS.WebUI/node_modules/
+publish/
+installer/Output/

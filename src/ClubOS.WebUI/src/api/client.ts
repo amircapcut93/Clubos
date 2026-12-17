@@ -1,4 +1,13 @@
-import type { BootstrapData, Locker, LockerStatus, Member, BackupItem } from '../types/clubos';
+import type {
+  BootstrapData,
+  Locker,
+  LockerStatus,
+  Member,
+  BackupItem,
+  RuntimeModulesConfig,
+  RouteKey,
+} from '../types/clubos';
+import { DEFAULT_MODULES_CONFIG } from '../types/clubos';
 
 const API_BASE =
   typeof window !== 'undefined' && window.location.protocol.startsWith('http')
@@ -180,6 +189,34 @@ export async function fetchBootstrap(): Promise<BootstrapData> {
       typeof x === 'string' ? x : `[${x.time || ''}] ${x.message || ''}`
     ),
   };
+}
+
+export async function fetchRuntimeConfig(): Promise<RuntimeModulesConfig> {
+  try {
+    const res = await fetch(`./custom/modules.json?t=${Date.now()}`);
+    if (!res.ok) return DEFAULT_MODULES_CONFIG;
+    const raw = await res.json();
+    const validKeys = new Set<RouteKey>(DEFAULT_MODULES_CONFIG.enabledRoutes);
+    const enabled = Array.isArray(raw?.enabledRoutes)
+      ? raw.enabledRoutes.filter((r: unknown): r is RouteKey => typeof r === 'string' && validKeys.has(r as RouteKey))
+      : DEFAULT_MODULES_CONFIG.enabledRoutes;
+    return {
+      clubTitle: typeof raw?.clubTitle === 'string' && raw.clubTitle.trim() ? raw.clubTitle.trim() : DEFAULT_MODULES_CONFIG.clubTitle,
+      instagram: typeof raw?.instagram === 'string' && raw.instagram.trim() ? raw.instagram.trim() : DEFAULT_MODULES_CONFIG.instagram,
+      enabledRoutes: enabled.length > 0 ? enabled : DEFAULT_MODULES_CONFIG.enabledRoutes,
+      plans: {
+        dailyTitle: raw?.plans?.dailyTitle || DEFAULT_MODULES_CONFIG.plans.dailyTitle,
+        dailyPriceToman: Number(raw?.plans?.dailyPriceToman) > 0 ? Number(raw.plans.dailyPriceToman) : DEFAULT_MODULES_CONFIG.plans.dailyPriceToman,
+        dailySessions: Number(raw?.plans?.dailySessions) > 0 ? Number(raw.plans.dailySessions) : DEFAULT_MODULES_CONFIG.plans.dailySessions,
+        threeDaysTitle: raw?.plans?.threeDaysTitle || DEFAULT_MODULES_CONFIG.plans.threeDaysTitle,
+        threeDaysPriceToman: Number(raw?.plans?.threeDaysPriceToman) > 0 ? Number(raw.plans.threeDaysPriceToman) : DEFAULT_MODULES_CONFIG.plans.threeDaysPriceToman,
+        threeDaysSessions: Number(raw?.plans?.threeDaysSessions) > 0 ? Number(raw.plans.threeDaysSessions) : DEFAULT_MODULES_CONFIG.plans.threeDaysSessions,
+        insurancePriceToman: Number(raw?.plans?.insurancePriceToman) >= 0 ? Number(raw.plans.insurancePriceToman) : DEFAULT_MODULES_CONFIG.plans.insurancePriceToman,
+      },
+    };
+  } catch {
+    return DEFAULT_MODULES_CONFIG;
+  }
 }
 
 export async function callMcp(method: string, params: Record<string, unknown> = {}) {

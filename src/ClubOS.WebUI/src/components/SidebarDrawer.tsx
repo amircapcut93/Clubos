@@ -23,6 +23,9 @@ interface SidebarDrawerProps {
   onNavigate: (r: RouteKey) => void;
   occupiedCount: number;
   membersCount: number;
+  enabledRoutes?: RouteKey[];
+  clubTitle?: string;
+  instagram?: string;
 }
 
 export const NAV_ITEMS: {
@@ -48,7 +51,13 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
   onNavigate,
   occupiedCount,
   membersCount,
+  enabledRoutes,
+  clubTitle,
+  instagram,
 }) => {
+  const visibleItems = enabledRoutes
+    ? NAV_ITEMS.filter((it) => enabledRoutes.includes(it.key))
+    : NAV_ITEMS;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && open) onClose();
@@ -88,8 +97,8 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
                     <img src="branding/alpha-logo.svg" alt="ALPHA" className="w-6 h-6 object-contain" />
                   </div>
                   <div className="min-w-0">
-                    <div className="font-black text-[13.5px] tracking-tight truncate">ALPHA FITNESS GYM</div>
-                    <div dir="ltr" className="text-[11px] font-bold text-club-primary font-mono text-right">@alpha_gymmmm</div>
+                    <div className="font-black text-[13.5px] tracking-tight truncate">{clubTitle || 'ALPHA FITNESS GYM'}</div>
+                    <div dir="ltr" className="text-[11px] font-bold text-club-primary font-mono text-right">{instagram || '@alpha_gymmmm'}</div>
                   </div>
                 </div>
                 <button
@@ -104,7 +113,7 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
 
               {/* Navigation Items */}
               <nav className="p-3 flex flex-col gap-1 overflow-y-auto">
-                {NAV_ITEMS.map((item) => {
+                {visibleItems.map((item) => {
                   const Icon = item.icon;
                   const active = route === item.key;
                   const badge =

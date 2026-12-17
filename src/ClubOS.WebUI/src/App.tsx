@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import type { BootstrapData, Locker, RouteKey } from './types/clubos';
-import { SKINS } from './types/clubos';
-import { apiPost, fetchBootstrap } from './api/client';
+import type { BootstrapData, Locker, RouteKey, RuntimeModulesConfig } from './types/clubos';
+import { DEFAULT_MODULES_CONFIG, SKINS } from './types/clubos';
+import { apiPost, fetchBootstrap, fetchRuntimeConfig } from './api/client';
 import { SidebarDrawer } from './components/SidebarDrawer';
 import { TopBar } from './components/TopBar';
 import { CheckinModal } from './components/CheckinModal';
@@ -47,6 +47,7 @@ export const App: React.FC = () => {
   const [toast, setToast] = useState<string | null>(null);
   const [busyLocker, setBusyLocker] = useState<number | null>(null);
   const [connLost, setConnLost] = useState(false);
+  const [modulesConfig, setModulesConfig] = useState<RuntimeModulesConfig>(DEFAULT_MODULES_CONFIG);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -70,6 +71,7 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     refresh();
+    fetchRuntimeConfig().then(setModulesConfig).catch(() => {});
     window.__CLUBOS_NAV__ = (r) => {
       setRoute(r);
       setMenuOpen(false);
@@ -199,6 +201,9 @@ export const App: React.FC = () => {
         onNavigate={setRoute}
         occupiedCount={occupiedCount}
         membersCount={data.members.length}
+        enabledRoutes={modulesConfig.enabledRoutes}
+        clubTitle={modulesConfig.clubTitle}
+        instagram={modulesConfig.instagram}
       />
 
       {/* Single-Line Top Command Bar */}
@@ -207,6 +212,8 @@ export const App: React.FC = () => {
         members={data.members}
         lockers={data.lockers}
         isDark={activeSkinMeta.dark}
+        clubTitle={modulesConfig.clubTitle}
+        showNewMemberShortcut={modulesConfig.enabledRoutes.includes('newmember')}
         onOpenMenu={() => setMenuOpen(true)}
         onToggleTheme={toggleTheme}
         onJumpMember={(id) => {
@@ -320,6 +327,7 @@ export const App: React.FC = () => {
             )}
             {route === 'newmember' && (
               <NewMemberPage
+                plansConfig={modulesConfig.plans}
                 onCreateMember={async (payload) => {
                   const r = await apiPost('/api/members', payload);
                   showToast(r.message || 'عضو جدید ثبت شد');

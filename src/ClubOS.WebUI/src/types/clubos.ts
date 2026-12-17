@@ -8,6 +8,45 @@ export type RouteKey =
   | 'migration'
   | 'settings';
 
+export interface RuntimeModulesConfig {
+  clubTitle: string;
+  instagram: string;
+  enabledRoutes: RouteKey[];
+  plans: {
+    dailyTitle: string;
+    dailyPriceToman: number;
+    dailySessions: number;
+    threeDaysTitle: string;
+    threeDaysPriceToman: number;
+    threeDaysSessions: number;
+    insurancePriceToman: number;
+  };
+}
+
+export const DEFAULT_MODULES_CONFIG: RuntimeModulesConfig = {
+  clubTitle: 'ALPHA FITNESS GYM',
+  instagram: '@alpha_gymmmm',
+  enabledRoutes: [
+    'dashboard',
+    'members',
+    'newmember',
+    'reports',
+    'assistant',
+    'devices',
+    'migration',
+    'settings',
+  ],
+  plans: {
+    dailyTitle: 'بدنسازی هر روز',
+    dailyPriceToman: 2500000,
+    dailySessions: 26,
+    threeDaysTitle: 'بدنسازی ۳ روز در هفته',
+    threeDaysPriceToman: 2000000,
+    threeDaysSessions: 12,
+    insurancePriceToman: 210000,
+  },
+};
+
 export type LockerStatus = 'Available' | 'Occupied' | 'Overdue' | 'Reserved' | 'Disabled';
 
 export interface Locker {

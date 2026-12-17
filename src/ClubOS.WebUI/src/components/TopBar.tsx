@@ -18,6 +18,8 @@ interface TopBarProps {
   members: Member[];
   lockers: Locker[];
   isDark: boolean;
+  clubTitle?: string;
+  showNewMemberShortcut?: boolean;
   onOpenMenu: () => void;
   onToggleTheme: () => void;
   onJumpMember: (id: number) => void;
@@ -31,6 +33,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   members,
   lockers,
   isDark,
+  clubTitle,
+  showNewMemberShortcut = true,
   onOpenMenu,
   onToggleTheme,
   onJumpMember,
@@ -114,7 +118,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               <img src="branding/alpha-logo.svg" alt="ALPHA" className="w-5 h-5 object-contain" />
             </div>
             <div className="hidden sm:flex items-center gap-2">
-              <span className="font-black text-[13px] tracking-tight">ALPHA FITNESS GYM</span>
+              <span className="font-black text-[13px] tracking-tight">{clubTitle || 'ALPHA FITNESS GYM'}</span>
               <span className="text-club-borderStrong">/</span>
               <span className="text-[12px] font-bold text-club-primary">{currentNav.label}</span>
             </div>
@@ -241,14 +245,16 @@ export const TopBar: React.FC<TopBarProps> = ({
             )}
           </div>
 
-          <button
-            type="button"
-            onClick={() => onNavigate('newmember')}
-            className="hidden sm:inline-flex items-center gap-1.5 h-9 px-3 rounded-xl bg-club-primary/15 border border-club-primary/35 text-club-primary hover:bg-club-primary/25 text-[11.5px] font-extrabold transition-colors"
-          >
-            <UserPlus className="w-3.5 h-3.5" />
-            <span>عضو جدید</span>
-          </button>
+          {showNewMemberShortcut && (
+            <button
+              type="button"
+              onClick={() => onNavigate('newmember')}
+              className="hidden sm:inline-flex items-center gap-1.5 h-9 px-3 rounded-xl bg-club-primary/15 border border-club-primary/35 text-club-primary hover:bg-club-primary/25 text-[11.5px] font-extrabold transition-colors"
+            >
+              <UserPlus className="w-3.5 h-3.5" />
+              <span>عضو جدید</span>
+            </button>
+          )}
 
           <button
             type="button"
