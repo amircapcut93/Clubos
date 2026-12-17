@@ -130,6 +130,7 @@ export interface BootstrapData {
 export interface LiveCheckInSheet {
   isAllowed: boolean;
   isGraceActive: boolean;
+  actionType?: 'checkin' | 'checkout' | 'blocked';
   memberId?: number | null;
   memberCode: string;
   fullName: string;
@@ -141,6 +142,7 @@ export interface LiveCheckInSheet {
   totalSessions: number;
   subscriptionEndJalali: string;
   debtToman: number;
+  hasInsurance?: boolean;
   assignedLockerNumber?: number | null;
   scannedAt: string;
   totalGraceDaysHistory: number;

@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import type { BootstrapData, LiveCheckInSheet, Locker, RouteKey, RuntimeModulesConfig } from './types/clubos';
 import { DEFAULT_MODULES_CONFIG, SKINS } from './types/clubos';
-import { apiGet, apiPost, fetchBootstrap, fetchRuntimeConfig } from './api/client';
+import { apiGet, apiPost, faNum, fetchBootstrap, fetchRuntimeConfig } from './api/client';
 import { SidebarDrawer } from './components/SidebarDrawer';
 import { TopBar } from './components/TopBar';
 import { CheckinModal } from './components/CheckinModal';
@@ -42,12 +42,11 @@ export const App: React.FC = () => {
   });
   const [settingsTab, setSettingsTab] = useState<SettingsTabKey>(() => {
     const params = new URLSearchParams(window.location.search);
-    return params.get('tab') === 'hardware' ? 'hardware' : 'appearance';
+    return params.get('tab') === 'appearance' ? 'appearance' : 'hardware';
   });
   const [menuOpen, setMenuOpen] = useState(false);
   const [selectedMemberId, setSelectedMemberId] = useState<number | null>(null);
   const [highlightLocker, setHighlightLocker] = useState<number | null>(null);
-  const [popupMode, setPopupMode] = useState<'allowed' | 'blocked' | null>(null);
   const [liveSheet, setLiveSheet] = useState<LiveCheckInSheet | null>(null);
   const [toast, setToast] = useState<{ text: string; kind: 'ok' | 'err' } | null>(null);
   const [busyLocker, setBusyLocker] = useState<number | null>(null);
@@ -194,20 +193,79 @@ export const App: React.FC = () => {
     refresh();
   };
 
+  const openTestSimulation = (mode: 'allowed' | 'blocked') => {
+    const nowFa = new Date().toLocaleTimeString('fa-IR', { hour12: false });
+    if (mode === 'allowed') {
+      const m = data.members.find((x) => x.status === 'Active') || data.members[0];
+      const freeLocker = data.lockers.find((l) => l.status === 'Available')?.number ?? 12;
+      setLiveSheet({
+        isAllowed: true,
+        isGraceActive: false,
+        actionType: 'checkin',
+        memberId: m?.id ?? null,
+        memberCode: m?.memberCode || 'M-01042',
+        fullName: m?.fullName || 'امیرحسین کریمی',
+        phoneNumber: m?.phone || '09123456789',
+        fingerprintSlotId: 42,
+        terminalName: 'ترمینال ورودی (.۱۰۱)',
+        planTitle: m?.planName || 'بدنسازی هر روز',
+        remainingSessions: m ? m.sessionsRemaining : 18,
+        totalSessions: m ? m.sessionsTotal : 26,
+        subscriptionEndJalali: m?.expiryShamsi || '۱۴۰۵/۱۰/۲۰',
+        debtToman: m ? m.debtAmount : 0,
+        hasInsurance: m ? m.hasInsurance : true,
+        assignedLockerNumber: freeLocker,
+        scannedAt: nowFa,
+        totalGraceDaysHistory: m ? m.graceDaysUsed : 0,
+        statusHeadline: `ورود مجاز • کمد ${faNum(freeLocker)} باز شد`,
+        autoDismissSeconds: 6,
+      });
+    } else {
+      const m = data.members.find((x) => x.status === 'Expired') || data.members[0];
+      setLiveSheet({
+        isAllowed: false,
+        isGraceActive: false,
+        actionType: 'blocked',
+        memberId: m?.id ?? null,
+        memberCode: m?.memberCode || 'M-01108',
+        fullName: m?.fullName || 'سعید رضایی',
+        phoneNumber: m?.phone || '09352204411',
+        fingerprintSlotId: 108,
+        terminalName: 'ترمینال ورودی (.۱۰۱)',
+        planTitle: m?.planName || 'بدنسازی ۳ روز در هفته',
+        remainingSessions: m ? m.sessionsRemaining : 0,
+        totalSessions: m ? m.sessionsTotal : 12,
+        subscriptionEndJalali: m?.expiryShamsi || '۱۴۰۵/۰۹/۲۰',
+        debtToman: m ? m.debtAmount : 1500000,
+        hasInsurance: m ? m.hasInsurance : false,
+        assignedLockerNumber: null,
+        scannedAt: nowFa,
+        totalGraceDaysHistory: m ? m.graceDaysUsed : 1,
+        statusHeadline: 'ورود مسدود — شهریه یا جلسات به پایان رسیده است',
+        autoDismissSeconds: 6,
+      });
+    }
+  };
+
   const toggleCheckin = async (l: Locker, memberId?: number) => {
     if (busyLocker === l.number) return;
     setBusyLocker(l.number);
     try {
       const isOcc = l.status === 'Occupied' || l.status === 'Overdue';
       if (isOcc) {
-        const r = await apiPost(`/api/lockers/${l.number}/checkout`);
+        const r = await apiPost<{ ok: boolean; message?: string; sheet?: LiveCheckInSheet }>(`/api/lockers/${l.number}/checkout`);
         showToast(r.message || `خروج ثبت و شماره ${l.number} آزاد شد`);
+        if (r.sheet) setLiveSheet(r.sheet);
       } else {
-        const r = await apiPost(`/api/lockers/${l.number}/checkin`, memberId ? { memberId } : {});
+        const r = await apiPost<{ ok: boolean; message?: string; sheet?: LiveCheckInSheet }>(
+          `/api/lockers/${l.number}/checkin`,
+          memberId ? { memberId } : {}
+        );
         showToast(r.message || `ورود روی شماره ${l.number} ثبت شد`);
+        if (r.sheet) setLiveSheet(r.sheet);
       }
     } catch (e: any) {
-      showToast(e?.message || 'خطا در ثبت تردد');
+      showToast(e?.message || 'خطا در ثبت تردد', 'err');
     } finally {
       setBusyLocker(null);
     }
@@ -283,7 +341,7 @@ export const App: React.FC = () => {
           setRoute('dashboard');
           setTimeout(() => setHighlightLocker(null), 3000);
         }}
-        onTestPopup={(m) => setPopupMode(m)}
+        onTestPopup={openTestSimulation}
         onNavigate={setRoute}
       />
 
@@ -446,10 +504,35 @@ export const App: React.FC = () => {
       </main>
 
       <CheckinModal
-        mode={popupMode}
-        liveSheet={liveSheet}
+        sheet={liveSheet}
+        onOpenLocker={(lockerNum) => openRelay(lockerNum)}
+        onViewMember={(id) => {
+          setSelectedMemberId(id);
+          setRoute('members');
+        }}
+        onGrantGrace={async (memberId, days) => {
+          try {
+            const r = await apiPost(`/api/members/${memberId}/grace`, { days });
+            showToast(r.message || `${days} روز مهلت موقت ثبت شد`);
+            setLiveSheet((cur) =>
+              cur
+                ? {
+                    ...cur,
+                    isAllowed: true,
+                    isGraceActive: true,
+                    actionType: 'checkin',
+                    remainingSessions: Math.max(1, days),
+                    totalGraceDaysHistory: cur.totalGraceDaysHistory + days,
+                    statusHeadline: `مهلت ${days} روزه ثبت شد و مجوز ورود صادر گردید`,
+                  }
+                : null
+            );
+            refresh();
+          } catch (e: any) {
+            showToast(e?.message || 'خطا در ثبت مهلت موقت', 'err');
+          }
+        }}
         onClose={() => {
-          setPopupMode(null);
           if (liveSheet) {
             setLiveSheet(null);
             apiPost('/api/checkin/dismiss').catch(() => {});

@@ -261,8 +261,23 @@ public sealed class ClubOsWebApiRouter
                         }, JsonOpts));
 
                     case "checkout":
+                        var beforeTiles = await reception.GetAllLockerTilesAsync(ct).ConfigureAwait(false);
+                        var beforeTile = beforeTiles.FirstOrDefault(t => t.LockerNumber == lockerNum);
+                        var departingMemberId = beforeTile?.AssignedMemberId ?? 0;
                         var co = await reception.CheckOutLockerAsync(lockerNum, ct).ConfigureAwait(false);
-                        return (200, JsonSerializer.Serialize(new { ok = co, message = co ? $"خروج ثبت و کمد {lockerNum} آزاد شد." : "این کمد اشغال نیست." }, JsonOpts));
+                        object? coSheet = null;
+                        if (co && departingMemberId > 0)
+                        {
+                            var coFile = await reception.GetMemberFileAsync(departingMemberId, ct).ConfigureAwait(false);
+                            if (coFile is not null)
+                                coSheet = BuildMemberSheetPayload(coFile, lockerNum, isCheckout: true);
+                        }
+                        return (200, JsonSerializer.Serialize(new
+                        {
+                            ok = co,
+                            message = co ? $"خروج ثبت و کمد {lockerNum} آزاد شد." : "این کمد اشغال نیست.",
+                            sheet = coSheet
+                        }, JsonOpts));
 
                     case "checkin":
                         var reqObj = ParseObj(body);
@@ -280,7 +295,16 @@ public sealed class ClubOsWebApiRouter
                         if (memberId <= 0)
                             return (400, """{"ok":false,"message":"ابتدا حداقل یک عضو ثبت کنید تا تردد روی کمد ثبت شود."}""");
                         await reception.CheckInMemberToLockerAsync(lockerNum, memberId, ct).ConfigureAwait(false);
-                        return (200, JsonSerializer.Serialize(new { ok = true, message = $"ورود عضو روی کمد {lockerNum} ثبت شد." }, JsonOpts));
+                        var ciFile = await reception.GetMemberFileAsync(memberId, ct).ConfigureAwait(false);
+                        var ciSheet = ciFile is not null ? BuildMemberSheetPayload(ciFile, lockerNum, isCheckout: false) : null;
+                        return (200, JsonSerializer.Serialize(new
+                        {
+                            ok = true,
+                            message = ciFile is not null
+                                ? $"ورود {ciFile.FullName} روی کمد {lockerNum} ثبت شد."
+                                : $"ورود عضو روی کمد {lockerNum} ثبت شد.",
+                            sheet = ciSheet
+                        }, JsonOpts));
 
                     case "toggle":
                         var tiles = await reception.GetAllLockerTilesAsync(ct).ConfigureAwait(false);
@@ -804,6 +828,42 @@ public sealed class ClubOsWebApiRouter
         {
             return (400, JsonSerializer.Serialize(new { ok = false, message = ex.Message, error = ex.Message }, JsonOpts));
         }
+    }
+
+    private static object BuildMemberSheetPayload(MemberFileDto file, int lockerNum, bool isCheckout)
+    {
+        var latestSub = file.Subscriptions.FirstOrDefault();
+        var totalSessions = latestSub?.TotalSessions ?? 0;
+        var remaining = latestSub?.RemainingSessions ?? 0;
+        var endDate = latestSub?.EndDate ?? PersianDateHelper.TehranToday;
+        var planTitle = string.IsNullOrWhiteSpace(latestSub?.PlanTitle) ? "بدون اشتراک" : latestSub!.PlanTitle;
+        var insValid = PersianDateHelper.IsInsuranceValid(file.HasInsurance, file.InsuranceStartDate);
+
+        return new
+        {
+            isAllowed = !file.IsSubscriptionExpired || file.HasActiveGraceExtension || isCheckout,
+            isGraceActive = file.HasActiveGraceExtension,
+            actionType = isCheckout ? "checkout" : "checkin",
+            memberId = file.Id,
+            memberCode = file.MemberCode,
+            fullName = file.FullName,
+            phoneNumber = file.PhoneNumber ?? "-",
+            fingerprintSlotId = 0,
+            terminalName = "میز پذیرش",
+            planTitle,
+            remainingSessions = remaining,
+            totalSessions,
+            subscriptionEndJalali = PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDate(endDate)),
+            debtToman = file.TotalDebtIrr / 10,
+            hasInsurance = insValid,
+            assignedLockerNumber = lockerNum,
+            scannedAt = PersianDateHelper.ToPersianDigits(PersianDateHelper.TehranNow.ToString("HH:mm:ss")),
+            totalGraceDaysHistory = file.TotalGraceDaysTaken,
+            statusHeadline = PersianDateHelper.ToPersianDigits(isCheckout
+                ? $"خروج {file.FullName} ثبت شد • کمد {lockerNum} آزاد گردید"
+                : $"ورود {file.FullName} • کمد {lockerNum} تحویل شد"),
+            autoDismissSeconds = 6
+        };
     }
 
     private static JsonObject? ParseObj(string body)
