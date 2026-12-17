@@ -8,7 +8,12 @@
     <UseWPF>true</UseWPF>
     <RootNamespace>ClubOS.Desktop</RootNamespace>
     <EnableDefaultCssItems>true</EnableDefaultCssItems>
+    <ApplicationIcon>Assets\alpha-icon.ico</ApplicationIcon>
   </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\alpha-icon.ico" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\ClubOS.Core\ClubOS.Core.csproj" />

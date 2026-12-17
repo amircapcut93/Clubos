@@ -1,0 +1,33 @@
+/* ClubOS Skin: Obsidian Sport Orange (High-Contrast Gym Theme) */
+:root,
+body[data-skin="obsidian-orange"] {
+    --club-bg: #0D0D0F;
+    --club-surface: #16171C;
+    --club-surface-2: #1E2028;
+    --club-border: #2D303C;
+    --club-accent: #FF6B2C;
+    --club-secondary: #FBBF24;
+    --club-warning: #F59E0B;
+    --club-danger: #EF4444;
+    --club-text: #F8FAFC;
+    --club-muted: #A1A1AA;
+    --club-radius: 14px;
+}
+
+body[data-skin="obsidian-orange"] .clubos-panel,
+body[data-skin="obsidian-orange"] .reg-section-card,
+body[data-skin="obsidian-orange"] .report-chart-card {
+    background: linear-gradient(160deg, #181920 0%, #121318 100%) !important;
+    border-color: #2D303C !important;
+}
+
+body[data-skin="obsidian-orange"] .clubos-kpi-card {
+    background: linear-gradient(145deg, #1A1B23 0%, #14151B 100%) !important;
+    border-color: #2D303C !important;
+}
+
+body[data-skin="obsidian-orange"] .reg-hero,
+body[data-skin="obsidian-orange"] .settings-brand-hero {
+    background: linear-gradient(125deg, rgba(255, 107, 44, 0.16) 0%, #14151B 58%, rgba(251, 191, 36, 0.12) 100%) !important;
+    border-color: rgba(255, 107, 44, 0.45) !important;
+}

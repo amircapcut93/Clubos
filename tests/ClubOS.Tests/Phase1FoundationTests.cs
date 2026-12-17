@@ -307,11 +307,23 @@ public sealed class Phase1FoundationTests
         Assert.Single(await reception.SearchMembersAsync("علی کریمی"));
         Assert.Single(await reception.SearchMembersAsync("علي كريمي"));
 
+        // Discount toggle test: member pays less with Discount ON -> remaining becomes DiscountIrr and Debt = 0
+        await reception.AssignSubscriptionAsync(new AssignSubscriptionRequest(
+            arabicMember.Id, plans[1].Id, plans[1].PriceIrr - 3_000_000, 3_000_000, PaymentMethod.CardPos));
+        var arabicFile = await reception.GetMemberFileAsync(arabicMember.Id);
+        Assert.NotNull(arabicFile);
+        Assert.Equal(0, arabicFile!.TotalDebtIrr);
+        Assert.Equal(3_000_000, arabicFile.TotalDiscountIrr);
+
         // Comprehensive ReportsService real data + CSV export verification
         var reportsService = new ReportsService(factory);
         var report = await reportsService.GetComprehensiveReportAsync(ReportPeriod.Last30Days, allowSampleFallback: false);
         Assert.False(report.IsSampleData);
-        Assert.Equal(plans[0].PriceIrr + insuranceFeeIrr, report.TotalRevenueIrr);
+        Assert.Equal(plans[0].PriceIrr + insuranceFeeIrr + (plans[1].PriceIrr - 3_000_000), report.TotalRevenueIrr);
+        Assert.Equal(3_000_000, report.TotalDiscountIrr);
+        Assert.Equal(1, report.ActiveInsuranceCount);
+        Assert.NotNull(report.SportPlanSlices);
+        Assert.NotNull(report.InsuranceStatusSlices);
         Assert.Equal(2, report.TotalAttendances);
 
         var tempDir = Path.Combine(Path.GetTempPath(), $"clubos_export_{Guid.NewGuid():N}");
@@ -363,6 +375,10 @@ public sealed class Phase1FoundationTests
         Assert.Equal(6, await db.LockerBoards.CountAsync());
         Assert.Equal(84, await db.Lockers.CountAsync());
         Assert.Equal(2, await db.HardwareDevices.CountAsync());
+        var brand = await db.BrandProfiles.FirstOrDefaultAsync();
+        Assert.NotNull(brand);
+        Assert.Equal("ALPHA FITNESS GYM", brand!.ClubName);
+        Assert.Equal("branding/alpha-logo.svg", brand.LogoFilePath);
 
         // Real live verified SQL backup on isolated BORNA_TEST (CHECKSUM + RESTORE VERIFYONLY + SHA-256 + Mirror copy)
         var backupService = new SqlBackupService(connStr, factory, safety);

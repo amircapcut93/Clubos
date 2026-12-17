@@ -1,0 +1,28 @@
+/* ClubOS Skin: Midnight Luxury Gold */
+:root,
+body[data-skin="midnight-gold"] {
+    --club-bg: #070B14;
+    --club-surface: #0E1525;
+    --club-surface-2: #152038;
+    --club-border: #253352;
+    --club-accent: #EAB308;
+    --club-secondary: #38BDF8;
+    --club-warning: #F59E0B;
+    --club-danger: #F43F5E;
+    --club-text: #F8FAFC;
+    --club-muted: #94A3B8;
+    --club-radius: 18px;
+}
+
+body[data-skin="midnight-gold"] .clubos-panel,
+body[data-skin="midnight-gold"] .reg-section-card,
+body[data-skin="midnight-gold"] .report-chart-card {
+    background: linear-gradient(160deg, #10192D 0%, #0A101E 100%) !important;
+    border-color: rgba(234, 179, 8, 0.25) !important;
+}
+
+body[data-skin="midnight-gold"] .reg-hero,
+body[data-skin="midnight-gold"] .settings-brand-hero {
+    background: linear-gradient(125deg, rgba(234, 179, 8, 0.16) 0%, #0C1322 60%, rgba(148, 163, 184, 0.12) 100%) !important;
+    border-color: rgba(234, 179, 8, 0.45) !important;
+}

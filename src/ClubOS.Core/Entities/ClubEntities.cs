@@ -5,13 +5,14 @@ namespace ClubOS.Core.Entities;
 public sealed class BrandProfile
 {
     public int Id { get; set; }
-    public string ClubName { get; set; } = "باشگاه بدنسازی اختصاصی";
-    public string Subtitle { get; set; } = "سامانه هوشمند مدیریت اعضا، تردد و کمد";
+    public string ClubName { get; set; } = "ALPHA FITNESS GYM";
+    public string Subtitle { get; set; } = "باشگاه بدنسازی آلفا • سامانه هوشمند مدیریت اعضا و کمدها";
     public string PrimaryAccentHex { get; set; } = "#00E5A0";
     public string SecondaryAccentHex { get; set; } = "#38BDF8";
     public bool IsDarkModeDefault { get; set; } = true;
-    public string? LogoFilePath { get; set; }
-    public string ReceiptFooterText { get; set; } = "با آرزوی سلامتی و موفقیت در تمرین";
+    public string ActiveSkinKey { get; set; } = "alpha-dark";
+    public string? LogoFilePath { get; set; } = "branding/alpha-logo.svg";
+    public string ReceiptFooterText { get; set; } = "ALPHA FITNESS GYM (@alpha_gymmmm) • با آرزوی سلامتی و تمرین پرانرژی";
     public int DefaultLockerOpenSeconds { get; set; } = 30;
     public int OverdueLockerAlertHours { get; set; } = 4;
     public int DoubleScanCooldownSeconds { get; set; } = 120;

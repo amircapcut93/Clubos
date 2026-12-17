@@ -4,31 +4,34 @@
 @inject ISnackbar Snackbar
 
 <MudStack Spacing="4">
-    <!-- Header + Controls -->
-    <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Wrap="Wrap.Wrap" Spacing="2">
+    <!-- Redesigned Executive Analytics Header -->
+    <div class="reg-hero">
         <MudStack Spacing="0">
-            <MudText Typo="Typo.h5" Style="font-weight:800;">گزارش‌های جامع و تحلیلی</MudText>
-            <MudText Typo="Typo.body2" Style="color:#94A3B8;">
-                تحلیل گرافیکی و تعاملی درآمد، ساعات اوج شلوغی، وضعیت اعضا، مهلت‌های موقت و عملکرد کمدها
+            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                <MudIcon Icon="@Icons.Material.Filled.Insights" Color="Color.Primary" Size="Size.Medium" />
+                <MudText Typo="Typo.h5" Style="font-weight:900;">مرکز گزارش‌های جامع ALPHA FITNESS GYM</MudText>
+            </MudStack>
+            <MudText Typo="Typo.caption" Style="color:#94A3B8;">
+                تحلیل زنده درآمد، تخفیف‌ها، مانده بدهی، بیمه ۱ ساله ورزشی، تفکیک دو رشته بدنسازی، کمدهای رزروی و ساعات شلوغی (به‌وقت تهران)
             </MudText>
         </MudStack>
 
         <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Wrap="Wrap.Wrap">
-            <MudSwitch @bind-Value="_allowSampleFallback" @bind-Value:after="LoadAsync" Color="Color.Secondary" Label="نمایش نمونه هنگام خالی بودن DB" />
+            <MudSwitch @bind-Value="_allowSampleFallback" @bind-Value:after="LoadAsync" Color="Color.Secondary" Label="پیش‌نمایش نمونه هنگام خالی بودن DB" />
             <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Download" OnClick="ExportCsvAsync" Disabled="@(_report is null)">
-                خروجی اکسل (CSV)
+                خروجی اکسل کامل (CSV)
             </MudButton>
         </MudStack>
-    </MudStack>
+    </div>
 
-    <!-- Period & Category Filter Bar -->
-    <MudPaper Class="pa-4 clubos-panel">
+    <!-- Period & 6-Category Smart Filter Bar -->
+    <MudPaper Class="pa-3 clubos-panel">
         <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Wrap="Wrap.Wrap" Spacing="2">
             <MudStack Row="true" Spacing="1" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center">
-                <MudText Typo="Typo.caption" Style="color:#94A3B8;" Class="ml-1">بازه زمانی:</MudText>
+                <MudText Typo="Typo.caption" Style="color:#94A3B8;" Class="ml-1">بازه:</MudText>
                 @foreach (var p in PeriodOptions)
                 {
-                    <MudChip T="string"
+                    <MudChip T="string" Size="Size.Small"
                              Color="@(_period == p.Period ? Color.Primary : Color.Default)"
                              Variant="@(_period == p.Period ? Variant.Filled : Variant.Outlined)"
                              OnClick="() => SelectPeriodAsync(p.Period)">
@@ -38,10 +41,11 @@
             </MudStack>
 
             <MudStack Row="true" Spacing="1" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center">
-                <MudChip T="string" Color="@(_section == "all" ? Color.Info : Color.Default)" Variant="@(_section == "all" ? Variant.Filled : Variant.Outlined)" OnClick="@(() => _section = "all")">نمای جامع</MudChip>
-                <MudChip T="string" Color="@(_section == "finance" ? Color.Info : Color.Default)" Variant="@(_section == "finance" ? Variant.Filled : Variant.Outlined)" OnClick="@(() => _section = "finance")">مالی</MudChip>
-                <MudChip T="string" Color="@(_section == "traffic" ? Color.Info : Color.Default)" Variant="@(_section == "traffic" ? Variant.Filled : Variant.Outlined)" OnClick="@(() => _section = "traffic")">تردد</MudChip>
-                <MudChip T="string" Color="@(_section == "lockers" ? Color.Info : Color.Default)" Variant="@(_section == "lockers" ? Variant.Filled : Variant.Outlined)" OnClick="@(() => _section = "lockers")">کمدها</MudChip>
+                <MudChip T="string" Size="Size.Small" Color="@(_section == "all" ? Color.Info : Color.Default)" Variant="@(_section == "all" ? Variant.Filled : Variant.Outlined)" OnClick="@(() => _section = "all")">نمای جامع</MudChip>
+                <MudChip T="string" Size="Size.Small" Color="@(_section == "finance" ? Color.Info : Color.Default)" Variant="@(_section == "finance" ? Variant.Filled : Variant.Outlined)" OnClick="@(() => _section = "finance")">مالی و تخفیف</MudChip>
+                <MudChip T="string" Size="Size.Small" Color="@(_section == "insurance" ? Color.Info : Color.Default)" Variant="@(_section == "insurance" ? Variant.Filled : Variant.Outlined)" OnClick="@(() => _section = "insurance")">بیمه و رشته‌ها</MudChip>
+                <MudChip T="string" Size="Size.Small" Color="@(_section == "traffic" ? Color.Info : Color.Default)" Variant="@(_section == "traffic" ? Variant.Filled : Variant.Outlined)" OnClick="@(() => _section = "traffic")">تردد</MudChip>
+                <MudChip T="string" Size="Size.Small" Color="@(_section == "lockers" ? Color.Info : Color.Default)" Variant="@(_section == "lockers" ? Variant.Filled : Variant.Outlined)" OnClick="@(() => _section = "lockers")">کمدها و پیگیری</MudChip>
             </MudStack>
         </MudStack>
     </MudPaper>
@@ -55,74 +59,104 @@
         @if (_report.IsSampleData)
         {
             <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true" Icon="@Icons.Material.Filled.AutoGraph">
-                چون دیتابیس ایزوله هنوز خالی است، نمودارها با <strong>داده نمونه نمایشی</strong> رسم شده‌اند تا تمام قابلیت‌های تعاملی را بررسی کنید؛ با ثبت عضو/شهریه یا مهاجرت بکاپ واقعی، داده‌های زنده جایگزین می‌شوند.
+                دیتابیس ایزوله هنوز داده واقعی ندارد؛ نمودارها با <strong>داده نمونه باشگاه</strong> نمایش داده می‌شوند و با ثبت اعضا/شهریه یا مهاجرت بکاپ به‌طور خودکار زنده می‌شوند.
             </MudAlert>
         }
 
-        <!-- 4 Executive KPI Cards -->
+        <!-- 6 Executive KPI Cards (Financial, Discounts/Debt, Insurance, Traffic, Members/Grace, Lockers/Reserved) -->
         <MudGrid Spacing="3">
-            <MudItem xs="12" sm="6" md="3">
+            <MudItem xs="12" sm="6" lg="4">
                 <MudPaper Class="pa-4 clubos-kpi-card">
                     <MudStack Row="true" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center">
-                        <MudText Typo="Typo.caption" Style="color:#94A3B8;">درآمد بازه انتخابی</MudText>
+                        <MudText Typo="Typo.caption" Style="color:#94A3B8;">درآمد خالص دریافتی</MudText>
                         <MudIcon Icon="@Icons.Material.Filled.Payments" Color="Color.Primary" Size="Size.Small" />
                     </MudStack>
                     <MudText Typo="Typo.h5" Color="Color.Primary" Style="font-weight:900;" Class="mt-1">
                         @FormatToman(_report.TotalRevenueIrr)
                     </MudText>
                     <MudText Typo="Typo.caption" Style="color:#00E5A0;">
-                        @(_report.RevenueGrowthPercent > 0 ? $"+{PersianDateHelper.ToPersianDigits(_report.RevenueGrowthPercent.ToString("0.#"))}٪ نسبت به دوره قبل" : "بر اساس تراکنش‌های ثبت‌شده")
+                        @(_report.RevenueGrowthPercent > 0 ? $"+{PersianDateHelper.ToPersianDigits(_report.RevenueGrowthPercent.ToString("0.#"))}٪ نسبت به دوره قبل" : "مجموع دریافتی‌های ثبت‌شده")
                     </MudText>
                 </MudPaper>
             </MudItem>
 
-            <MudItem xs="12" sm="6" md="3">
+            <MudItem xs="12" sm="6" lg="4">
                 <MudPaper Class="pa-4 clubos-kpi-card">
                     <MudStack Row="true" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center">
-                        <MudText Typo="Typo.caption" Style="color:#94A3B8;">کل ترددها</MudText>
-                        <MudIcon Icon="@Icons.Material.Filled.DirectionsRun" Color="Color.Info" Size="Size.Small" />
+                        <MudText Typo="Typo.caption" Style="color:#94A3B8;">مانده بدهی و تخفیف‌های ثبت‌شده</MudText>
+                        <MudIcon Icon="@Icons.Material.Filled.Discount" Color="Color.Secondary" Size="Size.Small" />
+                    </MudStack>
+                    <MudText Typo="Typo.h5" Style="@(_report.TotalDebtIrr > 0 ? "color:#F87171; font-weight:900;" : "color:#00E5A0; font-weight:900;")" Class="mt-1">
+                        @FormatToman(_report.TotalDebtIrr)
+                    </MudText>
+                    <MudText Typo="Typo.caption" Style="color:#C084FC; font-weight:700;">
+                        کل تخفیف ثبت‌شده: @FormatToman(_report.TotalDiscountIrr)
+                    </MudText>
+                </MudPaper>
+            </MudItem>
+
+            <MudItem xs="12" sm="6" lg="4">
+                <MudPaper Class="pa-4 clubos-kpi-card">
+                    <MudStack Row="true" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center">
+                        <MudText Typo="Typo.caption" Style="color:#94A3B8;">وضعیت بیمه ورزشی (اعتبار ۱ ساله)</MudText>
+                        <MudIcon Icon="@Icons.Material.Filled.HealthAndSafety" Color="Color.Info" Size="Size.Small" />
                     </MudStack>
                     <MudText Typo="Typo.h5" Color="Color.Info" Style="font-weight:900;" Class="mt-1">
+                        @PersianDateHelper.ToPersianDigits(_report.ActiveInsuranceCount.ToString("N0")) عضو دارای بیمه
+                    </MudText>
+                    <MudText Typo="Typo.caption" Style="color:#F59E0B;">
+                        @PersianDateHelper.ToPersianDigits(_report.ExpiringInsuranceSoonCount.ToString()) نزدیک انقضا • @PersianDateHelper.ToPersianDigits(_report.ExpiredOrMissingInsuranceCount.ToString()) بدون بیمه/منقضی
+                    </MudText>
+                </MudPaper>
+            </MudItem>
+
+            <MudItem xs="12" sm="6" lg="4">
+                <MudPaper Class="pa-4 clubos-kpi-card">
+                    <MudStack Row="true" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center">
+                        <MudText Typo="Typo.caption" Style="color:#94A3B8;">ترددها و ساعت اوج شلوغی</MudText>
+                        <MudIcon Icon="@Icons.Material.Filled.DirectionsRun" Color="Color.Info" Size="Size.Small" />
+                    </MudStack>
+                    <MudText Typo="Typo.h5" Style="font-weight:900;" Class="mt-1">
                         @PersianDateHelper.ToPersianDigits(_report.TotalAttendances.ToString("N0")) ورود
                     </MudText>
                     <MudText Typo="Typo.caption" Style="color:#94A3B8;">
-                        میانگین روزانه: @PersianDateHelper.ToPersianDigits(_report.AverageDailyAttendances.ToString("N0")) نفر • اوج: @_report.PeakHourLabel
+                        میانگین روزانه: @PersianDateHelper.ToPersianDigits(_report.AverageDailyAttendances.ToString("N0")) • اوج: @_report.PeakHourLabel
                     </MudText>
                 </MudPaper>
             </MudItem>
 
-            <MudItem xs="12" sm="6" md="3">
+            <MudItem xs="12" sm="6" lg="4">
                 <MudPaper Class="pa-4 clubos-kpi-card">
                     <MudStack Row="true" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center">
-                        <MudText Typo="Typo.caption" Style="color:#94A3B8;">اعضای فعال و مهلت</MudText>
+                        <MudText Typo="Typo.caption" Style="color:#94A3B8;">اعضای فعال و مهلت‌های موقت</MudText>
                         <MudIcon Icon="@Icons.Material.Filled.Groups" Color="Color.Warning" Size="Size.Small" />
                     </MudStack>
                     <MudText Typo="Typo.h5" Style="font-weight:900;" Class="mt-1">
                         @PersianDateHelper.ToPersianDigits(_report.ActiveMembersCount.ToString("N0")) عضو فعال
                     </MudText>
-                    <MudText Typo="Typo.caption" Style="color:#F59E0B;">
-                        @PersianDateHelper.ToPersianDigits(_report.ExpiringSoonCount.ToString()) نزدیک انقضا • @PersianDateHelper.ToPersianDigits(_report.UnsettledGraceCount.ToString()) مهلت باز
+                    <MudText Typo="Typo.caption" Style="color:#FBBF24;">
+                        @PersianDateHelper.ToPersianDigits(_report.UnsettledGraceCount.ToString()) مهلت باز • جمع کل: @PersianDateHelper.ToPersianDigits(_report.TotalGraceDaysGranted.ToString()) روز
                     </MudText>
                 </MudPaper>
             </MudItem>
 
-            <MudItem xs="12" sm="6" md="3">
+            <MudItem xs="12" sm="6" lg="4">
                 <MudPaper Class="pa-4 clubos-kpi-card">
                     <MudStack Row="true" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center">
-                        <MudText Typo="Typo.caption" Style="color:#94A3B8;">بهره‌وری کمدها و بدهی</MudText>
-                        <MudIcon Icon="@Icons.Material.Filled.LockOpen" Color="Color.Secondary" Size="Size.Small" />
+                        <MudText Typo="Typo.caption" Style="color:#94A3B8;">بهره‌وری کمدها و رزرو اختصاصی</MudText>
+                        <MudIcon Icon="@Icons.Material.Filled.LockOpen" Color="Color.Success" Size="Size.Small" />
                     </MudStack>
-                    <MudText Typo="Typo.h5" Color="Color.Secondary" Style="font-weight:900;" Class="mt-1">
+                    <MudText Typo="Typo.h5" Color="Color.Success" Style="font-weight:900;" Class="mt-1">
                         @PersianDateHelper.ToPersianDigits(_report.LockerUtilizationPercent.ToString("0.#"))٪ اشغال
                     </MudText>
-                    <MudText Typo="Typo.caption" Style="@(_report.TotalDebtIrr > 0 ? "color:#F87171;" : "color:#00E5A0;")">
-                        مانده بدهی: @FormatToman(_report.TotalDebtIrr)
+                    <MudText Typo="Typo.caption" Style="color:#FACC15;">
+                        @PersianDateHelper.ToPersianDigits(_report.ReservedLockersCount.ToString()) کمد رزروی (زرد) • @PersianDateHelper.ToPersianDigits(_report.DisabledLockersCount.ToString()) غیرفعال
                     </MudText>
                 </MudPaper>
             </MudItem>
         </MudGrid>
 
-        <!-- Row 1 Charts: Revenue Trend + Payment Methods Donut -->
+        <!-- Section 1: Finance Trend + Payment Methods + Financial Breakdown (Revenue vs Discount vs Debt) -->
         @if (_section is "all" or "finance")
         {
             <MudGrid Spacing="3">
@@ -131,7 +165,7 @@
                         <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Wrap="Wrap.Wrap" Class="mb-3">
                             <MudStack Spacing="0">
                                 <MudText Typo="Typo.subtitle1" Style="font-weight:800;">روند درآمد باشگاه</MudText>
-                                <MudText Typo="Typo.caption" Style="color:#94A3B8;">ماوس را روی هر نقطه ببرید تا مبلغ دقیق آن بازه نمایش داده شود</MudText>
+                                <MudText Typo="Typo.caption" Style="color:#94A3B8;">ماوس را روی هر نقطه ببرید تا مبلغ دقیق به تومان نمایش داده شود</MudText>
                             </MudStack>
                             @if (_hoveredRevIdx.HasValue && _hoveredRevIdx.Value < _report.RevenueTrend.Count)
                             {
@@ -280,7 +314,120 @@
             </MudGrid>
         }
 
-        <!-- Row 2 Charts: Peak Hours Bar Chart + Member Status Donut -->
+        <!-- Section 2 (NEW): 1-Year Sports Insurance Analytics + Sport Plans Breakdown + Financial Comparison -->
+        @if (_section is "all" or "insurance")
+        {
+            <MudGrid Spacing="3">
+                <MudItem xs="12" lg="6">
+                    <MudPaper Class="report-chart-card">
+                        <MudText Typo="Typo.subtitle1" Style="font-weight:800;" Class="mb-3">تحلیل بیمه ورزشی اعضا (اعتبار ۱ ساله)</MudText>
+                        @if (_report.InsuranceStatusSlices is { Count: > 0 } insSlices)
+                        {
+                            <div class="donut-wrap">
+                                @{
+                                    var insCirc = 2 * Math.PI * 56;
+                                    double insOffset = 0;
+                                    var activeIns = _hoveredInsIdx.HasValue && _hoveredInsIdx.Value < insSlices.Count
+                                        ? insSlices[_hoveredInsIdx.Value]
+                                        : insSlices[0];
+                                }
+                                <svg viewBox="0 0 150 150" style="width:155px; height:155px; flex-shrink:0;">
+                                    <circle cx="75" cy="75" r="56" fill="none" stroke="#1E293B" stroke-width="18" />
+                                    @for (var i = 0; i < insSlices.Count; i++)
+                                    {
+                                        var slice = insSlices[i];
+                                        var dash = insCirc * (slice.Percent / 100.0);
+                                        var dashStr = $"{dash.ToString("0.##", CultureInfo.InvariantCulture)} {insCirc.ToString("0.##", CultureInfo.InvariantCulture)}";
+                                        var dashOffset = (-insOffset).ToString("0.##", CultureInfo.InvariantCulture);
+                                        insOffset += dash;
+                                        var idx = i;
+                                        var isHi = _hoveredInsIdx == idx;
+
+                                        <circle cx="75" cy="75" r="56" fill="none"
+                                                stroke="@slice.ColorHex"
+                                                stroke-width="@(isHi ? "21" : "18")"
+                                                stroke-dasharray="@dashStr"
+                                                stroke-dashoffset="@dashOffset"
+                                                transform="rotate(-90 75 75)"
+                                                style="cursor:pointer; transition:stroke-width 0.15s ease;"
+                                                @onmouseover="() => _hoveredInsIdx = idx" />
+                                    }
+                                    <text x="75" y="72" text-anchor="middle" fill="#F8FAFC" font-size="16" font-weight="800">
+                                        @PersianDateHelper.ToPersianDigits(activeIns.Percent.ToString("0.#"))٪
+                                    </text>
+                                    <text x="75" y="90" text-anchor="middle" fill="#94A3B8" font-size="9.5">
+                                        @activeIns.Label
+                                    </text>
+                                </svg>
+
+                                <MudStack Spacing="1" Style="flex:1; min-width:170px;">
+                                    @for (var i = 0; i < insSlices.Count; i++)
+                                    {
+                                        var s = insSlices[i];
+                                        var idx = i;
+                                        <div class="donut-legend-item @(_hoveredInsIdx == idx ? "active" : "")"
+                                             @onmouseover="() => _hoveredInsIdx = idx">
+                                            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                                                <span class="donut-color-dot" style="background:@s.ColorHex;"></span>
+                                                <MudText Typo="Typo.caption" Style="font-weight:700;">@s.Label</MudText>
+                                            </MudStack>
+                                            <MudText Typo="Typo.caption" Style="color:#94A3B8;">@s.FormattedValue</MudText>
+                                        </div>
+                                    }
+                                </MudStack>
+                            </div>
+                        }
+                    </MudPaper>
+                </MudItem>
+
+                <MudItem xs="12" lg="6">
+                    <MudPaper Class="report-chart-card">
+                        <MudText Typo="Typo.subtitle1" Style="font-weight:800;" Class="mb-3">تفکیک رشته‌های ورزشی و ترکیب مالی (دریافتی / تخفیف / مانده)</MudText>
+                        <MudStack Spacing="2">
+                            @if (_report.SportPlanSlices is { Count: > 0 } planSlices)
+                            {
+                                @foreach (var sp in planSlices)
+                                {
+                                    <div class="board-usage-row">
+                                        <MudStack Row="true" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center">
+                                            <MudText Typo="Typo.body2" Style="font-weight:700;">@sp.Label</MudText>
+                                            <MudText Typo="Typo.caption" Style="color:#94A3B8;">
+                                                @sp.FormattedValue (@PersianDateHelper.ToPersianDigits(sp.Percent.ToString("0.#"))٪)
+                                            </MudText>
+                                        </MudStack>
+                                        <MudProgressLinear Color="Color.Primary" Value="@sp.Percent" Rounded="true" Size="Size.Medium" />
+                                    </div>
+                                }
+                            }
+
+                            <MudDivider Class="my-1" />
+                            @{
+                                var grossSum = Math.Max(1L, _report.TotalRevenueIrr + _report.TotalDiscountIrr + _report.TotalDebtIrr);
+                                var revPct = Math.Round((double)_report.TotalRevenueIrr / grossSum * 100.0, 1);
+                                var discPct = Math.Round((double)_report.TotalDiscountIrr / grossSum * 100.0, 1);
+                                var debtPct = Math.Round((double)_report.TotalDebtIrr / grossSum * 100.0, 1);
+                            }
+                            <div class="member-finance-strip">
+                                <div class="member-finance-pill clear">
+                                    <span class="mf-label">دریافتی خالص (@PersianDateHelper.ToPersianDigits(revPct.ToString("0.#"))٪)</span>
+                                    <span class="mf-val" style="color:#00E5A0;">@FormatToman(_report.TotalRevenueIrr)</span>
+                                </div>
+                                <div class="member-finance-pill discount">
+                                    <span class="mf-label">تخفیف ثبت‌شده (@PersianDateHelper.ToPersianDigits(discPct.ToString("0.#"))٪)</span>
+                                    <span class="mf-val" style="color:#C084FC;">@FormatToman(_report.TotalDiscountIrr)</span>
+                                </div>
+                                <div class="member-finance-pill debt">
+                                    <span class="mf-label">مانده بدهی (@PersianDateHelper.ToPersianDigits(debtPct.ToString("0.#"))٪)</span>
+                                    <span class="mf-val" style="color:#F87171;">@FormatToman(_report.TotalDebtIrr)</span>
+                                </div>
+                            </div>
+                        </MudStack>
+                    </MudPaper>
+                </MudItem>
+            </MudGrid>
+        }
+
+        <!-- Section 3: Peak Hours Bar Chart + Member Status Donut -->
         @if (_section is "all" or "traffic")
         {
             <MudGrid Spacing="3">
@@ -288,7 +435,7 @@
                     <MudPaper Class="report-chart-card">
                         <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Wrap="Wrap.Wrap" Class="mb-3">
                             <MudStack Spacing="0">
-                                <MudText Typo="Typo.subtitle1" Style="font-weight:800;">ساعات اوج شلوغی باشگاه (۰۷ تا ۲۲)</MudText>
+                                <MudText Typo="Typo.subtitle1" Style="font-weight:800;">ساعات اوج شلوغی باشگاه (۰۷ تا ۲۲ به‌وقت تهران)</MudText>
                                 <MudText Typo="Typo.caption" Style="color:#94A3B8;">ستون سبز نشان‌دهنده شلوغ‌ترین ساعت باشگاه است</MudText>
                             </MudStack>
                             @if (_hoveredHourIdx.HasValue && _hoveredHourIdx.Value < _report.HourlyTraffic.Count)
@@ -405,13 +552,23 @@
             </MudGrid>
         }
 
-        <!-- Row 3: Locker Board Utilization + Members Requiring Attention -->
+        <!-- Section 4: Locker Boards + Attention Members with 1-Click Individual Report Link -->
         @if (_section is "all" or "lockers")
         {
             <MudGrid Spacing="3">
                 <MudItem xs="12" lg="6">
                     <MudPaper Class="report-chart-card">
-                        <MudText Typo="Typo.subtitle1" Style="font-weight:800;" Class="mb-3">میزان استفاده ۶ برد کمد وای‌فای</MudText>
+                        <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-3" Wrap="Wrap.Wrap">
+                            <MudText Typo="Typo.subtitle1" Style="font-weight:800;">میزان استفاده ۶ برد کمد وای‌فای</MudText>
+                            <MudStack Row="true" Spacing="1">
+                                <MudChip T="string" Size="Size.Small" Style="background:#FACC15; color:#1E1B08; font-weight:800;">
+                                    @PersianDateHelper.ToPersianDigits(_report.ReservedLockersCount.ToString()) رزروی
+                                </MudChip>
+                                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">
+                                    @PersianDateHelper.ToPersianDigits(_report.DisabledLockersCount.ToString()) غیرفعال
+                                </MudChip>
+                            </MudStack>
+                        </MudStack>
                         <MudStack Spacing="2">
                             @foreach (var b in _report.BoardUsages)
                             {
@@ -433,7 +590,7 @@
                 <MudItem xs="12" lg="6">
                     <MudPaper Class="report-chart-card">
                         <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-3">
-                            <MudText Typo="Typo.subtitle1" Style="font-weight:800;">اعضای نیازمند پیگیری (مهلت، انقضا و بدهی)</MudText>
+                            <MudText Typo="Typo.subtitle1" Style="font-weight:800;">اعضای نیازمند پیگیری (بدهی، بیمه، مهلت و انقضا)</MudText>
                             <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary" Href="/members">مدیریت اعضا</MudButton>
                         </MudStack>
                         <MudTable Items="_report.AttentionMembers" Dense="true" Hover="true" Elevation="0">
@@ -441,6 +598,7 @@
                                 <MudTh>نام عضو</MudTh>
                                 <MudTh>موضوع</MudTh>
                                 <MudTh>جزئیات</MudTh>
+                                <MudTh>گزارش</MudTh>
                             </HeaderContent>
                             <RowTemplate>
                                 <MudTd Style="font-weight:700;">@context.FullName</MudTd>
@@ -450,6 +608,10 @@
                                     </MudChip>
                                 </MudTd>
                                 <MudTd>@context.IssueDetail</MudTd>
+                                <MudTd>
+                                    <MudIconButton Icon="@Icons.Material.Filled.BarChart" Size="Size.Small" Color="Color.Primary"
+                                                   Href="@($"/members/{(_report.IsSampleData ? 0 : context.MemberId)}/report")" />
+                                </MudTd>
                             </RowTemplate>
                         </MudTable>
                     </MudPaper>
@@ -479,6 +641,7 @@
     private int? _hoveredHourIdx;
     private int? _hoveredPayIdx;
     private int? _hoveredMemberIdx;
+    private int? _hoveredInsIdx;
 
     protected override async Task OnInitializedAsync() => await LoadAsync();
 
@@ -519,7 +682,7 @@
         {
             var exportDir = @"C:\Users\alpha\OpenBot\Shared\ClubOS\exports";
             var path = await ReportsService.ExportSummaryCsvAsync(_report, exportDir);
-            Snackbar.Add($"گزارش با موفقیت ذخیره شد: {path}", Severity.Success);
+            Snackbar.Add($"گزارش جامع با موفقیت ذخیره شد: {path}", Severity.Success);
         }
         catch (Exception ex)
         {

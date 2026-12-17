@@ -271,6 +271,7 @@ public sealed class ReceptionService : IReceptionService
             var hasActiveGrace = unsettledGraces.Any(g => g.NewEndDate.Date >= today);
             var totalGraceDays = m.GraceExtensions.Sum(g => g.DaysAdded);
             var totalDebt = m.Subscriptions.Sum(s => s.DebtAmountIrr);
+            var totalDiscount = m.Subscriptions.Sum(s => s.DiscountIrr);
             reservedByMember.TryGetValue(m.Id, out var resLocker);
 
             return new MemberListItemDto(
@@ -290,7 +291,8 @@ public sealed class ReceptionService : IReceptionService
                 totalDebt,
                 resLocker > 0 ? resLocker : null,
                 m.HasInsurance,
-                m.InsuranceStartDate);
+                m.InsuranceStartDate,
+                totalDiscount);
         }).ToList();
     }
 
@@ -345,6 +347,7 @@ public sealed class ReceptionService : IReceptionService
             .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
 
         var totalDebt = orderedSubs.Sum(s => s.DebtAmountIrr);
+        var totalDiscount = orderedSubs.Sum(s => s.DiscountIrr);
 
         return new MemberFileDto(
             member.Id,
@@ -375,7 +378,8 @@ public sealed class ReceptionService : IReceptionService
                 s.TotalAmountIrr,
                 s.PaidAmountIrr,
                 s.DebtAmountIrr,
-                s.Status)).ToList(),
+                s.Status,
+                s.DiscountIrr)).ToList(),
             orderedGraces.Select(g => new GraceExtensionItemDto(
                 g.Id,
                 g.DaysAdded,
@@ -400,7 +404,8 @@ public sealed class ReceptionService : IReceptionService
                     a.ExitedAtUtc,
                     a.Direction,
                     a.IsBlocked,
-                    a.BlockReason)).ToList());
+                    a.BlockReason)).ToList(),
+            totalDiscount);
     }
 
     public async Task<MemberSubscription> AssignSubscriptionAsync(AssignSubscriptionRequest request, CancellationToken cancellationToken = default)
@@ -468,7 +473,7 @@ public sealed class ReceptionService : IReceptionService
         {
             Category = "Subscription",
             Action = "SubscriptionAssigned",
-            Details = $"ثبت اشتراک {plan.Title} برای {member.FullName} ({member.MemberCode}) | تسویه مهلت‌های قبلی: {settledCount}"
+            Details = $"ثبت اشتراک {plan.Title} برای {member.FullName} ({member.MemberCode}) | پرداختی: {sub.PaidAmountIrr / 10:N0} ت | تخفیف: {sub.DiscountIrr / 10:N0} ت | مانده: {sub.DebtAmountIrr / 10:N0} ت | تسویه مهلت‌های قبلی: {settledCount}"
         });
 
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
@@ -1114,11 +1119,19 @@ public sealed class BrandSettingsService : IBrandSettingsService
             db.BrandProfiles.Add(profile);
         }
 
-        profile.ClubName = string.IsNullOrWhiteSpace(request.ClubName) ? "باشگاه اختصاصی ClubOS" : request.ClubName.Trim();
+        profile.ClubName = string.IsNullOrWhiteSpace(request.ClubName) ? "ALPHA FITNESS GYM" : request.ClubName.Trim();
         profile.Subtitle = request.Subtitle.Trim();
         profile.PrimaryAccentHex = string.IsNullOrWhiteSpace(request.PrimaryAccentHex) ? "#00E5A0" : request.PrimaryAccentHex.Trim();
         profile.SecondaryAccentHex = string.IsNullOrWhiteSpace(request.SecondaryAccentHex) ? "#38BDF8" : request.SecondaryAccentHex.Trim();
         profile.IsDarkModeDefault = request.IsDarkModeDefault;
+        if (request.LogoFilePath is not null)
+        {
+            profile.LogoFilePath = string.IsNullOrWhiteSpace(request.LogoFilePath) ? "branding/alpha-logo.svg" : request.LogoFilePath.Trim();
+        }
+        if (!string.IsNullOrWhiteSpace(request.ActiveSkinKey))
+        {
+            profile.ActiveSkinKey = request.ActiveSkinKey.Trim();
+        }
         profile.ReceiptFooterText = request.ReceiptFooterText.Trim();
         profile.DefaultLockerOpenSeconds = Math.Clamp(request.DefaultLockerOpenSeconds, 3, 120);
         profile.OverdueLockerAlertHours = Math.Clamp(request.OverdueLockerAlertHours, 1, 24);

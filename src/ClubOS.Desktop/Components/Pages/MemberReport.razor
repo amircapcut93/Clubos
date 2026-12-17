@@ -242,6 +242,8 @@
                             <MudTh>پکیج</MudTh>
                             <MudTh>شروع / پایان</MudTh>
                             <MudTh>پرداختی</MudTh>
+                            <MudTh>تخفیف</MudTh>
+                            <MudTh>مانده</MudTh>
                         </HeaderContent>
                         <RowTemplate>
                             <MudTd Style="font-weight:700;">@context.PlanTitle</MudTd>
@@ -250,6 +252,26 @@
                                 تا @PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDate(context.EndDate))
                             </MudTd>
                             <MudTd>@PersianDateHelper.ToPersianDigits((context.PaidAmountIrr / 10).ToString("N0")) ت</MudTd>
+                            <MudTd>
+                                @if (context.DiscountIrr > 0)
+                                {
+                                    <span style="color:#C084FC; font-weight:700;">@PersianDateHelper.ToPersianDigits((context.DiscountIrr / 10).ToString("N0")) ت</span>
+                                }
+                                else
+                                {
+                                    <span style="color:#64748B;">—</span>
+                                }
+                            </MudTd>
+                            <MudTd>
+                                @if (context.DebtAmountIrr > 0)
+                                {
+                                    <span style="color:#F87171; font-weight:800;">@PersianDateHelper.ToPersianDigits((context.DebtAmountIrr / 10).ToString("N0")) ت</span>
+                                }
+                                else
+                                {
+                                    <span style="color:#00E5A0; font-weight:700;">تسویه</span>
+                                }
+                            </MudTd>
                         </RowTemplate>
                         <NoRecordsContent>
                             <MudText Class="pa-3" Style="color:#94A3B8;">اشتراکی ثبت نشده است.</MudText>

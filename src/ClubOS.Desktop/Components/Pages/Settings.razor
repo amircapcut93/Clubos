@@ -1,9 +1,203 @@
 @page "/settings"
+@using ClubOS.Desktop.Services
 @inject IBrandSettingsService BrandService
+@inject ClubOS.Desktop.BrandStateNotifier BrandNotifier
+@inject UiLayoutService LayoutService
+@inject IJSRuntime JS
 @inject ISnackbar Snackbar
 
 <MudStack Spacing="4">
     <MudText Typo="Typo.h5" Style="font-weight:800;">تنظیمات برندینگ و قوانین پذیرش</MudText>
+
+    <!-- Live Club Brand & Wolf Emblem Showcase -->
+    <div class="settings-brand-hero">
+        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="4" Wrap="Wrap.Wrap">
+            <div class="settings-logo-showcase">
+                <img src="@PreviewLogoSrc" alt="@_clubName" />
+            </div>
+            <MudStack Spacing="1" Style="flex:1; min-width:240px;">
+                <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Wrap="Wrap.Wrap">
+                    <MudText Typo="Typo.h5" Style="font-weight:900; letter-spacing:1px; color:#F8FAFC;">@_clubName</MudText>
+                    <MudChip T="string" Size="Size.Small" Color="Color.Primary" Variant="Variant.Outlined">برند رسمی فعال</MudChip>
+                </MudStack>
+                <MudText Typo="Typo.body2" Style="color:#94A3B8;">@_subtitle</MudText>
+                <MudStack Row="true" Spacing="1" Wrap="Wrap.Wrap" Class="mt-1">
+                    <MudChip T="string" Size="Size.Small" Color="Color.Info" Variant="Variant.Outlined" Icon="@Icons.Material.Filled.AlternateEmail">
+                        alpha_gymmmm
+                    </MudChip>
+                    <MudChip T="string" Size="Size.Small" Color="Color.Success" Variant="Variant.Outlined" Icon="@Icons.Material.Filled.CheckCircle">
+                        لوگوی برداری شفاف SVG + PNG
+                    </MudChip>
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Icon="@Icons.Material.Filled.FitnessCenter">
+                        DHZ 2024 • سونا خشک و بخار • پارکینگ • کافی‌شاپ
+                    </MudChip>
+                </MudStack>
+            </MudStack>
+            <MudStack Spacing="1">
+                <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Info"
+                           StartIcon="@Icons.Material.Filled.RestartAlt" OnClick="ResetToAlphaLogo">
+                    لوگوی رسمی آلفا (SVG)
+                </MudButton>
+                <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Default"
+                           OnClick="@(() => _logoFilePath = "branding/alpha-logo-transparent.png")">
+                    استفاده از نسخه PNG
+                </MudButton>
+            </MudStack>
+        </MudStack>
+    </div>
+
+    <!-- Modular Swappable UI Skins Panel -->
+    <MudPaper Class="pa-5 clubos-panel">
+        <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Wrap="Wrap.Wrap" Class="mb-3">
+            <MudStack Spacing="0">
+                <MudText Typo="Typo.subtitle1" Style="font-weight:800;">پوسته‌های ظاهری قابل تعویض (UI Skins)</MudText>
+                <MudText Typo="Typo.caption" Style="color:#94A3B8;">
+                    ظاهر برنامه کاملاً از منطق جداست؛ هر پوسته یک فایل CSS مستقل در پوشه <code>wwwroot/skins</code> است و در آینده هر ایجنت می‌تواند پوسته جدید بسازد.
+                </MudText>
+            </MudStack>
+            <MudChip T="string" Size="Size.Small" Color="Color.Info" Variant="Variant.Outlined">
+                پوسته فعال: @SkinCatalog.Resolve(_activeSkinKey).DisplayName
+            </MudChip>
+        </MudStack>
+
+        <div class="skin-cards-grid">
+            @foreach (var skin in SkinCatalog.AvailableSkins)
+            {
+                var isSelected = string.Equals(_activeSkinKey, skin.Key, StringComparison.OrdinalIgnoreCase);
+                <div class="skin-pick-card @(isSelected ? "selected" : "")" @onclick="() => PreviewSkinAsync(skin)">
+                    <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+                        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+                            <span class="skin-swatch" style="background:@skin.SurfacePreviewHex; border-color:@skin.PrimaryHex;">
+                                <span class="skin-swatch-dot" style="background:@skin.PrimaryHex;"></span>
+                            </span>
+                            <MudText Typo="Typo.body2" Style="font-weight:800;">@skin.DisplayName</MudText>
+                        </MudStack>
+                        @if (isSelected)
+                        {
+                            <MudIcon Icon="@Icons.Material.Filled.CheckCircle" Color="Color.Primary" Size="Size.Small" />
+                        }
+                    </MudStack>
+                    <MudText Typo="Typo.caption" Style="color:#94A3B8;">@skin.Description</MudText>
+                    <MudText Typo="Typo.caption" Style="font-size:0.68rem; color:#64748B; direction:ltr; text-align:right;">
+                        @skin.CssHref
+                    </MudText>
+                </div>
+            }
+        </div>
+    </MudPaper>
+
+    <!-- Layout & Workspace Customizer (Reorder, Hide/Show, Resize without touching logic) -->
+    <MudPaper Class="pa-5 clubos-panel">
+        <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Wrap="Wrap.Wrap" Class="mb-3">
+            <MudStack Spacing="0">
+                <MudText Typo="Typo.subtitle1" Style="font-weight:800;">سفارشی‌سازی چیدمان، اندازه و گزینه‌های رابط کاربری</MudText>
+                <MudText Typo="Typo.caption" Style="color:#94A3B8;">
+                    جابه‌جایی ترتیب منوها، کم و زیاد کردن بخش‌ها و تغییر سایز کاشی کمدها و فونت؛ فایل پیکربندی: <code>ui-layout.json</code>
+                </MudText>
+            </MudStack>
+            <MudStack Row="true" Spacing="1">
+                <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Warning" StartIcon="@Icons.Material.Filled.Restore" OnClick="ResetLayout">
+                    چیدمان پیش‌فرض
+                </MudButton>
+                <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Save" OnClick="SaveLayout">
+                    ذخیره چیدمان
+                </MudButton>
+            </MudStack>
+        </MudStack>
+
+        <MudGrid Spacing="3">
+            <!-- Size & Scale Controls -->
+            <MudItem xs="12" lg="4">
+                <MudStack Spacing="2">
+                    <MudText Typo="Typo.caption" Style="color:#94A3B8; font-weight:700;">اندازه کاشی کمدها در داشبورد:</MudText>
+                    <MudStack Row="true" Spacing="1">
+                        <MudChip T="string" Size="Size.Small" Color="@(_layout.LockerCardSize == "compact" ? Color.Primary : Color.Default)"
+                                 Variant="@(_layout.LockerCardSize == "compact" ? Variant.Filled : Variant.Outlined)"
+                                 OnClick="@(() => SetLockerSize("compact"))">کوچک (فشرده)</MudChip>
+                        <MudChip T="string" Size="Size.Small" Color="@(_layout.LockerCardSize == "normal" ? Color.Primary : Color.Default)"
+                                 Variant="@(_layout.LockerCardSize == "normal" ? Variant.Filled : Variant.Outlined)"
+                                 OnClick="@(() => SetLockerSize("normal"))">استاندارد</MudChip>
+                        <MudChip T="string" Size="Size.Small" Color="@(_layout.LockerCardSize == "large" ? Color.Primary : Color.Default)"
+                                 Variant="@(_layout.LockerCardSize == "large" ? Variant.Filled : Variant.Outlined)"
+                                 OnClick="@(() => SetLockerSize("large"))">بزرگ</MudChip>
+                    </MudStack>
+
+                    <MudText Typo="Typo.caption" Style="color:#94A3B8; font-weight:700;" Class="mt-2">مقیاس اندازه نوشته‌ها (فونت):</MudText>
+                    <MudStack Row="true" Spacing="1">
+                        @foreach (var sc in new[] { 90, 100, 110, 120 })
+                        {
+                            <MudChip T="string" Size="Size.Small" Color="@(_layout.FontScalePercent == sc ? Color.Info : Color.Default)"
+                                     Variant="@(_layout.FontScalePercent == sc ? Variant.Filled : Variant.Outlined)"
+                                     OnClick="@(() => SetFontScale(sc))">
+                                @PersianDateHelper.ToPersianDigits(sc.ToString())٪
+                            </MudChip>
+                        }
+                    </MudStack>
+
+                    <MudText Typo="Typo.caption" Style="color:#94A3B8; font-weight:700;" Class="mt-2">پهنای منوی کناری:</MudText>
+                    <MudStack Row="true" Spacing="1">
+                        <MudChip T="string" Size="Size.Small" Color="@(_layout.SidebarWidthPx == 220 ? Color.Secondary : Color.Default)"
+                                 Variant="@(_layout.SidebarWidthPx == 220 ? Variant.Filled : Variant.Outlined)"
+                                 OnClick="@(() => _layout.SidebarWidthPx = 220)">باریک</MudChip>
+                        <MudChip T="string" Size="Size.Small" Color="@(_layout.SidebarWidthPx == 256 ? Color.Secondary : Color.Default)"
+                                 Variant="@(_layout.SidebarWidthPx == 256 ? Variant.Filled : Variant.Outlined)"
+                                 OnClick="@(() => _layout.SidebarWidthPx = 256)">متوسط</MudChip>
+                        <MudChip T="string" Size="Size.Small" Color="@(_layout.SidebarWidthPx == 300 ? Color.Secondary : Color.Default)"
+                                 Variant="@(_layout.SidebarWidthPx == 300 ? Variant.Filled : Variant.Outlined)"
+                                 OnClick="@(() => _layout.SidebarWidthPx = 300)">عریض</MudChip>
+                    </MudStack>
+
+                    <MudDivider Class="my-1" />
+                    <MudSwitch @bind-Value="_layout.ShowTehranClockInHeader" Color="Color.Info" Label="نمایش ساعت زنده تهران در نوار بالا" />
+                    <MudSwitch @bind-Value="_layout.ShowTestButtonsInHeader" Color="Color.Success" Label="نمایش دکمه‌های تست اسکن اثرانگشت" />
+                </MudStack>
+            </MudItem>
+
+            <!-- Reorder & Toggle Sidebar Menu Items -->
+            <MudItem xs="12" md="6" lg="4">
+                <MudText Typo="Typo.caption" Style="color:#94A3B8; font-weight:700;" Class="mb-2 d-block">ترتیب و نمایش منوهای نوار کناری:</MudText>
+                <MudStack Spacing="1">
+                    @for (var i = 0; i < _layout.NavItems.Count; i++)
+                    {
+                        var idx = i;
+                        var item = _layout.NavItems[idx];
+                        <div class="layout-item-row">
+                            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+                                <MudIconButton Icon="@Icons.Material.Filled.KeyboardArrowUp" Size="Size.Small"
+                                               Disabled="@(idx == 0)" OnClick="() => MoveNav(idx, -1)" />
+                                <MudIconButton Icon="@Icons.Material.Filled.KeyboardArrowDown" Size="Size.Small"
+                                               Disabled="@(idx == _layout.NavItems.Count - 1)" OnClick="() => MoveNav(idx, 1)" />
+                                <MudText Typo="Typo.body2" Style="font-weight:700;">@item.Title</MudText>
+                            </MudStack>
+                            <MudSwitch @bind-Value="item.IsVisible" Color="Color.Primary" Disabled="@(item.Key == "settings")" />
+                        </div>
+                    }
+                </MudStack>
+            </MudItem>
+
+            <!-- Reorder & Toggle Dashboard Sections -->
+            <MudItem xs="12" md="6" lg="4">
+                <MudText Typo="Typo.caption" Style="color:#94A3B8; font-weight:700;" Class="mb-2 d-block">ترتیب و نمایش بخش‌های داشبورد:</MudText>
+                <MudStack Spacing="1">
+                    @for (var i = 0; i < _layout.DashboardSections.Count; i++)
+                    {
+                        var idx = i;
+                        var sec = _layout.DashboardSections[idx];
+                        <div class="layout-item-row">
+                            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+                                <MudIconButton Icon="@Icons.Material.Filled.KeyboardArrowUp" Size="Size.Small"
+                                               Disabled="@(idx == 0)" OnClick="() => MoveSection(idx, -1)" />
+                                <MudIconButton Icon="@Icons.Material.Filled.KeyboardArrowDown" Size="Size.Small"
+                                               Disabled="@(idx == _layout.DashboardSections.Count - 1)" OnClick="() => MoveSection(idx, 1)" />
+                                <MudText Typo="Typo.body2" Style="font-weight:700;">@sec.Title</MudText>
+                            </MudStack>
+                            <MudSwitch @bind-Value="sec.IsVisible" Color="Color.Info" />
+                        </div>
+                    }
+                </MudStack>
+            </MudItem>
+        </MudGrid>
+    </MudPaper>
 
     <MudPaper Class="pa-5 clubos-panel">
         <MudGrid Spacing="3">
@@ -13,22 +207,26 @@
             <MudItem xs="12" sm="6">
                 <MudTextField @bind-Value="_subtitle" Label="زیرعنوان سامانه" Variant="Variant.Outlined" Margin="Margin.Dense" />
             </MudItem>
-            <MudItem xs="12" sm="4">
+            <MudItem xs="12" sm="6">
+                <MudTextField @bind-Value="_logoFilePath" Label="مسیر فایل لوگو (SVG یا PNG)" Variant="Variant.Outlined" Margin="Margin.Dense"
+                              Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Image" />
+            </MudItem>
+            <MudItem xs="12" sm="3">
                 <MudTextField @bind-Value="_primaryHex" Label="رنگ تاکیدی اصلی (Hex)" Variant="Variant.Outlined" Margin="Margin.Dense" />
             </MudItem>
-            <MudItem xs="12" sm="4">
+            <MudItem xs="12" sm="3">
                 <MudTextField @bind-Value="_secondaryHex" Label="رنگ مکمل (Hex)" Variant="Variant.Outlined" Margin="Margin.Dense" />
             </MudItem>
-            <MudItem xs="12" sm="4" Class="d-flex align-center">
+            <MudItem xs="12" sm="3" Class="d-flex align-center">
                 <MudSwitch @bind-Value="_darkDefault" Color="Color.Primary" Label="تم تاریک ورزشی پیش‌فرض" />
             </MudItem>
-            <MudItem xs="12" sm="4">
+            <MudItem xs="12" sm="3">
                 <MudNumericField @bind-Value="_lockerOpenSeconds" Label="مدت باز ماندن کمد (ثانیه)" Min="3" Max="120" Variant="Variant.Outlined" Margin="Margin.Dense" />
             </MudItem>
-            <MudItem xs="12" sm="4">
+            <MudItem xs="12" sm="3">
                 <MudNumericField @bind-Value="_overdueHours" Label="هشدار کمد اشغالی (ساعت)" Min="1" Max="24" Variant="Variant.Outlined" Margin="Margin.Dense" />
             </MudItem>
-            <MudItem xs="12" sm="4">
+            <MudItem xs="12" sm="3">
                 <MudNumericField @bind-Value="_cooldownSeconds" Label="محافظت دابل‌اسکن (ثانیه)" Min="5" Max="3600" Variant="Variant.Outlined" Margin="Margin.Dense" />
             </MudItem>
             <MudItem xs="12">
@@ -44,8 +242,10 @@
 </MudStack>
 
 @code {
-    private string _clubName = string.Empty;
-    private string _subtitle = string.Empty;
+    private string _clubName = "ALPHA FITNESS GYM";
+    private string _subtitle = "باشگاه بدنسازی آلفا • سامانه هوشمند مدیریت اعضا و کمدها";
+    private string _logoFilePath = "branding/alpha-logo.svg";
+    private string _activeSkinKey = SkinCatalog.DefaultSkinKey;
     private string _primaryHex = "#00E5A0";
     private string _secondaryHex = "#38BDF8";
     private bool _darkDefault = true;
@@ -53,12 +253,19 @@
     private int _lockerOpenSeconds = 30;
     private int _overdueHours = 4;
     private int _cooldownSeconds = 120;
+    private UiLayoutProfile _layout = new();
+
+    private string PreviewLogoSrc => string.IsNullOrWhiteSpace(_logoFilePath)
+        ? "branding/alpha-logo.svg"
+        : _logoFilePath;
 
     protected override async Task OnInitializedAsync()
     {
         var profile = await BrandService.GetBrandProfileAsync();
         _clubName = profile.ClubName;
         _subtitle = profile.Subtitle;
+        _logoFilePath = string.IsNullOrWhiteSpace(profile.LogoFilePath) ? "branding/alpha-logo.svg" : profile.LogoFilePath;
+        _activeSkinKey = string.IsNullOrWhiteSpace(profile.ActiveSkinKey) ? SkinCatalog.DefaultSkinKey : profile.ActiveSkinKey;
         _primaryHex = profile.PrimaryAccentHex;
         _secondaryHex = profile.SecondaryAccentHex;
         _darkDefault = profile.IsDarkModeDefault;
@@ -66,13 +273,61 @@
         _lockerOpenSeconds = profile.DefaultLockerOpenSeconds;
         _overdueHours = profile.OverdueLockerAlertHours;
         _cooldownSeconds = profile.DoubleScanCooldownSeconds;
+        _layout = LayoutService.GetCurrent();
+    }
+
+    private void SetLockerSize(string size) => _layout.LockerCardSize = size;
+    private void SetFontScale(int scale) => _layout.FontScalePercent = scale;
+
+    private void MoveNav(int idx, int delta)
+    {
+        var target = idx + delta;
+        if (target < 0 || target >= _layout.NavItems.Count) return;
+        (_layout.NavItems[idx], _layout.NavItems[target]) = (_layout.NavItems[target], _layout.NavItems[idx]);
+    }
+
+    private void MoveSection(int idx, int delta)
+    {
+        var target = idx + delta;
+        if (target < 0 || target >= _layout.DashboardSections.Count) return;
+        (_layout.DashboardSections[idx], _layout.DashboardSections[target]) = (_layout.DashboardSections[target], _layout.DashboardSections[idx]);
+    }
+
+    private void SaveLayout()
+    {
+        LayoutService.Save(_layout);
+        Snackbar.Add("چیدمان و اندازه‌های رابط کاربری ذخیره و فوراً اعمال شد.", Severity.Success);
+    }
+
+    private void ResetLayout()
+    {
+        _layout = LayoutService.ResetToDefault();
+        Snackbar.Add("چیدمان رابط کاربری به حالت پیش‌فرض بازگردانده شد.", Severity.Info);
+    }
+
+    private async Task PreviewSkinAsync(UiSkinDefinition skin)
+    {
+        _activeSkinKey = skin.Key;
+        _primaryHex = skin.PrimaryHex;
+        _secondaryHex = skin.SecondaryHex;
+        _darkDefault = skin.IsDark;
+        await JS.InvokeVoidAsync("clubosApplySkin", skin.Key, skin.CssHref);
+    }
+
+    private void ResetToAlphaLogo()
+    {
+        _clubName = "ALPHA FITNESS GYM";
+        _subtitle = "باشگاه بدنسازی آلفا • سامانه هوشمند مدیریت اعضا و کمدها";
+        _logoFilePath = "branding/alpha-logo.svg";
+        _activeSkinKey = SkinCatalog.DefaultSkinKey;
     }
 
     private async Task SaveAsync()
     {
         await BrandService.SaveBrandProfileAsync(new BrandProfileUpdateRequest(
             _clubName, _subtitle, _primaryHex, _secondaryHex, _darkDefault, _receiptFooter,
-            _lockerOpenSeconds, _overdueHours, _cooldownSeconds));
-        Snackbar.Add("تنظیمات برندینگ با موفقیت در دیتابیس ذخیره شد.", Severity.Success);
+            _lockerOpenSeconds, _overdueHours, _cooldownSeconds, _logoFilePath, _activeSkinKey));
+        BrandNotifier.NotifyChanged();
+        Snackbar.Add("تنظیمات برندینگ، پوسته و لوگوی باشگاه با موفقیت ذخیره و اعمال شد.", Severity.Success);
     }
 }

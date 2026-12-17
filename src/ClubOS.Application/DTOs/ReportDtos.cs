@@ -55,7 +55,16 @@ public sealed record ComprehensiveReportDto(
     IReadOnlyList<DonutSliceDto> PaymentMethodSlices,
     IReadOnlyList<DonutSliceDto> MemberStatusSlices,
     IReadOnlyList<BoardUsageItemDto> BoardUsages,
-    IReadOnlyList<AttentionMemberDto> AttentionMembers);
+    IReadOnlyList<AttentionMemberDto> AttentionMembers,
+    long TotalDiscountIrr = 0,
+    int ActiveInsuranceCount = 0,
+    int ExpiringInsuranceSoonCount = 0,
+    int ExpiredOrMissingInsuranceCount = 0,
+    int ReservedLockersCount = 0,
+    int DisabledLockersCount = 0,
+    int TotalGraceDaysGranted = 0,
+    IReadOnlyList<DonutSliceDto>? SportPlanSlices = null,
+    IReadOnlyList<DonutSliceDto>? InsuranceStatusSlices = null);
 
 public sealed record MemberAttendanceHistoryItemDto(
     DateTime EnteredAtUtc,

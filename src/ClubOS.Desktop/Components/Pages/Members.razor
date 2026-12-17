@@ -85,7 +85,7 @@
                 <MudTh>کمد اختصاصی</MudTh>
                 <MudTh>جلسات / پایان</MudTh>
                 <MudTh>سابقه مهلت</MudTh>
-                <MudTh>بدهی</MudTh>
+                <MudTh>مانده / تخفیف</MudTh>
                 <MudTh>عملیات سریع</MudTh>
             </HeaderContent>
             <RowTemplate>
@@ -163,16 +163,24 @@
                     }
                 </MudTd>
                 <MudTd>
-                    @if (context.DebtAmountIrr > 0)
-                    {
-                        <MudChip T="string" Size="Size.Small" Color="Color.Error" Variant="Variant.Outlined">
-                            @PersianDateHelper.ToPersianDigits((context.DebtAmountIrr / 10).ToString("N0")) ت
-                        </MudChip>
-                    }
-                    else
-                    {
-                        <MudText Typo="Typo.caption" Style="color:#00E5A0;">تسویه</MudText>
-                    }
+                    <MudStack Spacing="0">
+                        @if (context.DebtAmountIrr > 0)
+                        {
+                            <MudChip T="string" Size="Size.Small" Color="Color.Error" Variant="Variant.Outlined">
+                                مانده: @PersianDateHelper.ToPersianDigits((context.DebtAmountIrr / 10).ToString("N0")) ت
+                            </MudChip>
+                        }
+                        else
+                        {
+                            <MudText Typo="Typo.caption" Style="color:#00E5A0; font-weight:700;">تسویه</MudText>
+                        }
+                        @if (context.TotalDiscountIrr > 0)
+                        {
+                            <MudText Typo="Typo.caption" Style="color:#C084FC; font-weight:700;">
+                                تخفیف: @PersianDateHelper.ToPersianDigits((context.TotalDiscountIrr / 10).ToString("N0")) ت
+                            </MudText>
+                        }
+                    </MudStack>
                 </MudTd>
                 <MudTd>
                     <MudStack Row="true" Spacing="1" Wrap="Wrap.Wrap">
@@ -243,6 +251,30 @@
                         <MudIconButton Icon="@Icons.Material.Filled.Close" OnClick="CloseMemberFile" />
                     </MudStack>
                 </MudStack>
+
+                <!-- Member Financial & Discount Summary Strip -->
+                <div class="member-finance-strip">
+                    <div class="member-finance-pill @(_selectedFile.TotalDebtIrr > 0 ? "debt" : "clear")">
+                        <span class="mf-label">مانده / بدهی فعلی</span>
+                        <span class="mf-val">
+                            @(_selectedFile.TotalDebtIrr > 0
+                                ? $"{PersianDateHelper.ToPersianDigits((_selectedFile.TotalDebtIrr / 10).ToString("N0"))} تومان"
+                                : "۰ تومان (تسویه)")
+                        </span>
+                    </div>
+                    <div class="member-finance-pill discount">
+                        <span class="mf-label">مجموع تخفیف ثبت‌شده</span>
+                        <span class="mf-val">
+                            @PersianDateHelper.ToPersianDigits((_selectedFile.TotalDiscountIrr / 10).ToString("N0")) تومان
+                        </span>
+                    </div>
+                    <div class="member-finance-pill info">
+                        <span class="mf-label">تعداد اشتراک‌ها</span>
+                        <span class="mf-val">
+                            @PersianDateHelper.ToPersianDigits(_selectedFile.Subscriptions.Count.ToString()) دوره
+                        </span>
+                    </div>
+                </div>
 
                 @if (_selectedFile.TotalDebtIrr > 0)
                 {
@@ -470,14 +502,34 @@
                             <HeaderContent>
                                 <MudTh>پکیج</MudTh>
                                 <MudTh>پایان</MudTh>
-                                <MudTh>باقیمانده</MudTh>
                                 <MudTh>پرداختی</MudTh>
+                                <MudTh>تخفیف</MudTh>
+                                <MudTh>مانده</MudTh>
                             </HeaderContent>
                             <RowTemplate>
-                                <MudTd>@context.PlanTitle</MudTd>
+                                <MudTd Style="font-weight:700;">@context.PlanTitle</MudTd>
                                 <MudTd>@PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDate(context.EndDate))</MudTd>
-                                <MudTd>@PersianDateHelper.ToPersianDigits(context.RemainingSessions.ToString()) از @PersianDateHelper.ToPersianDigits(context.TotalSessions.ToString())</MudTd>
-                                <MudTd>@PersianDateHelper.ToPersianDigits(context.PaidAmountIrr.ToString("N0"))</MudTd>
+                                <MudTd>@PersianDateHelper.ToPersianDigits((context.PaidAmountIrr / 10).ToString("N0")) ت</MudTd>
+                                <MudTd>
+                                    @if (context.DiscountIrr > 0)
+                                    {
+                                        <span style="color:#C084FC; font-weight:700;">@PersianDateHelper.ToPersianDigits((context.DiscountIrr / 10).ToString("N0")) ت</span>
+                                    }
+                                    else
+                                    {
+                                        <span style="color:#64748B;">—</span>
+                                    }
+                                </MudTd>
+                                <MudTd>
+                                    @if (context.DebtAmountIrr > 0)
+                                    {
+                                        <span style="color:#F87171; font-weight:800;">@PersianDateHelper.ToPersianDigits((context.DebtAmountIrr / 10).ToString("N0")) ت</span>
+                                    }
+                                    else
+                                    {
+                                        <span style="color:#00E5A0; font-weight:700;">تسویه</span>
+                                    }
+                                </MudTd>
                             </RowTemplate>
                         </MudTable>
                     }
@@ -513,7 +565,31 @@
                     }
                 </MudSelect>
 
-                <TomanInput Label="مبلغ پرداختی" @bind-Value="_paidTomanRenew" />
+                <MudGrid Spacing="2">
+                    <MudItem xs="12" sm="6">
+                        <TomanInput Label="مبلغ پرداختی" @bind-Value="_paidTomanRenew" />
+                    </MudItem>
+                    <MudItem xs="12" sm="6" Class="d-flex align-center">
+                        <div class="discount-toggle-box @(_renewTreatDiffAsDiscount ? "active" : "")"
+                             @onclick="() => _renewTreatDiffAsDiscount = !_renewTreatDiffAsDiscount" style="width:100%;">
+                            <MudSwitch @bind-Value="_renewTreatDiffAsDiscount" Color="Color.Secondary" Label="مابقی = تخفیف" />
+                        </div>
+                    </MudItem>
+                </MudGrid>
+
+                @if (RenewShortfallToman > 0)
+                {
+                    <div class="payment-diff-banner @(_renewTreatDiffAsDiscount ? "is-discount" : "is-debt")">
+                        <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+                            <MudText Typo="Typo.caption" Style="font-weight:800;">
+                                @(_renewTreatDiffAsDiscount ? "تخفیف ثبت‌شده در پرونده عضو:" : "مانده / بدهی ثبت‌شده در پرونده:")
+                            </MudText>
+                            <MudText Typo="Typo.subtitle2" Style="font-weight:900;">
+                                @PersianDateHelper.ToPersianDigits(RenewShortfallToman.ToString("N0")) تومان
+                            </MudText>
+                        </MudStack>
+                    </div>
+                }
 
                 <MudSelect T="PaymentMethod" @bind-Value="_paymentMethod" Label="روش پرداخت" Variant="Variant.Outlined" Margin="Margin.Dense">
                     <MudSelectItem Value="PaymentMethod.CardPos">کارت‌خوان (POS)</MudSelectItem>
@@ -557,8 +633,13 @@
 
     private MemberListItemDto? _renewMember;
     private int _selectedPlanId;
+    private long _renewPlanPriceToman;
     private long _paidTomanRenew;
+    private bool _renewTreatDiffAsDiscount;
     private PaymentMethod _paymentMethod = PaymentMethod.CardPos;
+
+    private long RenewShortfallToman => Math.Max(0, _renewPlanPriceToman - _paidTomanRenew);
+    private long RenewAppliedDiscountToman => _renewTreatDiffAsDiscount ? RenewShortfallToman : 0;
 
     private IEnumerable<MemberListItemDto> FilteredMembers => _members.Where(m => _filter switch
     {
@@ -721,7 +802,9 @@
         _renewMember = member;
         var defaultPlan = _plans.FirstOrDefault();
         _selectedPlanId = defaultPlan?.Id ?? 0;
-        _paidTomanRenew = (defaultPlan?.PriceIrr ?? 0) / 10;
+        _renewPlanPriceToman = (defaultPlan?.PriceIrr ?? 0) / 10;
+        _paidTomanRenew = _renewPlanPriceToman;
+        _renewTreatDiffAsDiscount = false;
         _paymentMethod = PaymentMethod.CardPos;
     }
 
@@ -729,7 +812,12 @@
     {
         _selectedPlanId = planId;
         var plan = _plans.FirstOrDefault(p => p.Id == planId);
-        if (plan is not null) _paidTomanRenew = plan.PriceIrr / 10;
+        if (plan is not null)
+        {
+            _renewPlanPriceToman = plan.PriceIrr / 10;
+            _paidTomanRenew = _renewPlanPriceToman;
+            _renewTreatDiffAsDiscount = false;
+        }
     }
 
     private string FormatRenewPlan(int planId)
@@ -748,7 +836,7 @@
         try
         {
             await ReceptionService.AssignSubscriptionAsync(new AssignSubscriptionRequest(
-                _renewMember.Id, _selectedPlanId, _paidTomanRenew * 10, 0, _paymentMethod));
+                _renewMember.Id, _selectedPlanId, _paidTomanRenew * 10, RenewAppliedDiscountToman * 10, _paymentMethod));
             Snackbar.Add($"شهریه برای {_renewMember.FullName} ثبت و مهلت‌های قبلی تسویه شد.", Severity.Success);
             var refreshedId = _renewMember.Id;
             _renewMember = null;

@@ -59,7 +59,8 @@ public sealed record MemberListItemDto(
     long DebtAmountIrr,
     int? ReservedLockerNumber = null,
     bool HasInsurance = false,
-    DateTime? InsuranceStartDate = null);
+    DateTime? InsuranceStartDate = null,
+    long TotalDiscountIrr = 0);
 
 public sealed record GraceExtensionItemDto(
     long Id,
@@ -84,7 +85,8 @@ public sealed record SubscriptionItemDto(
     long TotalAmountIrr,
     long PaidAmountIrr,
     long DebtAmountIrr,
-    SubscriptionStatus Status);
+    SubscriptionStatus Status,
+    long DiscountIrr = 0);
 
 public sealed record MemberFileDto(
     int Id,
@@ -106,7 +108,8 @@ public sealed record MemberFileDto(
     DateTime? InsuranceStartDate,
     IReadOnlyList<SubscriptionItemDto> Subscriptions,
     IReadOnlyList<GraceExtensionItemDto> GraceExtensions,
-    IReadOnlyList<RecentAttendanceItemDto> RecentAttendances);
+    IReadOnlyList<RecentAttendanceItemDto> RecentAttendances,
+    long TotalDiscountIrr = 0);
 
 public sealed record FingerprintEnrollmentInput(
     int SlotIndex,
@@ -162,4 +165,6 @@ public sealed record BrandProfileUpdateRequest(
     string ReceiptFooterText,
     int DefaultLockerOpenSeconds,
     int OverdueLockerAlertHours,
-    int DoubleScanCooldownSeconds);
+    int DoubleScanCooldownSeconds,
+    string? LogoFilePath = null,
+    string? ActiveSkinKey = null);

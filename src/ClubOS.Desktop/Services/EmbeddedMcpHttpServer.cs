@@ -1,0 +1,345 @@
+using System.IO;
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+
+namespace ClubOS.Desktop.Services;
+
+public sealed class McpServerConfig
+{
+    public bool AutoStart { get; set; } = true;
+    public int Port { get; set; } = 43880;
+    public bool RequireAuthToken { get; set; } = true;
+    public string AuthToken { get; set; } = string.Empty;
+}
+
+public sealed class EmbeddedMcpHttpServer : IDisposable
+{
+    private static readonly JsonSerializerOptions JsonOpts = new() { WriteIndented = true };
+
+    private readonly ClubOsMcpEngine _engine;
+    private readonly string _configPath;
+    private readonly object _sync = new();
+
+    private HttpListener? _listener;
+    private CancellationTokenSource? _cts;
+    private McpServerConfig _config;
+
+    public event Action? StateChanged;
+
+    public EmbeddedMcpHttpServer(ClubOsMcpEngine engine)
+    {
+        _engine = engine;
+        var dir = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "ClubOS");
+        Directory.CreateDirectory(dir);
+        _configPath = Path.Combine(dir, "mcp-server.json");
+        _config = LoadOrCreateConfig();
+    }
+
+    public bool IsRunning => _listener?.IsListening == true;
+    public string? LastError { get; private set; }
+    public McpServerConfig Config => new()
+    {
+        AutoStart = _config.AutoStart,
+        Port = _config.Port,
+        RequireAuthToken = _config.RequireAuthToken,
+        AuthToken = _config.AuthToken
+    };
+
+    public string EndpointUrl => $"http://127.0.0.1:{_config.Port}/mcp";
+    public string HealthUrl => $"http://127.0.0.1:{_config.Port}/health";
+
+    public void EnsureAutoStarted()
+    {
+        if (_config.AutoStart && !IsRunning)
+        {
+            TryStart();
+        }
+    }
+
+    public bool TryStart()
+    {
+        lock (_sync)
+        {
+            if (IsRunning) return true;
+            LastError = null;
+            try
+            {
+                var listener = new HttpListener();
+                listener.Prefixes.Add($"http://127.0.0.1:{_config.Port}/");
+                listener.Start();
+
+                var cts = new CancellationTokenSource();
+                _listener = listener;
+                _cts = cts;
+
+                _ = Task.Run(() => AcceptLoopAsync(listener, cts.Token));
+                StateChanged?.Invoke();
+                return true;
+            }
+            catch (Exception ex)
+            {
+                LastError = ex.Message;
+                StateChanged?.Invoke();
+                return false;
+            }
+        }
+    }
+
+    public void Stop()
+    {
+        lock (_sync)
+        {
+            try { _cts?.Cancel(); } catch { }
+            try { _listener?.Stop(); } catch { }
+            try { _listener?.Close(); } catch { }
+            _listener = null;
+            _cts?.Dispose();
+            _cts = null;
+            StateChanged?.Invoke();
+        }
+    }
+
+    public void UpdateConfig(McpServerConfig updated, bool restartIfRunning = true)
+    {
+        var wasRunning = IsRunning;
+        updated.Port = Math.Clamp(updated.Port, 1025, 65000);
+        if (string.IsNullOrWhiteSpace(updated.AuthToken))
+        {
+            updated.AuthToken = GenerateSecureToken();
+        }
+
+        lock (_sync)
+        {
+            _config = updated;
+            File.WriteAllText(_configPath, JsonSerializer.Serialize(_config, JsonOpts));
+        }
+
+        if (wasRunning && restartIfRunning)
+        {
+            Stop();
+            TryStart();
+        }
+        else
+        {
+            StateChanged?.Invoke();
+        }
+    }
+
+    public string RegenerateToken()
+    {
+        var cfg = Config;
+        cfg.AuthToken = GenerateSecureToken();
+        UpdateConfig(cfg, restartIfRunning: false);
+        return cfg.AuthToken;
+    }
+
+    public string BuildExternalMcpConfigJson()
+    {
+        var headers = _config.RequireAuthToken
+            ? $$"""
+                  "headers": {
+                    "Authorization": "Bearer {{_config.AuthToken}}"
+                  }
+            """
+            : """
+                  "headers": {}
+            """;
+
+        return $$"""
+        {
+          "mcpServers": {
+            "clubos-alpha": {
+              "transport": "streamable-http",
+              "url": "{{EndpointUrl}}",
+        {{headers}}
+            }
+          }
+        }
+        """;
+    }
+
+    private async Task AcceptLoopAsync(HttpListener listener, CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested && listener.IsListening)
+        {
+            HttpListenerContext ctx;
+            try
+            {
+                ctx = await listener.GetContextAsync().ConfigureAwait(false);
+            }
+            catch
+            {
+                break;
+            }
+
+            _ = Task.Run(() => HandleRequestAsync(ctx, ct), ct);
+        }
+    }
+
+    private async Task HandleRequestAsync(HttpListenerContext ctx, CancellationToken ct)
+    {
+        var req = ctx.Request;
+        var res = ctx.Response;
+        res.ContentEncoding = Encoding.UTF8;
+        res.Headers["Access-Control-Allow-Origin"] = "http://127.0.0.1";
+        res.Headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization, X-MCP-Token";
+        res.Headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS";
+
+        try
+        {
+            if (string.Equals(req.HttpMethod, "OPTIONS", StringComparison.OrdinalIgnoreCase))
+            {
+                res.StatusCode = 204;
+                res.Close();
+                return;
+            }
+
+            var path = req.Url?.AbsolutePath?.TrimEnd('/') ?? string.Empty;
+            if (string.Equals(path, "/health", StringComparison.OrdinalIgnoreCase))
+            {
+                var health = JsonSerializer.Serialize(new
+                {
+                    status = "ok",
+                    server = ClubOsMcpEngine.ServerName,
+                    version = ClubOsMcpEngine.ServerVersion,
+                    protocol = ClubOsMcpEngine.ProtocolVersion,
+                    toolsCount = _engine.Tools.Count,
+                    endpoint = EndpointUrl
+                });
+                await WriteJsonAsync(res, 200, health).ConfigureAwait(false);
+                return;
+            }
+
+            if (!string.Equals(path, "/mcp", StringComparison.OrdinalIgnoreCase))
+            {
+                await WriteJsonAsync(res, 404, """{"error":"Use POST /mcp or GET /health"}""").ConfigureAwait(false);
+                return;
+            }
+
+            if (_config.RequireAuthToken && !IsAuthorized(req))
+            {
+                await WriteJsonAsync(res, 401, """{"error":"Unauthorized. Provide Authorization: Bearer <token> or X-MCP-Token."}""").ConfigureAwait(false);
+                return;
+            }
+
+            if (string.Equals(req.HttpMethod, "GET", StringComparison.OrdinalIgnoreCase))
+            {
+                var info = JsonSerializer.Serialize(new
+                {
+                    server = ClubOsMcpEngine.ServerName,
+                    protocol = ClubOsMcpEngine.ProtocolVersion,
+                    transport = "streamable-http",
+                    tools = _engine.Tools.Select(t => t.Name)
+                });
+                await WriteJsonAsync(res, 200, info).ConfigureAwait(false);
+                return;
+            }
+
+            if (!string.Equals(req.HttpMethod, "POST", StringComparison.OrdinalIgnoreCase))
+            {
+                await WriteJsonAsync(res, 405, """{"error":"Method not allowed. Send JSON-RPC 2.0 via POST /mcp."}""").ConfigureAwait(false);
+                return;
+            }
+
+            string body;
+            using (var reader = new StreamReader(req.InputStream, Encoding.UTF8))
+            {
+                body = await reader.ReadToEndAsync(ct).ConfigureAwait(false);
+            }
+
+            var reply = await _engine.HandleJsonRpcAsync(body, "External-MCP", ct).ConfigureAwait(false);
+            if (string.IsNullOrEmpty(reply))
+            {
+                res.StatusCode = 202;
+                res.Close();
+                return;
+            }
+
+            await WriteJsonAsync(res, 200, reply).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            try
+            {
+                var err = JsonSerializer.Serialize(new { error = ex.Message });
+                await WriteJsonAsync(res, 500, err).ConfigureAwait(false);
+            }
+            catch { }
+        }
+    }
+
+    private bool IsAuthorized(HttpListenerRequest req)
+    {
+        var expected = _config.AuthToken;
+        if (string.IsNullOrWhiteSpace(expected)) return true;
+
+        var authHeader = req.Headers["Authorization"];
+        if (!string.IsNullOrWhiteSpace(authHeader) && authHeader.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+        {
+            var token = authHeader["Bearer ".Length..].Trim();
+            if (CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(token), Encoding.UTF8.GetBytes(expected)))
+                return true;
+        }
+
+        var custom = req.Headers["X-MCP-Token"];
+        if (!string.IsNullOrWhiteSpace(custom))
+        {
+            return CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(custom.Trim()), Encoding.UTF8.GetBytes(expected));
+        }
+
+        return false;
+    }
+
+    private static async Task WriteJsonAsync(HttpListenerResponse res, int statusCode, string json)
+    {
+        var bytes = Encoding.UTF8.GetBytes(json);
+        res.StatusCode = statusCode;
+        res.ContentType = "application/json; charset=utf-8";
+        res.ContentLength64 = bytes.Length;
+        await res.OutputStream.WriteAsync(bytes).ConfigureAwait(false);
+        res.Close();
+    }
+
+    private McpServerConfig LoadOrCreateConfig()
+    {
+        try
+        {
+            if (File.Exists(_configPath))
+            {
+                var loaded = JsonSerializer.Deserialize<McpServerConfig>(File.ReadAllText(_configPath));
+                if (loaded is not null)
+                {
+                    if (string.IsNullOrWhiteSpace(loaded.AuthToken))
+                    {
+                        loaded.AuthToken = GenerateSecureToken();
+                        File.WriteAllText(_configPath, JsonSerializer.Serialize(loaded, JsonOpts));
+                    }
+                    return loaded;
+                }
+            }
+        }
+        catch { }
+
+        var fresh = new McpServerConfig
+        {
+            AutoStart = true,
+            Port = 43880,
+            RequireAuthToken = true,
+            AuthToken = GenerateSecureToken()
+        };
+        try { File.WriteAllText(_configPath, JsonSerializer.Serialize(fresh, JsonOpts)); } catch { }
+        return fresh;
+    }
+
+    private static string GenerateSecureToken()
+    {
+        var bytes = RandomNumberGenerator.GetBytes(24);
+        return "clubos_" + Convert.ToHexString(bytes).ToLowerInvariant();
+    }
+
+    public void Dispose() => Stop();
+}

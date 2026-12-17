@@ -93,23 +93,45 @@ public static class DatabaseInitializer
                 BEGIN
                     ALTER TABLE [dbo].[Members] ADD [InsuranceStartDate] DATETIME2 NULL;
                 END
+
+                IF COL_LENGTH(N'dbo.BrandProfiles', N'ActiveSkinKey') IS NULL
+                BEGIN
+                    ALTER TABLE [dbo].[BrandProfiles] ADD [ActiveSkinKey] NVARCHAR(60) NOT NULL CONSTRAINT [DF_BrandProfiles_ActiveSkinKey] DEFAULT N'alpha-dark';
+                END
                 """, cancellationToken).ConfigureAwait(false);
         }
 
-        if (!await db.BrandProfiles.AnyAsync(cancellationToken).ConfigureAwait(false))
+        var existingBrand = await db.BrandProfiles.FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        if (existingBrand is null)
         {
             db.BrandProfiles.Add(new BrandProfile
             {
-                ClubName = "باشگاه اختصاصی ClubOS",
-                Subtitle = "سامانه مدرن مدیریت اعضا، تردد و کمدهای هوشمند",
+                ClubName = "ALPHA FITNESS GYM",
+                Subtitle = "باشگاه بدنسازی آلفا • سامانه هوشمند مدیریت اعضا و کمدها",
                 PrimaryAccentHex = "#00E5A0",
                 SecondaryAccentHex = "#38BDF8",
                 IsDarkModeDefault = true,
-                ReceiptFooterText = "با آرزوی سلامتی و تمرین پرانرژی",
+                LogoFilePath = "branding/alpha-logo.svg",
+                ReceiptFooterText = "ALPHA FITNESS GYM (@alpha_gymmmm) • با آرزوی سلامتی و تمرین پرانرژی",
                 DefaultLockerOpenSeconds = 30,
                 OverdueLockerAlertHours = 4,
                 DoubleScanCooldownSeconds = 120
             });
+            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        }
+        else if (existingBrand.ClubName.Contains("ClubOS") || existingBrand.ClubName == "باشگاه بدنسازی اختصاصی" || string.IsNullOrWhiteSpace(existingBrand.LogoFilePath))
+        {
+            if (existingBrand.ClubName.Contains("ClubOS") || existingBrand.ClubName == "باشگاه بدنسازی اختصاصی")
+            {
+                existingBrand.ClubName = "ALPHA FITNESS GYM";
+                existingBrand.Subtitle = "باشگاه بدنسازی آلفا • سامانه هوشمند مدیریت اعضا و کمدها";
+                existingBrand.ReceiptFooterText = "ALPHA FITNESS GYM (@alpha_gymmmm) • با آرزوی سلامتی و تمرین پرانرژی";
+            }
+            if (string.IsNullOrWhiteSpace(existingBrand.LogoFilePath))
+            {
+                existingBrand.LogoFilePath = "branding/alpha-logo.svg";
+            }
+            existingBrand.UpdatedAtUtc = DateTime.UtcNow;
             await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         }
 

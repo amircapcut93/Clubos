@@ -37,12 +37,14 @@ ClubOS\
 ## Where to Edit Each Feature (Quick Cheat Sheet)
 | Feature / Screen | Exact Files to Edit |
 |---|---|
-| **Reception Dashboard & 84 Lockers (4-color cards)** | `src\ClubOS.Desktop\Components\Pages\Dashboard.razor`, `src\ClubOS.Desktop\wwwroot\css\clubos.css` |
-| **Members List, Member File Drawer, Grace +1/+2 Days, Reserved Locker** | `src\ClubOS.Desktop\Components\Pages\Members.razor`, `src\ClubOS.Infrastructure\Services\ReceptionAndBrandServices.cs` |
-| **New Member Registration (Enter-to-next & 3 Fingerprints)** | `src\ClubOS.Desktop\Components\Pages\NewMember.razor`, `src\ClubOS.Desktop\wwwroot\index.html` |
+| **Reception Dashboard & 84 Lockers (4-color cards + resizable)** | `src\ClubOS.Desktop\Components\Pages\Dashboard.razor`, `src\ClubOS.Desktop\Services\UiLayoutService.cs`, `src\ClubOS.Desktop\wwwroot\css\clubos.css` |
+| **Members List, Member File Drawer, Debt/Discount, Insurance, Grace +1/+2 Days, Reserved Locker** | `src\ClubOS.Desktop\Components\Pages\Members.razor`, `src\ClubOS.Infrastructure\Services\ReceptionAndBrandServices.cs` |
+| **New Member Registration (Auto-paid + Debt/Discount toggle, Insurance +210k, Enter-to-next, 3 Fingerprints)** | `src\ClubOS.Desktop\Components\Pages\NewMember.razor`, `src\ClubOS.Desktop\Components\Shared\TomanInput.razor`, `src\ClubOS.Desktop\wwwroot\index.html` |
 | **Individual Member Graphical Report (`/members/{id}/report`)** | `src\ClubOS.Desktop\Components\Pages\MemberReport.razor`, `src\ClubOS.Infrastructure\Services\ReportsService.cs` |
 | **Live Fingerprint Check-In Pop-Up (5s auto-dismiss)** | `src\ClubOS.Desktop\Components\Shared\CheckInEntrySheet.razor`, `src\ClubOS.Desktop\LiveCheckInState.cs` |
-| **Club Comprehensive Graphical Reports (`/reports`)** | `src\ClubOS.Desktop\Components\Pages\Reports.razor`, `src\ClubOS.Infrastructure\Services\ReportsService.cs` |
+| **Club Comprehensive Graphical Reports (`/reports` — Finance, Discounts, Insurance, Sport Plans, Lockers)** | `src\ClubOS.Desktop\Components\Pages\Reports.razor`, `src\ClubOS.Infrastructure\Services\ReportsService.cs` |
+| **Built-in Local MCP Server (`127.0.0.1:43880/mcp`) & In-App AI Assistant (`/assistant`, DPAPI API Key)** | `src\ClubOS.Desktop\Components\Pages\Assistant.razor`, `src\ClubOS.Desktop\Services\ClubOsMcpEngine.cs`, `EmbeddedMcpHttpServer.cs`, `InAppAiAssistantService.cs` |
+| **ALPHA FITNESS GYM Branding, Swappable Skins (`wwwroot/skins/*.css`) & Layout Customizer (`ui-layout.json`)** | `src\ClubOS.Desktop\Components\Pages\Settings.razor`, `src\ClubOS.Desktop\wwwroot\skins\`, `src\ClubOS.Desktop\wwwroot\branding\`, `src\ClubOS.Desktop\Assets\alpha-icon.ico` |
 | **Backup System (CHECKSUM + VERIFYONLY + SHA-256 + Mirror) & `.bak` Migration** | `src\ClubOS.Desktop\Components\Pages\Migration.razor`, `src\ClubOS.Infrastructure\Persistence\DatabaseSafetyAndBackup.cs`, `src\ClubOS.Migration\Services\LegacyBakMigrationService.cs` |
 | **Navigation Sidebar, Theme & AppBar** | `src\ClubOS.Desktop\Components\Layout\MainLayout.razor`, `src\ClubOS.Desktop\MainWindow.xaml` |
 | **Database Schema & Idempotent Dev Upgrades** | `src\ClubOS.Core\Entities\*.cs`, `src\ClubOS.Infrastructure\Persistence\ClubOsDbContext.cs`, `DatabaseInitializer.cs` |

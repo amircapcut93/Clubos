@@ -38,7 +38,7 @@ public sealed class ReportsService : IReportsService
 
         var members = await db.Members
             .AsNoTracking()
-            .Include(m => m.Subscriptions)
+            .Include(m => m.Subscriptions).ThenInclude(s => s.Plan)
             .Include(m => m.GraceExtensions)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
@@ -93,23 +93,63 @@ public sealed class ReportsService : IReportsService
 
         var today = PersianDateHelper.TehranToday;
         var soonCutoff = today.AddDays(5);
+        var insuranceSoonCutoff = today.AddDays(30);
 
         var activeCount = 0;
         var expiringCount = 0;
         var expiredCount = 0;
         var graceCount = 0;
         var unsettledGraceCount = 0;
+        var totalGraceDays = 0;
         long totalDebt = 0;
+        long totalDiscount = 0;
+        var activeInsurance = 0;
+        var expiringInsurance = 0;
+        var missingOrExpiredInsurance = 0;
+        var planCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         var attentionList = new List<AttentionMemberDto>();
 
         foreach (var m in members)
         {
             var latestSub = m.Subscriptions.OrderByDescending(s => s.EndDate).FirstOrDefault();
             var debt = m.Subscriptions.Sum(s => s.DebtAmountIrr);
+            var discount = m.Subscriptions.Where(s => s.CreatedAtUtc >= fromUtc).Sum(s => s.DiscountIrr);
             totalDebt += debt;
+            totalDiscount += discount;
+
+            if (latestSub is not null)
+            {
+                var pTitle = latestSub.Plan?.Title ?? "اشتراک آزاد";
+                planCounts[pTitle] = planCounts.GetValueOrDefault(pTitle) + 1;
+            }
+
+            if (m.HasInsurance && m.InsuranceStartDate.HasValue)
+            {
+                var exp = PersianDateHelper.GetInsuranceExpiryDate(m.InsuranceStartDate)!.Value;
+                if (exp < today)
+                {
+                    missingOrExpiredInsurance++;
+                    attentionList.Add(new AttentionMemberDto(m.Id, m.FullName, m.MemberCode, "بیمه منقضی", $"پایان بیمه: {PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDate(exp))}", true));
+                }
+                else if (exp <= insuranceSoonCutoff)
+                {
+                    activeInsurance++;
+                    expiringInsurance++;
+                    attentionList.Add(new AttentionMemberDto(m.Id, m.FullName, m.MemberCode, "بیمه نزدیک انقضا", $"تا {PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDate(exp))}", false));
+                }
+                else
+                {
+                    activeInsurance++;
+                }
+            }
+            else
+            {
+                missingOrExpiredInsurance++;
+            }
 
             var unsettled = m.GraceExtensions.Count(g => !g.IsSettled);
             unsettledGraceCount += unsettled;
+            totalGraceDays += m.GraceExtensions.Sum(g => g.DaysAdded);
             var hasGrace = m.GraceExtensions.Any(g => !g.IsSettled && g.NewEndDate.Date >= today);
 
             if (hasGrace)
@@ -135,7 +175,7 @@ public sealed class ReportsService : IReportsService
 
             if (debt > 0)
             {
-                attentionList.Add(new AttentionMemberDto(m.Id, m.FullName, m.MemberCode, "دارای بدهی", $"{PersianDateHelper.ToPersianDigits(debt.ToString("N0"))} ریال", true));
+                attentionList.Add(new AttentionMemberDto(m.Id, m.FullName, m.MemberCode, "مانده بدهی", $"{PersianDateHelper.ToPersianDigits((debt / 10).ToString("N0"))} تومان", true));
             }
         }
 
@@ -146,8 +186,30 @@ public sealed class ReportsService : IReportsService
             ("شهریه منقضی", expiredCount, "#EF4444")
         }, isCurrency: false);
 
+        var insuranceSlices = BuildDonutSlices(new (string Label, double Val, string Hex)[]
+        {
+            ("بیمه معتبر (۱ ساله)", Math.Max(0, activeInsurance - expiringInsurance), "#00E5A0"),
+            ("نزدیک انقضا (≤۳۰ روز)", expiringInsurance, "#F59E0B"),
+            ("فاقد بیمه / منقضی", missingOrExpiredInsurance, "#EF4444")
+        }, isCurrency: false);
+
+        string[] planPalette = ["#00E5A0", "#38BDF8", "#C084FC", "#F59E0B"];
+        var sportPlanSlices = planCounts.Count > 0
+            ? BuildDonutSlices(
+                planCounts.OrderByDescending(kv => kv.Value)
+                    .Select((kv, idx) => (kv.Key, (double)kv.Value, planPalette[idx % planPalette.Length]))
+                    .ToArray(),
+                isCurrency: false)
+            : BuildDonutSlices(new (string, double, string)[]
+            {
+                ("بدنسازی هر روز", 0, "#00E5A0"),
+                ("بدنسازی ۳ روز در هفته", 0, "#38BDF8")
+            }, isCurrency: false);
+
         var activeLockerAssignments = await db.LockerAssignments.CountAsync(a => a.IsActive, cancellationToken).ConfigureAwait(false);
         var totalEnabledLockers = boards.Sum(b => b.Lockers.Count(l => l.IsEnabled));
+        var reservedLockersCount = boards.Sum(b => b.Lockers.Count(l => l.ReservedForMemberId.HasValue));
+        var disabledLockersCount = boards.Sum(b => b.Lockers.Count(l => !l.IsEnabled));
         var lockerUtilPct = totalEnabledLockers > 0
             ? Math.Round((double)activeLockerAssignments / totalEnabledLockers * 100.0, 1)
             : 0.0;
@@ -178,7 +240,16 @@ public sealed class ReportsService : IReportsService
             PaymentMethodSlices: paymentSlices,
             MemberStatusSlices: memberSlices,
             BoardUsages: boardUsages,
-            AttentionMembers: attentionList.Take(10).ToList());
+            AttentionMembers: attentionList.Take(12).ToList(),
+            TotalDiscountIrr: totalDiscount,
+            ActiveInsuranceCount: activeInsurance,
+            ExpiringInsuranceSoonCount: expiringInsurance,
+            ExpiredOrMissingInsuranceCount: missingOrExpiredInsurance,
+            ReservedLockersCount: reservedLockersCount,
+            DisabledLockersCount: disabledLockersCount,
+            TotalGraceDaysGranted: totalGraceDays,
+            SportPlanSlices: sportPlanSlices,
+            InsuranceStatusSlices: insuranceSlices);
     }
 
     public async Task<string> ExportSummaryCsvAsync(
@@ -192,14 +263,18 @@ public sealed class ReportsService : IReportsService
 
         var sb = new StringBuilder();
         sb.AppendLine("بخش,شاخص,مقدار");
-        sb.AppendLine($"خلاصه,درآمد کل (ریال),{report.TotalRevenueIrr}");
+        sb.AppendLine($"خلاصه,درآمد کل (تومان),{report.TotalRevenueIrr / 10}");
+        sb.AppendLine($"خلاصه,کل تخفیف‌های ثبت‌شده (تومان),{report.TotalDiscountIrr / 10}");
+        sb.AppendLine($"خلاصه,کل مانده بدهی (تومان),{report.TotalDebtIrr / 10}");
         sb.AppendLine($"خلاصه,تعداد کل تردد,{report.TotalAttendances}");
         sb.AppendLine($"خلاصه,میانگین تردد روزانه,{report.AverageDailyAttendances}");
-        sb.AppendLine($"خلاصه,ساعت اوج شلوغی,{report.PeakHourLabel}");
+        sb.AppendLine($"خلاصه,ساعت اوج شلوغی (تهران),{report.PeakHourLabel}");
         sb.AppendLine($"خلاصه,اعضای فعال,{report.ActiveMembersCount}");
         sb.AppendLine($"خلاصه,نزدیک انقضا,{report.ExpiringSoonCount}");
+        sb.AppendLine($"خلاصه,بیمه ورزشی معتبر,{report.ActiveInsuranceCount}");
+        sb.AppendLine($"خلاصه,بیمه منقضی یا بدون بیمه,{report.ExpiredOrMissingInsuranceCount}");
+        sb.AppendLine($"خلاصه,کمدهای رزروی اختصاصی,{report.ReservedLockersCount}");
         sb.AppendLine($"خلاصه,مهلت‌های تسویه‌نشده,{report.UnsettledGraceCount}");
-        sb.AppendLine($"خلاصه,کل بدهی (ریال),{report.TotalDebtIrr}");
         sb.AppendLine();
         sb.AppendLine("روند درآمد,برچسب,مبلغ (ریال)");
         foreach (var pt in report.RevenueTrend)
@@ -327,7 +402,7 @@ public sealed class ReportsService : IReportsService
             Subscriptions: orderedSubs.Select(s => new SubscriptionItemDto(
                 s.Id, s.Plan?.Title ?? "اشتراک آزاد", s.StartDate, s.EndDate,
                 s.TotalSessions, s.UsedSessions, s.RemainingSessions,
-                s.TotalAmountIrr, s.PaidAmountIrr, s.DebtAmountIrr, s.Status)).ToList(),
+                s.TotalAmountIrr, s.PaidAmountIrr, s.DebtAmountIrr, s.Status, s.DiscountIrr)).ToList(),
             GraceExtensions: member.GraceExtensions.OrderByDescending(g => g.GrantedAtUtc).Select(g => new GraceExtensionItemDto(
                 g.Id, g.DaysAdded, g.SessionsAdded, g.PreviousEndDate, g.NewEndDate,
                 g.Reason, g.GrantedBy, g.GrantedAtUtc, g.IsSettled, g.SettledAtUtc)).ToList(),
@@ -413,8 +488,8 @@ public sealed class ReportsService : IReportsService
             ],
             Subscriptions:
             [
-                new(1, "ماهانه ۱۶ جلسه", DateTime.Today.AddDays(-12), DateTime.Today.AddDays(18), 16, 5, 11, 15_000_000, 15_000_000, 0, SubscriptionStatus.Active),
-                new(2, "ماهانه ۱۶ جلسه", DateTime.Today.AddDays(-43), DateTime.Today.AddDays(-13), 16, 16, 0, 15_000_000, 15_000_000, 0, SubscriptionStatus.Completed)
+                new(1, "بدنسازی هر روز", DateTime.Today.AddDays(-12), DateTime.Today.AddDays(18), 26, 5, 21, 25_000_000, 23_000_000, 0, SubscriptionStatus.Active, 2_000_000),
+                new(2, "بدنسازی ۳ روز در هفته", DateTime.Today.AddDays(-43), DateTime.Today.AddDays(-13), 12, 12, 0, 20_000_000, 20_000_000, 0, SubscriptionStatus.Completed, 0)
             ],
             GraceExtensions:
             [
@@ -430,15 +505,17 @@ public sealed class ReportsService : IReportsService
 
     private static (DateTime FromUtc, int DaysSpan) ResolveDateRange(ReportPeriod period)
     {
-        var localToday = DateTime.Today;
+        var tehranToday = PersianDateHelper.TehranToday;
+        var tehranOffset = TimeSpan.FromMinutes(210);
+        DateTime ToUtcFromTehranDate(DateTime d) => DateTime.SpecifyKind(d - tehranOffset, DateTimeKind.Utc);
         return period switch
         {
-            ReportPeriod.Today => (localToday.ToUniversalTime(), 1),
-            ReportPeriod.Last7Days => (localToday.AddDays(-6).ToUniversalTime(), 7),
-            ReportPeriod.Last30Days => (localToday.AddDays(-29).ToUniversalTime(), 30),
-            ReportPeriod.Last6Months => (localToday.AddMonths(-6).ToUniversalTime(), 180),
-            ReportPeriod.ThisYear => (localToday.AddYears(-1).ToUniversalTime(), 365),
-            _ => (localToday.AddDays(-29).ToUniversalTime(), 30)
+            ReportPeriod.Today => (ToUtcFromTehranDate(tehranToday), 1),
+            ReportPeriod.Last7Days => (ToUtcFromTehranDate(tehranToday.AddDays(-6)), 7),
+            ReportPeriod.Last30Days => (ToUtcFromTehranDate(tehranToday.AddDays(-29)), 30),
+            ReportPeriod.Last6Months => (ToUtcFromTehranDate(tehranToday.AddMonths(-6)), 180),
+            ReportPeriod.ThisYear => (ToUtcFromTehranDate(tehranToday.AddYears(-1)), 365),
+            _ => (ToUtcFromTehranDate(tehranToday.AddDays(-29)), 30)
         };
     }
 
@@ -454,7 +531,7 @@ public sealed class ReportsService : IReportsService
         };
 
         var list = new List<ChartPointDto>(buckets);
-        var today = DateTime.Today;
+        var today = PersianDateHelper.TehranToday;
 
         if (period is ReportPeriod.Last6Months or ReportPeriod.ThisYear)
         {
@@ -462,7 +539,7 @@ public sealed class ReportsService : IReportsService
             {
                 var monthStart = new DateTime(today.Year, today.Month, 1).AddMonths(-i);
                 var monthEnd = monthStart.AddMonths(1);
-                var sum = payments.Where(p => p.PaidAtUtc.ToLocalTime() >= monthStart && p.PaidAtUtc.ToLocalTime() < monthEnd).Sum(p => p.AmountIrr);
+                var sum = payments.Where(p => PersianDateHelper.ToTehranTime(p.PaidAtUtc) >= monthStart && PersianDateHelper.ToTehranTime(p.PaidAtUtc) < monthEnd).Sum(p => p.AmountIrr);
                 var label = PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDate(monthStart)[..7]);
                 list.Add(new ChartPointDto(label, sum, FormatMillionToman(sum)));
             }
@@ -473,7 +550,7 @@ public sealed class ReportsService : IReportsService
             {
                 var day = today.AddDays(-i);
                 var next = day.AddDays(1);
-                var sum = payments.Where(p => p.PaidAtUtc.ToLocalTime() >= day && p.PaidAtUtc.ToLocalTime() < next).Sum(p => p.AmountIrr);
+                var sum = payments.Where(p => PersianDateHelper.ToTehranTime(p.PaidAtUtc) >= day && PersianDateHelper.ToTehranTime(p.PaidAtUtc) < next).Sum(p => p.AmountIrr);
                 var label = PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDate(day)[5..]);
                 list.Add(new ChartPointDto(label, sum, FormatMillionToman(sum)));
             }
@@ -573,10 +650,23 @@ public sealed class ReportsService : IReportsService
         var attention = new List<AttentionMemberDto>
         {
             new(1, "سعید رضایی (نمونه)", "M-01108", "مهلت موقت", "۲ روز مهلت • تسویه‌نشده", false),
-            new(2, "مهدی محمدی (نمونه)", "M-01074", "دارای بدهی", "۳,۵۰۰,۰۰۰ ریال مانده", true),
-            new(3, "پویا احمدی (نمونه)", "M-01129", "نزدیک انقضا", "۱ جلسه باقیمانده", false),
+            new(2, "مهدی محمدی (نمونه)", "M-01074", "مانده بدهی", "۵۰۰,۰۰۰ تومان مانده", true),
+            new(3, "پویا احمدی (نمونه)", "M-01129", "بیمه نزدیک انقضا", "۱۲ روز تا پایان بیمه ۱ ساله", false),
             new(4, "علی شریفی (نمونه)", "M-01015", "شهریه منقضی", "۳ روز گذشته از انقضا", true)
         };
+
+        var sportPlansSample = BuildDonutSlices(new (string, double, string)[]
+        {
+            ("بدنسازی هر روز (۲۶ جلسه)", 342, "#00E5A0"),
+            ("بدنسازی ۳ روز در هفته (۱۲ جلسه)", 238, "#38BDF8")
+        }, isCurrency: false);
+
+        var insuranceSample = BuildDonutSlices(new (string, double, string)[]
+        {
+            ("بیمه معتبر (۱ ساله)", 492, "#00E5A0"),
+            ("نزدیک انقضا (≤۳۰ روز)", 46, "#F59E0B"),
+            ("فاقد بیمه / منقضی", 221, "#EF4444")
+        }, isCurrency: false);
 
         return new ComprehensiveReportDto(
             Period: period,
@@ -590,13 +680,22 @@ public sealed class ReportsService : IReportsService
             ExpiringSoonCount: 68,
             LockerUtilizationPercent: 76.5,
             UnsettledGraceCount: 19,
-            TotalDebtIrr: 18_500_000,
+            TotalDebtIrr: 185_000_000,
             RevenueTrend: revTrend,
             HourlyTraffic: hourlyTraffic,
             PaymentMethodSlices: paymentSlices,
             MemberStatusSlices: memberSlices,
             BoardUsages: boardUsages,
-            AttentionMembers: attention);
+            AttentionMembers: attention,
+            TotalDiscountIrr: (long)(34_000_000L * scale),
+            ActiveInsuranceCount: 538,
+            ExpiringInsuranceSoonCount: 46,
+            ExpiredOrMissingInsuranceCount: 221,
+            ReservedLockersCount: 6,
+            DisabledLockersCount: 7,
+            TotalGraceDaysGranted: 34,
+            SportPlanSlices: sportPlansSample,
+            InsuranceStatusSlices: insuranceSample);
     }
 
     private static string FormatMillionToman(long irr)

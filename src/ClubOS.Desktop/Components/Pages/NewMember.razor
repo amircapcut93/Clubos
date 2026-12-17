@@ -178,55 +178,111 @@
 
                             @if (_includeSubscription)
                             {
-                                <!-- Toman Inputs with Live 3-Digit Comma Separator -->
+                                <!-- Toman Paid Input (auto-filled to total) + Discount Toggle right next to it -->
                                 <MudGrid Spacing="2">
-                                    <MudItem xs="12" sm="4">
+                                    <MudItem xs="12" sm="5">
                                         <div data-enter-step="8">
-                                            <TomanInput Label="مبلغ پرداختی" @bind-Value="_paidToman" />
+                                            <TomanInput Label="مبلغ پرداختی (پیش‌فرض = مبلغ کل)" @bind-Value="_paidToman" />
                                         </div>
                                     </MudItem>
-                                    <MudItem xs="12" sm="4">
-                                        <div data-enter-step="9">
-                                            <TomanInput Label="تخفیف" Value="_discountToman" ValueChanged="OnDiscountChanged" />
+                                    <MudItem xs="12" sm="7" Class="d-flex align-center">
+                                        <div class="discount-toggle-box @(_treatDifferenceAsDiscount ? "active" : "")"
+                                             @onclick="ToggleDifferenceAsDiscount" style="width:100%;">
+                                            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+                                                <MudIcon Icon="@Icons.Material.Filled.LocalOffer"
+                                                         Color="@(_treatDifferenceAsDiscount ? Color.Secondary : Color.Default)" Size="Size.Small" />
+                                                <MudStack Spacing="0">
+                                                    <MudText Typo="Typo.body2" Style="font-weight:800;">تخفیف (مابقی مبلغ)</MudText>
+                                                    <MudText Typo="Typo.caption" Style="color:#94A3B8; font-size:0.7rem;">
+                                                        @(_treatDifferenceAsDiscount
+                                                            ? "مابقی مبلغ به‌عنوان تخفیف در پرونده ثبت می‌شود"
+                                                            : "روشن کنید تا مابقی مبلغ به‌جای بدهی، تخفیف ثبت شود")
+                                                    </MudText>
+                                                </MudStack>
+                                            </MudStack>
+                                            <MudSwitch T="bool" Value="_treatDifferenceAsDiscount" ValueChanged="@(v => _treatDifferenceAsDiscount = v)"
+                                                       Color="Color.Secondary" />
                                         </div>
                                     </MudItem>
-                                    <MudItem xs="12" sm="4" Class="d-flex align-center">
-                                        <MudStack Row="true" Spacing="1">
-                                            <MudChip T="string" Size="Size.Small" Color="@(_paymentMethod == PaymentMethod.CardPos ? Color.Primary : Color.Default)"
-                                                     Variant="@(_paymentMethod == PaymentMethod.CardPos ? Variant.Filled : Variant.Outlined)"
-                                                     OnClick="() => _paymentMethod = PaymentMethod.CardPos">کارت‌خوان</MudChip>
-                                            <MudChip T="string" Size="Size.Small" Color="@(_paymentMethod == PaymentMethod.BankTransfer ? Color.Primary : Color.Default)"
-                                                     Variant="@(_paymentMethod == PaymentMethod.BankTransfer ? Variant.Filled : Variant.Outlined)"
-                                                     OnClick="() => _paymentMethod = PaymentMethod.BankTransfer">کارت‌به‌کارت</MudChip>
-                                            <MudChip T="string" Size="Size.Small" Color="@(_paymentMethod == PaymentMethod.Cash ? Color.Primary : Color.Default)"
-                                                     Variant="@(_paymentMethod == PaymentMethod.Cash ? Variant.Filled : Variant.Outlined)"
-                                                     OnClick="() => _paymentMethod = PaymentMethod.Cash">نقدی</MudChip>
+                                    <MudItem xs="12">
+                                        <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Wrap="Wrap.Wrap" Spacing="2">
+                                            <MudStack Row="true" Spacing="1">
+                                                <MudChip T="string" Size="Size.Small" Color="@(_paymentMethod == PaymentMethod.CardPos ? Color.Primary : Color.Default)"
+                                                         Variant="@(_paymentMethod == PaymentMethod.CardPos ? Variant.Filled : Variant.Outlined)"
+                                                         OnClick="() => _paymentMethod = PaymentMethod.CardPos">کارت‌خوان</MudChip>
+                                                <MudChip T="string" Size="Size.Small" Color="@(_paymentMethod == PaymentMethod.BankTransfer ? Color.Primary : Color.Default)"
+                                                         Variant="@(_paymentMethod == PaymentMethod.BankTransfer ? Variant.Filled : Variant.Outlined)"
+                                                         OnClick="() => _paymentMethod = PaymentMethod.BankTransfer">کارت‌به‌کارت</MudChip>
+                                                <MudChip T="string" Size="Size.Small" Color="@(_paymentMethod == PaymentMethod.Cash ? Color.Primary : Color.Default)"
+                                                         Variant="@(_paymentMethod == PaymentMethod.Cash ? Variant.Filled : Variant.Outlined)"
+                                                         OnClick="() => _paymentMethod = PaymentMethod.Cash">نقدی</MudChip>
+                                            </MudStack>
+                                            @if (ShortfallToman > 0)
+                                            {
+                                                <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Info"
+                                                           OnClick="() => { _paidToman = GrossTotalToman; _treatDifferenceAsDiscount = false; }">
+                                                    بازگشت به مبلغ کامل
+                                                </MudButton>
+                                            }
                                         </MudStack>
                                     </MudItem>
                                 </MudGrid>
+
+                                @if (ShortfallToman > 0)
+                                {
+                                    <div class="payment-diff-banner @(_treatDifferenceAsDiscount ? "is-discount" : "is-debt")">
+                                        <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Wrap="Wrap.Wrap" Spacing="1">
+                                            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+                                                <MudIcon Icon="@(_treatDifferenceAsDiscount ? Icons.Material.Filled.Discount : Icons.Material.Filled.AccountBalanceWallet)" Size="Size.Small" />
+                                                <MudText Typo="Typo.body2" Style="font-weight:800;">
+                                                    @(_treatDifferenceAsDiscount
+                                                        ? "مابقی مبلغ به‌عنوان «تخفیف» در پرونده عضو ثبت می‌شود:"
+                                                        : "مانده / بدهی ایجادشده (قابل مشاهده و تسویه در پرونده عضو):")
+                                                </MudText>
+                                            </MudStack>
+                                            <MudText Typo="Typo.subtitle1" Style="font-weight:900;">
+                                                @PersianDateHelper.ToPersianDigits(ShortfallToman.ToString("N0")) تومان
+                                            </MudText>
+                                        </MudStack>
+                                    </div>
+                                }
 
                                 <!-- Live Checkout Summary -->
                                 <div class="checkout-summary-bar">
                                     <MudStack Spacing="0">
                                         <MudText Typo="Typo.caption" Style="color:#94A3B8;">
-                                            جمع قابل پرداخت @(_hasInsurance ? "(شامل بیمه)" : "")
+                                            مبلغ کل @(_hasInsurance ? "(ورزش + بیمه)" : "(شهریه ورزش)")
                                         </MudText>
                                         <MudText Typo="Typo.body2" Style="font-weight:800;">
-                                            @PersianDateHelper.ToPersianDigits(PayableTotalToman.ToString("N0")) تومان
+                                            @PersianDateHelper.ToPersianDigits(GrossTotalToman.ToString("N0")) تومان
                                         </MudText>
                                     </MudStack>
                                     <MudStack Spacing="0">
-                                        <MudText Typo="Typo.caption" Style="color:#94A3B8;">پرداخت فعلی</MudText>
+                                        <MudText Typo="Typo.caption" Style="color:#94A3B8;">پرداختی فعلی</MudText>
                                         <MudText Typo="Typo.body2" Color="Color.Primary" Style="font-weight:800;">
                                             @PersianDateHelper.ToPersianDigits(_paidToman.ToString("N0")) تومان
                                         </MudText>
                                     </MudStack>
-                                    <MudStack Spacing="0">
-                                        <MudText Typo="Typo.caption" Style="color:#94A3B8;">مانده بدهی</MudText>
-                                        <MudText Typo="Typo.body2" Color="@(RemainingDebtToman > 0 ? Color.Error : Color.Success)" Style="font-weight:900;">
-                                            @PersianDateHelper.ToPersianDigits(RemainingDebtToman.ToString("N0")) تومان
-                                        </MudText>
-                                    </MudStack>
+                                    @if (AppliedDiscountToman > 0)
+                                    {
+                                        <MudStack Spacing="0">
+                                            <MudText Typo="Typo.caption" Style="color:#C084FC;">تخفیف ثبت‌شده</MudText>
+                                            <MudText Typo="Typo.body2" Style="color:#C084FC; font-weight:900;">
+                                                @PersianDateHelper.ToPersianDigits(AppliedDiscountToman.ToString("N0")) تومان
+                                            </MudText>
+                                        </MudStack>
+                                    }
+                                    else
+                                    {
+                                        <MudStack Spacing="0">
+                                            <MudText Typo="Typo.caption" Style="color:#94A3B8;">مانده / بدهی</MudText>
+                                            <MudText Typo="Typo.body2" Color="@(RemainingDebtToman > 0 ? Color.Error : Color.Success)" Style="font-weight:900;">
+                                                @(RemainingDebtToman > 0
+                                                    ? $"{PersianDateHelper.ToPersianDigits(RemainingDebtToman.ToString("N0"))} تومان"
+                                                    : "۰ تومان (تسویه)")
+                                            </MudText>
+                                        </MudStack>
+                                    }
                                 </div>
                             }
                         </MudStack>
@@ -239,12 +295,15 @@
                 <MudStack Spacing="3">
                     <!-- Live VIP Member Card & Webcam -->
                     <div class="vip-member-preview">
+                        <div class="vip-card-wolf-mark" title="ALPHA FITNESS GYM">
+                            <img src="branding/alpha-logo.svg" alt="ALPHA FITNESS GYM" />
+                        </div>
                         <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="3">
                             <div class="vip-avatar-circle">
                                 <MudIcon Icon="@Icons.Material.Filled.Person" Style="font-size:3.4rem; color:#CBD5E1;" />
                             </div>
                             <MudStack Spacing="1" Style="flex:1; min-width:0;">
-                                <MudText Typo="Typo.caption" Style="color:#00E5A0; font-weight:700;">کارت عضویت باشگاه</MudText>
+                                <MudText Typo="Typo.caption" Style="color:#00E5A0; font-weight:800;">ALPHA FITNESS GYM • کارت عضویت</MudText>
                                 <MudText Typo="Typo.h6" Style="font-weight:900; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
                                     @LivePreviewFullName
                                 </MudText>
@@ -259,6 +318,18 @@
                                     {
                                         <MudChip T="string" Size="Size.Small" Color="Color.Info" Variant="Variant.Filled">
                                             بیمه فعال
+                                        </MudChip>
+                                    }
+                                    @if (_includeSubscription && RemainingDebtToman > 0)
+                                    {
+                                        <MudChip T="string" Size="Size.Small" Color="Color.Error" Variant="Variant.Filled">
+                                            مانده: @PersianDateHelper.ToPersianDigits(RemainingDebtToman.ToString("N0")) ت
+                                        </MudChip>
+                                    }
+                                    else if (_includeSubscription && AppliedDiscountToman > 0)
+                                    {
+                                        <MudChip T="string" Size="Size.Small" Color="Color.Secondary" Variant="Variant.Filled">
+                                            تخفیف: @PersianDateHelper.ToPersianDigits(AppliedDiscountToman.ToString("N0")) ت
                                         </MudChip>
                                     }
                                     <MudChip T="string" Size="Size.Small" Color="@(EnrolledFingerCount > 0 ? Color.Success : Color.Default)" Variant="Variant.Filled">
@@ -394,13 +465,15 @@
     private int _selectedPlanId;
     private long _planPriceToman;
     private long _paidToman;
-    private long _discountToman;
+    private bool _treatDifferenceAsDiscount;
     private PaymentMethod _paymentMethod = PaymentMethod.CardPos;
 
     private int EnrolledFingerCount => _fingerSlots.Count(f => f.IsEnrolled);
     private long InsuranceAdditionToman => _hasInsurance ? InsuranceFeeToman : 0;
-    private long PayableTotalToman => Math.Max(0, _planPriceToman + InsuranceAdditionToman - _discountToman);
-    private long RemainingDebtToman => Math.Max(0, PayableTotalToman - _paidToman);
+    private long GrossTotalToman => Math.Max(0, _planPriceToman + InsuranceAdditionToman);
+    private long ShortfallToman => Math.Max(0, GrossTotalToman - _paidToman);
+    private long AppliedDiscountToman => _treatDifferenceAsDiscount ? ShortfallToman : 0;
+    private long RemainingDebtToman => _treatDifferenceAsDiscount ? 0 : ShortfallToman;
 
     private string LivePreviewFullName
     {
@@ -423,7 +496,7 @@
         {
             _selectedPlanId = first.Id;
             _planPriceToman = first.PriceIrr / 10;
-            _paidToman = PayableTotalToman;
+            _paidToman = GrossTotalToman;
         }
     }
 
@@ -437,7 +510,8 @@
         if (selected is not null)
         {
             _planPriceToman = selected.PriceIrr / 10;
-            _paidToman = PayableTotalToman;
+            _paidToman = GrossTotalToman;
+            _treatDifferenceAsDiscount = false;
         }
     }
 
@@ -448,13 +522,12 @@
         {
             _insuranceStartJalali = PersianDateHelper.ToPersianDate(PersianDateHelper.TehranToday);
         }
-        _paidToman = PayableTotalToman;
+        _paidToman = GrossTotalToman;
     }
 
-    private void OnDiscountChanged(long newDiscount)
+    private void ToggleDifferenceAsDiscount()
     {
-        _discountToman = newDiscount;
-        _paidToman = PayableTotalToman;
+        _treatDifferenceAsDiscount = !_treatDifferenceAsDiscount;
     }
 
     private void EnrollFingerSlot(FingerSlotVm slot)
@@ -490,7 +563,7 @@
         _hasInsurance = false;
         _insuranceStartJalali = PersianDateHelper.ToPersianDate(PersianDateHelper.TehranToday);
         _reservedLockerNumber = 0;
-        _discountToman = 0;
+        _treatDifferenceAsDiscount = false;
         foreach (var s in _fingerSlots)
         {
             s.IsEnrolled = false;
@@ -532,7 +605,7 @@
                     created.Id,
                     _selectedPlanId,
                     _paidToman * 10,
-                    _discountToman * 10,
+                    AppliedDiscountToman * 10,
                     _paymentMethod,
                     ExtraFeeIrr: InsuranceAdditionToman * 10,
                     ExtraFeeLabel: _hasInsurance ? "بیمه ورزشی" : null));

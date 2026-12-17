@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Interop;
 using ClubOS.Application.Services;
 using ClubOS.Core.Interfaces;
+using ClubOS.Desktop.Services;
 using ClubOS.Hardware.Drivers;
 using ClubOS.Hardware.Options;
 using ClubOS.Infrastructure.Persistence;
@@ -28,7 +29,15 @@ public partial class MainWindow : Window
 
         InitializeComponent();
         SourceInitialized += (_, _) => EnableWindows11DarkTitleBar();
-        Loaded += async (_, _) => await InitializeDatabaseSafelyAsync(provider);
+        Loaded += async (_, _) =>
+        {
+            await InitializeDatabaseSafelyAsync(provider);
+            provider.GetRequiredService<EmbeddedMcpHttpServer>().EnsureAutoStarted();
+        };
+        Closed += (_, _) =>
+        {
+            provider.GetRequiredService<EmbeddedMcpHttpServer>().Dispose();
+        };
     }
 
     [DllImport("dwmapi.dll")]
@@ -97,6 +106,11 @@ public partial class MainWindow : Window
         services.AddSingleton(hardwareOptions);
         services.AddSingleton(new StartupNavigationState(ResolveArgValue("--route")));
         services.AddSingleton(checkInState);
+        services.AddSingleton<BrandStateNotifier>();
+        services.AddSingleton<UiLayoutService>();
+        services.AddSingleton<ClubOsMcpEngine>();
+        services.AddSingleton<EmbeddedMcpHttpServer>();
+        services.AddSingleton<InAppAiAssistantService>();
 
         services.AddWpfBlazorWebView();
         services.AddMudServices();
@@ -142,6 +156,7 @@ public partial class MainWindow : Window
             await DatabaseSafetyGuard.VerifyTargetInstanceAsync(connectionString, safety);
             var factory = provider.GetRequiredService<IDbContextFactory<ClubOsDbContext>>();
             await DatabaseInitializer.EnsureInitializedAsync(factory);
+            provider.GetRequiredService<BrandStateNotifier>().NotifyChanged();
         }
         catch (Exception ex)
         {
@@ -163,4 +178,10 @@ public sealed class StartupNavigationState(string? initialRoute)
         InitialRoute = null;
         return route;
     }
+}
+
+public sealed class BrandStateNotifier
+{
+    public event Action? Changed;
+    public void NotifyChanged() => Changed?.Invoke();
 }

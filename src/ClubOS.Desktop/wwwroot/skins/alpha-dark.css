@@ -1,0 +1,18 @@
+/* ClubOS Skin: ALPHA FITNESS GYM Dark Metallic (Default)
+ * Any agent or designer can duplicate this file under wwwroot/skins/ to create a brand-new UI skin
+ * without modifying any C# or Razor business logic.
+ */
+:root,
+body[data-skin="alpha-dark"] {
+    --club-bg: #0B0F17;
+    --club-surface: #131A26;
+    --club-surface-2: #192233;
+    --club-border: #233044;
+    --club-accent: #00E5A0;
+    --club-secondary: #38BDF8;
+    --club-warning: #F59E0B;
+    --club-danger: #EF4444;
+    --club-text: #F1F5F9;
+    --club-muted: #94A3B8;
+    --club-radius: 16px;
+}

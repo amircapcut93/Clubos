@@ -1,0 +1,508 @@
+@page "/assistant"
+@implements IDisposable
+@using System.Text.Json.Nodes
+@using ClubOS.Desktop.Services
+@inject ClubOsMcpEngine McpEngine
+@inject EmbeddedMcpHttpServer McpServer
+@inject InAppAiAssistantService AiService
+@inject IJSRuntime JS
+@inject ISnackbar Snackbar
+
+<MudStack Spacing="4">
+    <!-- Hero Header -->
+    <div class="assistant-hero">
+        <MudStack Spacing="0">
+            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                <MudIcon Icon="@Icons.Material.Filled.AutoAwesome" Color="Color.Primary" Size="Size.Medium" />
+                <MudText Typo="Typo.h5" Style="font-weight:900;">دستیار هوشمند و سرور MCP داخلی</MudText>
+            </MudStack>
+            <MudText Typo="Typo.caption" Style="color:#94A3B8;">
+                گفت‌وگوی مستقیم با هوش مصنوعی داخل نرم‌افزار (با کلید API امن) + سرور MCP پرسرعت برای اتصال OpenBot، Claude و Cursor
+            </MudText>
+        </MudStack>
+
+        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Wrap="Wrap.Wrap">
+            <MudChip T="string" Color="@(McpServer.IsRunning ? Color.Success : Color.Error)" Variant="Variant.Filled" Size="Size.Small"
+                     Icon="@(McpServer.IsRunning ? Icons.Material.Filled.Sensors : Icons.Material.Filled.SensorsOff)">
+                @(McpServer.IsRunning ? $"MCP فعال • {McpServer.EndpointUrl}" : "سرور MCP متوقف")
+            </MudChip>
+            <MudChip T="string" Color="@(_aiSettings.HasSavedApiKey ? Color.Info : Color.Warning)" Variant="Variant.Outlined" Size="Size.Small"
+                     Icon="@Icons.Material.Filled.VpnKey">
+                @(_aiSettings.HasSavedApiKey ? $"API متصل ({_aiSettings.Provider})" : "حالت آفلاین هوشمند")
+            </MudChip>
+        </MudStack>
+    </div>
+
+    <MudTabs Rounded="true" ApplyEffectsToContainer="true" PanelClass="pt-4" Color="Color.Primary">
+        <!-- TAB 1: In-App AI Chat + API Key Settings -->
+        <MudTabPanel Text="دستیار هوشمند داخلی (چت + کلید API)" Icon="@Icons.Material.Filled.SmartToy">
+            <MudGrid Spacing="3">
+                <!-- Chat Column (8 cols) -->
+                <MudItem xs="12" lg="8">
+                    <MudPaper Class="pa-4 clubos-panel" Style="display:flex; flex-direction:column; min-height:540px;">
+                        <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-3">
+                            <MudText Typo="Typo.subtitle1" Style="font-weight:800;">گفت‌وگو با دستیار هوشمند ALPHA FITNESS GYM</MudText>
+                            <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Default" StartIcon="@Icons.Material.Filled.DeleteSweep"
+                                       OnClick="ClearChat">
+                                پاک کردن گفتگو
+                            </MudButton>
+                        </MudStack>
+
+                        <!-- Quick Smart Prompts -->
+                        <MudStack Row="true" Spacing="1" Wrap="Wrap.Wrap" Class="mb-3">
+                            <MudChip T="string" Size="Size.Small" Color="Color.Primary" Variant="Variant.Outlined"
+                                     OnClick="@(() => SendQuickPromptAsync("خلاصه وضعیت امروز باشگاه و کمدها چطوره؟"))">
+                                خلاصه امروز و کمدها
+                            </MudChip>
+                            <MudChip T="string" Size="Size.Small" Color="Color.Error" Variant="Variant.Outlined"
+                                     OnClick="@(() => SendQuickPromptAsync("چه اعضایی الان مانده بدهی یا شهریه منقضی دارند؟"))">
+                                لیست بدهکاران و منقضی‌ها
+                            </MudChip>
+                            <MudChip T="string" Size="Size.Small" Color="Color.Info" Variant="Variant.Outlined"
+                                     OnClick="@(() => SendQuickPromptAsync("وضعیت درآمد، تخفیف‌ها و بیمه ورزشی در ۳۰ روز اخیر چطوره؟"))">
+                                تحلیل درآمد و بیمه ۳۰ روزه
+                            </MudChip>
+                            <MudChip T="string" Size="Size.Small" Color="Color.Warning" Variant="Variant.Outlined"
+                                     OnClick="@(() => SendQuickPromptAsync("آخرین بکاپ تاییدشده SQL چه زمانی گرفته شده؟"))">
+                                وضعیت آخرین بکاپ SQL
+                            </MudChip>
+                        </MudStack>
+
+                        <!-- Chat Messages Stream -->
+                        <div class="assistant-chat-scroll">
+                            @if (_messages.Count == 0)
+                            {
+                                <div class="assistant-empty-state">
+                                    <MudIcon Icon="@Icons.Material.Filled.AutoAwesome" Color="Color.Primary" Style="font-size:2.6rem;" />
+                                    <MudText Typo="Typo.subtitle1" Style="font-weight:800;">آماده پاسخ‌گویی با داده‌های زنده باشگاه</MudText>
+                                    <MudText Typo="Typo.caption" Style="color:#94A3B8; max-width:460px;">
+                                        سوال خود را به فارسی بپرسید؛ دستیار به‌صورت خودکار آمار کمدها، اعضا، بدهی‌ها، بیمه و بکاپ را از موتور MCP داخلی می‌خواند و پاسخ دقیق می‌دهد.
+                                    </MudText>
+                                </div>
+                            }
+                            else
+                            {
+                                @foreach (var msg in _messages)
+                                {
+                                    <div class="chat-bubble @(msg.Role == "user" ? "user" : "assistant")">
+                                        <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-1">
+                                            <MudText Typo="Typo.caption" Style="@(msg.Role == "user" ? "font-weight:800; color:#00E5A0;" : "font-weight:800; color:#38BDF8;")">
+                                                @(msg.Role == "user" ? "شما" : "دستیار هوشمند آلفا")
+                                            </MudText>
+                                            <MudText Typo="Typo.caption" Style="color:#64748B; font-size:0.68rem;">
+                                                @PersianDateHelper.ToPersianDigits(PersianDateHelper.ToTehranTime(msg.SentAtUtc).ToString("HH:mm:ss"))
+                                            </MudText>
+                                        </MudStack>
+                                        <div style="white-space:pre-wrap; line-height:1.7; font-size:0.88rem;">@msg.Content</div>
+                                        @if (msg.UsedTools is { Count: > 0 })
+                                        {
+                                            <MudStack Row="true" Spacing="1" Wrap="Wrap.Wrap" Class="mt-2">
+                                                @foreach (var tool in msg.UsedTools)
+                                                {
+                                                    <span class="mcp-tool-pill">@tool</span>
+                                                }
+                                            </MudStack>
+                                        }
+                                    </div>
+                                }
+                            }
+
+                            @if (_sending)
+                            {
+                                <MudProgressLinear Color="Color.Primary" Indeterminate="true" Class="my-2" />
+                            }
+                        </div>
+
+                        <!-- Input Row -->
+                        <MudStack Row="true" Spacing="2" AlignItems="AlignItems.Center" Class="mt-3">
+                            <MudTextField @bind-Value="_promptInput"
+                                          Placeholder="سوال خود را بپرسید (مثلاً: الان چند کمد خالیه یا چه کسانی بدهکارند؟)..."
+                                          Variant="Variant.Outlined" Margin="Margin.Dense" FullWidth="true"
+                                          Immediate="true" OnKeyDown="HandlePromptKeyDown" Disabled="_sending" />
+                            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Send"
+                                       OnClick="SendPromptAsync" Disabled="@(_sending || string.IsNullOrWhiteSpace(_promptInput))">
+                                ارسال
+                            </MudButton>
+                        </MudStack>
+                    </MudPaper>
+                </MudItem>
+
+                <!-- API Key & Provider Settings Column (4 cols) -->
+                <MudItem xs="12" lg="4">
+                    <MudPaper Class="pa-4 clubos-panel">
+                        <MudStack Spacing="3">
+                            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+                                <MudIcon Icon="@Icons.Material.Filled.VpnKey" Color="Color.Info" Size="Size.Small" />
+                                <MudText Typo="Typo.subtitle1" Style="font-weight:800;">تنظیمات هوش مصنوعی و کلید API</MudText>
+                            </MudStack>
+
+                            <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
+                                کلید API با رمزنگاری بومی ویندوز (<strong>DPAPI</strong>) فقط روی همین سیستم ذخیره می‌شود و هرگز در دیتابیس یا فایل متنی ساده قرار نمی‌گیرد.
+                            </MudAlert>
+
+                            <MudSelect T="AiProviderKind" @bind-Value="_provider" Label="سرویس هوش مصنوعی" Variant="Variant.Outlined" Margin="Margin.Dense">
+                                <MudSelectItem Value="AiProviderKind.GoogleGemini">Google Gemini API</MudSelectItem>
+                                <MudSelectItem Value="AiProviderKind.OpenAiCompatible">OpenAI / OpenRouter / DeepSeek / Ollama</MudSelectItem>
+                                <MudSelectItem Value="AiProviderKind.OfflineLocal">حالت آفلاین داخلی (فقط MCP بدون API)</MudSelectItem>
+                            </MudSelect>
+
+                            <MudTextField @bind-Value="_modelName"
+                                          Label="نام مدل"
+                                          Placeholder="@(_provider == AiProviderKind.GoogleGemini ? "gemini-2.5-flash" : "gpt-4o-mini")"
+                                          Variant="Variant.Outlined" Margin="Margin.Dense"
+                                          Disabled="@(_provider == AiProviderKind.OfflineLocal)" />
+
+                            @if (_provider == AiProviderKind.OpenAiCompatible)
+                            {
+                                <MudTextField @bind-Value="_baseUrl" Label="آدرس Base URL" Placeholder="https://api.openai.com/v1"
+                                              Variant="Variant.Outlined" Margin="Margin.Dense" Style="direction:ltr;" />
+                            }
+
+                            @if (_provider != AiProviderKind.OfflineLocal)
+                            {
+                                <MudTextField @bind-Value="_newApiKeyInput"
+                                              Label="@(_aiSettings.HasSavedApiKey ? "کلید API جدید (در صورت نیاز به تغییر)" : "کلید API خود را وارد کنید")"
+                                              InputType="InputType.Password"
+                                              Placeholder="@(_aiSettings.HasSavedApiKey ? "•••••••••••••••• (ذخیره شده)" : "AIza... یا sk-...")"
+                                              Variant="Variant.Outlined" Margin="Margin.Dense" Style="direction:ltr;" />
+                            }
+
+                            <MudSwitch @bind-Value="_attachLiveContext" Color="Color.Primary" Label="ارسال خودکار داده‌های زنده باشگاه (از MCP) به هوش مصنوعی" />
+
+                            <MudStack Row="true" Spacing="2">
+                                <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true" StartIcon="@Icons.Material.Filled.Save"
+                                           OnClick="SaveApiSettings">
+                                    ذخیره امن تنظیمات
+                                </MudButton>
+                                @if (_aiSettings.HasSavedApiKey)
+                                {
+                                    <MudButton Variant="Variant.Outlined" Color="Color.Error" OnClick="ClearSavedApiKey">
+                                        حذف کلید
+                                    </MudButton>
+                                }
+                            </MudStack>
+                        </MudStack>
+                    </MudPaper>
+                </MudItem>
+            </MudGrid>
+        </MudTabPanel>
+
+        <!-- TAB 2: Built-In Local MCP Server & External AI Connection -->
+        <MudTabPanel Text="سرور MCP داخلی و کد اتصال خارجی" Icon="@Icons.Material.Filled.Hub">
+            <MudGrid Spacing="3">
+                <!-- Left: Server Controls + Ready-to-Copy JSON Config -->
+                <MudItem xs="12" lg="6">
+                    <MudStack Spacing="3">
+                        <MudPaper Class="pa-4 clubos-panel">
+                            <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-3">
+                                <MudText Typo="Typo.subtitle1" Style="font-weight:800;">کنترل سرور محلی MCP (Loopback-Only)</MudText>
+                                <MudChip T="string" Size="Size.Small" Color="@(McpServer.IsRunning ? Color.Success : Color.Error)" Variant="Variant.Filled">
+                                    @(McpServer.IsRunning ? "در حال اجرا" : "متوقف")
+                                </MudChip>
+                            </MudStack>
+
+                            @if (!string.IsNullOrWhiteSpace(McpServer.LastError))
+                            {
+                                <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Dense="true" Class="mb-3">
+                                    @McpServer.LastError
+                                </MudAlert>
+                            }
+
+                            <MudGrid Spacing="2">
+                                <MudItem xs="12" sm="4">
+                                    <MudNumericField @bind-Value="_mcpPort" Label="پورت محلی (TCP)" Min="1025" Max="65000" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                                </MudItem>
+                                <MudItem xs="12" sm="4" Class="d-flex align-center">
+                                    <MudSwitch @bind-Value="_mcpAutoStart" Color="Color.Primary" Label="اجرای خودکار" />
+                                </MudItem>
+                                <MudItem xs="12" sm="4" Class="d-flex align-center">
+                                    <MudSwitch @bind-Value="_mcpRequireToken" Color="Color.Warning" Label="نیاز به توکن" />
+                                </MudItem>
+                                <MudItem xs="12">
+                                    <MudTextField Value="_mcpToken" Label="توکن امنیتی Bearer (محلی)" ReadOnly="true"
+                                                  Variant="Variant.Outlined" Margin="Margin.Dense" Style="direction:ltr;"
+                                                  Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Filled.Refresh"
+                                                  OnAdornmentClick="RegenerateMcpToken" />
+                                </MudItem>
+                            </MudGrid>
+
+                            <MudStack Row="true" Spacing="2" Class="mt-3" Wrap="Wrap.Wrap">
+                                @if (McpServer.IsRunning)
+                                {
+                                    <MudButton Variant="Variant.Outlined" Color="Color.Error" StartIcon="@Icons.Material.Filled.Stop" OnClick="StopMcp">
+                                        توقف سرور
+                                    </MudButton>
+                                }
+                                else
+                                {
+                                    <MudButton Variant="Variant.Filled" Color="Color.Success" StartIcon="@Icons.Material.Filled.PlayArrow" OnClick="StartMcp">
+                                        شروع سرور MCP
+                                    </MudButton>
+                                }
+                                <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Save" OnClick="SaveMcpConfig">
+                                    اعمال تنظیمات سرور
+                                </MudButton>
+                                <MudButton Variant="Variant.Outlined" Color="Color.Info" StartIcon="@Icons.Material.Filled.ContentCopy" OnClick="CopyMcpConfigAsync">
+                                    کپی کد اتصال MCP
+                                </MudButton>
+                            </MudStack>
+                        </MudPaper>
+
+                        <MudPaper Class="pa-4 clubos-panel">
+                            <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-2">
+                                <MudText Typo="Typo.subtitle2" Style="font-weight:800;">کد JSON اتصال برای OpenBot / Claude Desktop / Cursor</MudText>
+                                <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Info" StartIcon="@Icons.Material.Filled.ContentCopy" OnClick="CopyMcpConfigAsync">
+                                    کپی
+                                </MudButton>
+                            </MudStack>
+                            <pre class="mcp-code-block">@McpServer.BuildExternalMcpConfigJson()</pre>
+                            <MudText Typo="Typo.caption" Style="color:#94A3B8;" Class="mt-2 d-block">
+                                آدرس Health Check: <code>@McpServer.HealthUrl</code> • پروتکل: <code>JSON-RPC 2.0 (MCP @ClubOsMcpEngine.ProtocolVersion)</code>
+                            </MudText>
+                        </MudPaper>
+                    </MudStack>
+                </MudItem>
+
+                <!-- Right: 12 Built-In Tools + Live Tester + Telemetry Log -->
+                <MudItem xs="12" lg="6">
+                    <MudStack Spacing="3">
+                        <MudPaper Class="pa-4 clubos-panel">
+                            <MudText Typo="Typo.subtitle1" Style="font-weight:800;" Class="mb-2">
+                                تستر زنده ۱۲ ابزار MCP داخلی
+                            </MudText>
+                            <MudStack Row="true" Spacing="2" AlignItems="AlignItems.Center" Class="mb-2">
+                                <MudSelect T="string" @bind-Value="_selectedTestTool" Label="انتخاب ابزار MCP" Variant="Variant.Outlined" Margin="Margin.Dense" Style="flex:1;">
+                                    @foreach (var t in McpEngine.Tools)
+                                    {
+                                        <MudSelectItem Value="@t.Name">@t.PersianTitle (@t.Name)</MudSelectItem>
+                                    }
+                                </MudSelect>
+                                <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.PlayArrow"
+                                           OnClick="RunSelectedToolTestAsync" Disabled="_testingTool">
+                                    اجرا
+                                </MudButton>
+                            </MudStack>
+
+                            <MudTextField @bind-Value="_testArgsJson" Label="ورودی JSON (اختیاری)" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                          Placeholder="{}" Style="direction:ltr;" Class="mb-2" />
+
+                            @if (!string.IsNullOrWhiteSpace(_lastToolOutput))
+                            {
+                                <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-1">
+                                    <MudText Typo="Typo.caption" Color="@(_lastToolOk ? Color.Success : Color.Error)" Style="font-weight:700;">
+                                        @(_lastToolOk ? "پاسخ موفق" : "خطا") • زمان اجرا: @PersianDateHelper.ToPersianDigits(_lastToolMs.ToString()) میلی‌ثانیه
+                                    </MudText>
+                                </MudStack>
+                                <pre class="mcp-code-block" style="max-height:210px;">@_lastToolOutput</pre>
+                            }
+                        </MudPaper>
+
+                        <MudPaper Class="pa-4 clubos-panel">
+                            <MudText Typo="Typo.subtitle2" Style="font-weight:800;" Class="mb-2">
+                                لاگ زنده درخواست‌های MCP (@PersianDateHelper.ToPersianDigits(_mcpLogs.Count.ToString()))
+                            </MudText>
+                            <MudTable Items="_mcpLogs.Take(8)" Dense="true" Hover="true" Elevation="0">
+                                <HeaderContent>
+                                    <MudTh>زمان (تهران)</MudTh>
+                                    <MudTh>ابزار</MudTh>
+                                    <MudTh>منبع</MudTh>
+                                    <MudTh>زمان</MudTh>
+                                    <MudTh>وضعیت</MudTh>
+                                </HeaderContent>
+                                <RowTemplate>
+                                    <MudTd>@PersianDateHelper.ToPersianDigits(PersianDateHelper.ToTehranTime(context.CalledAtUtc).ToString("HH:mm:ss"))</MudTd>
+                                    <MudTd Style="direction:ltr; font-size:0.75rem;">@context.ToolName</MudTd>
+                                    <MudTd>@context.Source</MudTd>
+                                    <MudTd>@PersianDateHelper.ToPersianDigits(context.ElapsedMs.ToString()) ms</MudTd>
+                                    <MudTd>
+                                        <MudChip T="string" Size="Size.Small" Color="@(context.Succeeded ? Color.Success : Color.Error)">
+                                            @(context.Succeeded ? "OK" : "خطا")
+                                        </MudChip>
+                                    </MudTd>
+                                </RowTemplate>
+                                <NoRecordsContent>
+                                    <MudText Class="pa-3" Style="color:#94A3B8;">هنوز درخواستی ثبت نشده است؛ روی «اجرا» بزنید تا ابزارهای MCP تست شوند.</MudText>
+                                </NoRecordsContent>
+                            </MudTable>
+                        </MudPaper>
+                    </MudStack>
+                </MudItem>
+            </MudGrid>
+        </MudTabPanel>
+    </MudTabs>
+</MudStack>
+
+@code {
+    private readonly List<AssistantChatMessage> _messages = new();
+    private string _promptInput = string.Empty;
+    private bool _sending;
+
+    private AssistantSettingsModel _aiSettings = new();
+    private AiProviderKind _provider = AiProviderKind.GoogleGemini;
+    private string _modelName = "gemini-2.5-flash";
+    private string _baseUrl = "https://api.openai.com/v1";
+    private string _newApiKeyInput = string.Empty;
+    private bool _attachLiveContext = true;
+
+    private int _mcpPort = 43880;
+    private bool _mcpAutoStart = true;
+    private bool _mcpRequireToken = true;
+    private string _mcpToken = string.Empty;
+
+    private string _selectedTestTool = "clubos_dashboard_summary";
+    private string _testArgsJson = "{}";
+    private bool _testingTool;
+    private bool _lastToolOk = true;
+    private long _lastToolMs;
+    private string _lastToolOutput = string.Empty;
+    private IReadOnlyList<McpCallLogEntry> _mcpLogs = Array.Empty<McpCallLogEntry>();
+
+    protected override void OnInitialized()
+    {
+        McpServer.StateChanged += RefreshState;
+        McpEngine.LogAdded += RefreshState;
+
+        _aiSettings = AiService.GetSettings();
+        _provider = _aiSettings.Provider;
+        _modelName = _aiSettings.ModelName;
+        _baseUrl = _aiSettings.BaseUrl;
+        _attachLiveContext = _aiSettings.AttachLiveClubContext;
+
+        var cfg = McpServer.Config;
+        _mcpPort = cfg.Port;
+        _mcpAutoStart = cfg.AutoStart;
+        _mcpRequireToken = cfg.RequireAuthToken;
+        _mcpToken = cfg.AuthToken;
+
+        _mcpLogs = McpEngine.GetRecentLogs();
+    }
+
+    private void RefreshState()
+    {
+        _mcpLogs = McpEngine.GetRecentLogs();
+        _mcpToken = McpServer.Config.AuthToken;
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private async Task HandlePromptKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && !e.ShiftKey && !_sending && !string.IsNullOrWhiteSpace(_promptInput))
+        {
+            await SendPromptAsync();
+        }
+    }
+
+    private async Task SendQuickPromptAsync(string text)
+    {
+        _promptInput = text;
+        await SendPromptAsync();
+    }
+
+    private async Task SendPromptAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_promptInput) || _sending) return;
+        var text = _promptInput.Trim();
+        _promptInput = string.Empty;
+        _messages.Add(new AssistantChatMessage("user", text, DateTime.UtcNow));
+
+        _sending = true;
+        try
+        {
+            var reply = await AiService.AskAsync(text, _messages);
+            _messages.Add(reply);
+        }
+        finally
+        {
+            _sending = false;
+        }
+    }
+
+    private void ClearChat() => _messages.Clear();
+
+    private void SaveApiSettings()
+    {
+        AiService.SaveSettings(_provider, _modelName, _baseUrl, _attachLiveContext, _newApiKeyInput, clearApiKey: false);
+        _newApiKeyInput = string.Empty;
+        _aiSettings = AiService.GetSettings();
+        Snackbar.Add("تنظیمات هوش مصنوعی و کلید API با رمزنگاری امن DPAPI ذخیره شد.", Severity.Success);
+    }
+
+    private void ClearSavedApiKey()
+    {
+        AiService.SaveSettings(_provider, _modelName, _baseUrl, _attachLiveContext, null, clearApiKey: true);
+        _aiSettings = AiService.GetSettings();
+        Snackbar.Add("کلید API ذخیره‌شده حذف شد.", Severity.Info);
+    }
+
+    private void StartMcp()
+    {
+        if (McpServer.TryStart())
+            Snackbar.Add($"سرور MCP روی {McpServer.EndpointUrl} فعال شد.", Severity.Success);
+        else
+            Snackbar.Add($"خطا در شروع MCP: {McpServer.LastError}", Severity.Error);
+    }
+
+    private void StopMcp()
+    {
+        McpServer.Stop();
+        Snackbar.Add("سرور MCP متوقف شد.", Severity.Info);
+    }
+
+    private void SaveMcpConfig()
+    {
+        McpServer.UpdateConfig(new McpServerConfig
+        {
+            AutoStart = _mcpAutoStart,
+            Port = _mcpPort,
+            RequireAuthToken = _mcpRequireToken,
+            AuthToken = _mcpToken
+        }, restartIfRunning: true);
+        Snackbar.Add("تنظیمات سرور MCP ذخیره و اعمال شد.", Severity.Success);
+    }
+
+    private void RegenerateMcpToken()
+    {
+        _mcpToken = McpServer.RegenerateToken();
+        Snackbar.Add("توکن امنیتی جدید ساخته شد.", Severity.Info);
+    }
+
+    private async Task CopyMcpConfigAsync()
+    {
+        var ok = await JS.InvokeAsync<bool>("clubosCopyText", McpServer.BuildExternalMcpConfigJson());
+        Snackbar.Add(ok ? "کد اتصال JSON سرور MCP در کلیپ‌بورد کپی شد." : "امکان کپی خودکار نبود؛ متن کادر را انتخاب کنید.", ok ? Severity.Success : Severity.Warning);
+    }
+
+    private async Task RunSelectedToolTestAsync()
+    {
+        _testingTool = true;
+        try
+        {
+            JsonObject? argsObj = null;
+            if (!string.IsNullOrWhiteSpace(_testArgsJson) && _testArgsJson.Trim() != "{}")
+            {
+                argsObj = JsonNode.Parse(_testArgsJson) as JsonObject;
+            }
+
+            var (ok, json, ms) = await McpEngine.InvokeToolAsync(_selectedTestTool, argsObj, "Tester");
+            _lastToolOk = ok;
+            _lastToolOutput = json;
+            _lastToolMs = ms;
+        }
+        catch (Exception ex)
+        {
+            _lastToolOk = false;
+            _lastToolOutput = ex.Message;
+            _lastToolMs = 0;
+        }
+        finally
+        {
+            _testingTool = false;
+        }
+    }
+
+    public void Dispose()
+    {
+        McpServer.StateChanged -= RefreshState;
+        McpEngine.LogAdded -= RefreshState;
+    }
+}

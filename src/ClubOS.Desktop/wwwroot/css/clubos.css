@@ -71,6 +71,26 @@ html, body {
     gap: 8px;
 }
 
+body[data-locker-size="compact"] .locker-cards-grid {
+    grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+    gap: 6px;
+}
+
+body[data-locker-size="compact"] .locker-card {
+    padding: 6px 7px;
+    gap: 4px;
+}
+
+body[data-locker-size="large"] .locker-cards-grid {
+    grid-template-columns: repeat(auto-fill, minmax(238px, 1fr));
+    gap: 11px;
+}
+
+body[data-locker-size="large"] .locker-card {
+    padding: 11px 12px;
+    gap: 8px;
+}
+
 .locker-card {
     display: flex;
     flex-direction: column;
@@ -829,6 +849,338 @@ html, body {
     border-radius: 10px;
     background: rgba(255, 255, 255, 0.025);
     border: 1px solid rgba(35, 48, 68, 0.65);
+}
+
+/* ALPHA FITNESS GYM Brand Badges & Emblems */
+.clubos-splash-emblem {
+    width: 112px;
+    height: 112px;
+    border-radius: 26px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: radial-gradient(circle at center, #131D33 0%, #070B14 100%);
+    border: 1.5px solid rgba(203, 213, 225, 0.35);
+    box-shadow: 0 12px 38px rgba(0, 0, 0, 0.65), 0 0 28px rgba(0, 229, 160, 0.14);
+    padding: 14px;
+}
+
+.clubos-splash-emblem img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+}
+
+.brand-logo-badge {
+    width: 38px;
+    height: 38px;
+    border-radius: 11px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: radial-gradient(circle at center, #141E33 0%, #070B14 100%);
+    border: 1px solid rgba(203, 213, 225, 0.3);
+    padding: 5px;
+    flex-shrink: 0;
+}
+
+.brand-logo-badge img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+}
+
+.brand-sidebar-emblem {
+    width: 46px;
+    height: 46px;
+    border-radius: 13px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: radial-gradient(circle at center, #162238 0%, #070B14 100%);
+    border: 1.5px solid rgba(203, 213, 225, 0.34);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+    padding: 6px;
+    flex-shrink: 0;
+}
+
+.brand-sidebar-emblem img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+}
+
+.settings-brand-hero {
+    padding: 20px 22px;
+    border-radius: 18px;
+    background: radial-gradient(circle at top left, rgba(203, 213, 225, 0.1) 0%, transparent 50%),
+                radial-gradient(circle at bottom right, rgba(0, 229, 160, 0.12) 0%, transparent 55%),
+                linear-gradient(155deg, #131B2C 0%, #0A0F1A 100%);
+    border: 1px solid rgba(148, 163, 184, 0.32);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.32);
+}
+
+.settings-logo-showcase {
+    width: 92px;
+    height: 92px;
+    border-radius: 22px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: radial-gradient(circle at center, #141E33 0%, #060911 100%);
+    border: 1.5px solid rgba(226, 232, 240, 0.38);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+    padding: 12px;
+    flex-shrink: 0;
+}
+
+.settings-logo-showcase img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+}
+
+.vip-card-wolf-mark {
+    position: absolute;
+    top: 12px;
+    left: 14px;
+    width: 34px;
+    height: 34px;
+    border-radius: 9px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(7, 11, 20, 0.72);
+    border: 1px solid rgba(203, 213, 225, 0.25);
+    padding: 5px;
+}
+
+.vip-card-wolf-mark img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+}
+
+/* Discount Toggle & Automatic Remaining Debt / Discount Readout */
+.discount-toggle-box {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 12px;
+    min-height: 40px;
+    border-radius: 10px;
+    cursor: pointer;
+    background: rgba(11, 15, 23, 0.6);
+    border: 1px solid #2A3B54;
+    transition: all 0.15s ease;
+}
+
+.discount-toggle-box:hover {
+    border-color: rgba(192, 132, 252, 0.55);
+}
+
+.discount-toggle-box.active {
+    background: linear-gradient(145deg, rgba(168, 85, 247, 0.2) 0%, rgba(19, 26, 38, 0.94) 85%);
+    border-color: #C084FC;
+    box-shadow: 0 0 0 1px rgba(192, 132, 252, 0.35);
+}
+
+.payment-diff-banner {
+    padding: 10px 14px;
+    border-radius: 12px;
+    border: 1px solid #233044;
+    transition: all 0.16s ease;
+}
+
+.payment-diff-banner.is-debt {
+    background: linear-gradient(145deg, rgba(239, 68, 68, 0.16) 0%, rgba(19, 26, 38, 0.96) 80%);
+    border-color: rgba(239, 68, 68, 0.55);
+    color: #FCA5A5;
+}
+
+.payment-diff-banner.is-discount {
+    background: linear-gradient(145deg, rgba(168, 85, 247, 0.18) 0%, rgba(19, 26, 38, 0.96) 80%);
+    border-color: rgba(192, 132, 252, 0.6);
+    color: #E9D5FF;
+}
+
+.member-finance-strip {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+}
+
+.member-finance-pill {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 9px 11px;
+    border-radius: 11px;
+    background: rgba(19, 26, 38, 0.9);
+    border: 1px solid #233044;
+}
+
+.member-finance-pill.debt {
+    border-color: rgba(239, 68, 68, 0.55);
+    background: rgba(239, 68, 68, 0.12);
+}
+
+.member-finance-pill.clear {
+    border-color: rgba(0, 229, 160, 0.45);
+    background: rgba(0, 229, 160, 0.09);
+}
+
+.member-finance-pill.discount {
+    border-color: rgba(192, 132, 252, 0.45);
+    background: rgba(168, 85, 247, 0.1);
+}
+
+.member-finance-pill .mf-label {
+    font-size: 0.7rem;
+    color: #94A3B8;
+}
+
+.member-finance-pill .mf-val {
+    font-size: 0.84rem;
+    font-weight: 800;
+    color: #F8FAFC;
+}
+
+/* Skin Picker, Layout Customizer & AI/MCP Assistant */
+.skin-cards-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 10px;
+}
+
+.skin-pick-card {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 12px 14px;
+    border-radius: 13px;
+    cursor: pointer;
+    background: rgba(11, 15, 23, 0.55);
+    border: 1px solid #233044;
+    transition: all 0.15s ease;
+}
+
+.skin-pick-card:hover {
+    border-color: rgba(56, 189, 248, 0.55);
+    transform: translateY(-1px);
+}
+
+.skin-pick-card.selected {
+    border-color: var(--club-accent);
+    background: linear-gradient(155deg, rgba(0, 229, 160, 0.13) 0%, rgba(15, 21, 33, 0.94) 85%);
+    box-shadow: 0 0 0 1px rgba(0, 229, 160, 0.3);
+}
+
+.skin-swatch {
+    width: 24px;
+    height: 24px;
+    border-radius: 7px;
+    border: 2px solid #00E5A0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.skin-swatch-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+}
+
+.layout-item-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 10px;
+    border-radius: 10px;
+    background: rgba(11, 15, 23, 0.55);
+    border: 1px solid #233044;
+}
+
+.assistant-hero {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding: 16px 20px;
+    border-radius: 16px;
+    background: linear-gradient(125deg, rgba(56, 189, 248, 0.15) 0%, rgba(15, 21, 33, 0.96) 55%, rgba(0, 229, 160, 0.14) 100%);
+    border: 1px solid rgba(56, 189, 248, 0.35);
+}
+
+.assistant-chat-scroll {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    max-height: 390px;
+    overflow-y: auto;
+    padding: 10px;
+    border-radius: 12px;
+    background: rgba(11, 15, 23, 0.55);
+    border: 1px solid #233044;
+}
+
+.assistant-empty-state {
+    margin: auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 8px;
+    padding: 28px 16px;
+}
+
+.chat-bubble {
+    padding: 11px 14px;
+    border-radius: 13px;
+    max-width: 92%;
+    border: 1px solid #233044;
+}
+
+.chat-bubble.user {
+    align-self: flex-start;
+    background: rgba(0, 229, 160, 0.12);
+    border-color: rgba(0, 229, 160, 0.38);
+}
+
+.chat-bubble.assistant {
+    align-self: flex-end;
+    background: rgba(19, 26, 38, 0.95);
+    border-color: rgba(56, 189, 248, 0.32);
+}
+
+.mcp-tool-pill {
+    font-size: 0.68rem;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: rgba(56, 189, 248, 0.14);
+    border: 1px solid rgba(56, 189, 248, 0.35);
+    color: #7DD3FC;
+    direction: ltr;
+}
+
+.mcp-code-block {
+    margin: 0;
+    padding: 12px 14px;
+    border-radius: 11px;
+    background: #080C14;
+    border: 1px solid #233044;
+    color: #A7F3D0;
+    font-family: "Cascadia Code", "Consolas", monospace;
+    font-size: 0.78rem;
+    direction: ltr;
+    text-align: left;
+    overflow: auto;
+    white-space: pre;
 }
 
 #blazor-error-ui {

@@ -1,0 +1,44 @@
+/* ClubOS Skin: Arctic Clean Light */
+:root,
+body[data-skin="arctic-light"] {
+    --club-bg: #F1F5F9;
+    --club-surface: #FFFFFF;
+    --club-surface-2: #F8FAFC;
+    --club-border: #CBD5E1;
+    --club-accent: #059669;
+    --club-secondary: #0284C7;
+    --club-warning: #D97706;
+    --club-danger: #DC2626;
+    --club-text: #0F172A;
+    --club-muted: #475569;
+    --club-radius: 14px;
+}
+
+body[data-skin="arctic-light"],
+body[data-skin="arctic-light"] .mud-main-content {
+    background-color: #F1F5F9 !important;
+    color: #0F172A !important;
+}
+
+body[data-skin="arctic-light"] .clubos-panel,
+body[data-skin="arctic-light"] .clubos-kpi-card,
+body[data-skin="arctic-light"] .reg-section-card,
+body[data-skin="arctic-light"] .report-chart-card,
+body[data-skin="arctic-light"] .compact-kpi {
+    background: #FFFFFF !important;
+    border-color: #CBD5E1 !important;
+    color: #0F172A !important;
+}
+
+body[data-skin="arctic-light"] .settings-brand-hero,
+body[data-skin="arctic-light"] .reg-hero {
+    background: linear-gradient(125deg, rgba(5, 150, 105, 0.1) 0%, #FFFFFF 60%, rgba(2, 132, 199, 0.08) 100%) !important;
+    border-color: #94A3B8 !important;
+}
+
+body[data-skin="arctic-light"] .locker-card.available { background: #ECFDF5 !important; border-color: #10B981 !important; }
+body[data-skin="arctic-light"] .locker-card.occupied  { background: #FEF2F2 !important; border-color: #EF4444 !important; }
+body[data-skin="arctic-light"] .locker-card.reserved  { background: #FEFCE8 !important; border-color: #EAB308 !important; }
+body[data-skin="arctic-light"] .locker-card.disabled  { background: #F1F5F9 !important; border-color: #94A3B8 !important; }
+body[data-skin="arctic-light"] .locker-member-box     { background: rgba(15, 23, 42, 0.04) !important; border-color: #CBD5E1 !important; }
+body[data-skin="arctic-light"] .locker-badge-num      { background: rgba(15, 23, 42, 0.08) !important; color: #0F172A !important; }

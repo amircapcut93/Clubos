@@ -3,16 +3,20 @@
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ClubOS | سامانه مدیریت باشگاه</title>
+    <title>ALPHA FITNESS GYM | سامانه مدیریت باشگاه</title>
     <base href="/" />
     <link href="_content/MudBlazor/MudBlazor.min.css" rel="stylesheet" />
     <link href="css/clubos.css" rel="stylesheet" />
+    <link id="clubos-skin-link" href="skins/alpha-dark.css" rel="stylesheet" />
 </head>
-<body class="clubos-dark">
+<body class="clubos-dark" data-skin="alpha-dark">
     <div id="app">
         <div class="clubos-splash">
-            <div class="clubos-splash-badge">ClubOS</div>
-            <p>در حال بارگذاری محیط پذیرش باشگاه...</p>
+            <div class="clubos-splash-emblem">
+                <img src="branding/alpha-logo.svg" alt="ALPHA FITNESS GYM" />
+            </div>
+            <div class="clubos-splash-badge">ALPHA FITNESS GYM</div>
+            <p style="color:#94A3B8; margin:0;">باشگاه بدنسازی آلفا • در حال بارگذاری محیط پذیرش...</p>
         </div>
     </div>
 
@@ -22,6 +26,35 @@
     </div>
 
     <script>
+        window.clubosApplySkin = function (skinKey, cssHref) {
+            try {
+                document.body.setAttribute('data-skin', skinKey || 'alpha-dark');
+                const link = document.getElementById('clubos-skin-link');
+                if (link && cssHref) {
+                    link.setAttribute('href', cssHref);
+                }
+            } catch { }
+        };
+
+        window.clubosApplyLayout = function (fontScalePercent, lockerSize, density) {
+            try {
+                const scale = Math.min(130, Math.max(85, parseInt(fontScalePercent, 10) || 100));
+                document.documentElement.style.fontSize = scale + '%';
+                document.body.setAttribute('data-locker-size', lockerSize || 'normal');
+                document.body.setAttribute('data-density', density || 'normal');
+            } catch { }
+        };
+
+        window.clubosCopyText = async function (text) {
+            try {
+                if (navigator.clipboard && navigator.clipboard.writeText) {
+                    await navigator.clipboard.writeText(text);
+                    return true;
+                }
+            } catch { }
+            return false;
+        };
+
         // Instant Enter-to-Next-Field navigation for fast reception forms
         document.addEventListener('keydown', function (e) {
             if (e.key !== 'Enter' || e.shiftKey || e.ctrlKey || e.altKey) return;
