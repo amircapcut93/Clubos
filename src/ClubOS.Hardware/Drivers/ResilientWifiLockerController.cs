@@ -142,6 +142,7 @@ public sealed class ResilientWifiLockerController : ILockerController, IDisposab
         var sw = Stopwatch.StartNew();
         using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
         socket.LingerState = new LingerOption(true, 0);
+        TryBindLocalNic(socket, targetAddress!);
 
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         cts.CancelAfter(_options.ConnectTimeoutMs);
@@ -157,6 +158,20 @@ public sealed class ResilientWifiLockerController : ILockerController, IDisposab
         {
             var failures = _consecutiveFailures.AddOrUpdate(boardIp, 1, (_, count) => count + 1);
             return new BoardHealthSnapshot(boardIp, false, null, 100.0, failures, DateTime.UtcNow);
+        }
+    }
+
+    private void TryBindLocalNic(Socket socket, IPAddress targetAddress)
+    {
+        if (IPAddress.IsLoopback(targetAddress) || string.IsNullOrWhiteSpace(_options.LocalBindIp))
+        {
+            return;
+        }
+
+        if (IPAddress.TryParse(_options.LocalBindIp.Trim(), out var localIp) &&
+            localIp.AddressFamily == AddressFamily.InterNetwork)
+        {
+            socket.Bind(new IPEndPoint(localIp, 0));
         }
     }
 
@@ -212,6 +227,7 @@ public sealed class ResilientWifiLockerController : ILockerController, IDisposab
         using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
         socket.NoDelay = true;
         socket.LingerState = new LingerOption(true, 0);
+        TryBindLocalNic(socket, targetAddress);
 
         try
         {

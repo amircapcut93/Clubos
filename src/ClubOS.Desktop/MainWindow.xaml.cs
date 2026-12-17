@@ -50,6 +50,13 @@ public partial class MainWindow : Window
             var server = provider.GetRequiredService<EmbeddedMcpHttpServer>();
             server.TryStart();
 
+            var hwOpts = provider.GetRequiredService<HardwareRuntimeOptions>();
+            if (hwOpts.EnableBackgroundTerminalListeners)
+            {
+                var reader = provider.GetRequiredService<ResilientAccessTerminalListener>();
+                await reader.StartListeningAsync();
+            }
+
             if (!useLegacyBlazor)
             {
                 var routeArg = ResolveArgValue("--route")?.Trim().TrimStart('/');
@@ -67,6 +74,7 @@ public partial class MainWindow : Window
         };
         Closed += (_, _) =>
         {
+            provider.GetRequiredService<ResilientAccessTerminalListener>().Dispose();
             provider.GetRequiredService<EmbeddedMcpHttpServer>().Dispose();
         };
     }
@@ -111,6 +119,7 @@ public partial class MainWindow : Window
         var hardwareOptions = new HardwareRuntimeOptions
         {
             AllowNonLoopbackTargets = config.GetValue("Safety:AllowNonLoopbackHardware", false),
+            LocalBindIp = config.GetValue<string?>("Hardware:LocalBindIp"),
             ConnectTimeoutMs = config.GetValue("Hardware:ConnectTimeoutMs", 1500),
             ReceiveTimeoutMs = config.GetValue("Hardware:ReceiveTimeoutMs", 1500),
             PerBoardPacingDelayMs = config.GetValue("Hardware:PerBoardPacingDelayMs", 60),
@@ -118,7 +127,10 @@ public partial class MainWindow : Window
             MaxAttemptsOnFailure = config.GetValue("Hardware:MaxAttemptsOnFailure", 3),
             RetryBackoffMs = config.GetValue("Hardware:RetryBackoffMs", 150),
             DefaultLockerBoardPort = config.GetValue("Hardware:DefaultLockerBoardPort", 80),
-            DefaultLockerOpenDurationMs = config.GetValue("Hardware:DefaultLockerOpenDurationMs", 30000)
+            DefaultLockerOpenDurationMs = config.GetValue("Hardware:DefaultLockerOpenDurationMs", 30000),
+            AccessTerminal101Port = config.GetValue("Hardware:AccessTerminal101Port", 43101),
+            AccessTerminal102Port = config.GetValue("Hardware:AccessTerminal102Port", 43102),
+            EnableBackgroundTerminalListeners = config.GetValue("Hardware:EnableBackgroundTerminalListeners", true)
         };
 
         var checkInState = new LiveCheckInState();
@@ -159,6 +171,8 @@ public partial class MainWindow : Window
         }
 
         services.AddSingleton<ILockerController, ResilientWifiLockerController>();
+        services.AddSingleton<ResilientAccessTerminalListener>();
+        services.AddSingleton<IAccessReader>(sp => sp.GetRequiredService<ResilientAccessTerminalListener>());
         services.AddSingleton<IWebcamService, PlaceholderWebcamService>();
         if (useDemoInMemory)
         {
@@ -172,7 +186,11 @@ public partial class MainWindow : Window
                     sp.GetRequiredService<IDbContextFactory<ClubOsDbContext>>(),
                     safetyOptions));
         }
-        services.AddSingleton<ILegacyBakMigrator>(_ => new LegacyBakMigrationService(isolatedMaster));
+        services.AddSingleton<LegacyBakMigrationService>(sp =>
+            new LegacyBakMigrationService(
+                isolatedMaster,
+                sp.GetRequiredService<IDbContextFactory<ClubOsDbContext>>()));
+        services.AddSingleton<ILegacyBakMigrator>(sp => sp.GetRequiredService<LegacyBakMigrationService>());
 
         services.AddScoped<IReceptionService, ReceptionService>();
         services.AddScoped<IBrandSettingsService, BrandSettingsService>();

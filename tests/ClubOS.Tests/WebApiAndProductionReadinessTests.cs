@@ -1,8 +1,10 @@
 using ClubOS.Application.DTOs;
 using ClubOS.Core.Enums;
 using ClubOS.Hardware.Drivers;
+using ClubOS.Hardware.Options;
 using ClubOS.Infrastructure.Persistence;
 using ClubOS.Infrastructure.Services;
+using ClubOS.Migration.Services;
 using Microsoft.EntityFrameworkCore;
 
 namespace ClubOS.Tests;
@@ -113,6 +115,28 @@ public sealed class ProductionReadinessTests
             DatabaseSafetyGuard.VerifyTargetInstanceAsync(
                 "Server=127.0.0.1,59999;Database=club;Trusted_Connection=True;Connect Timeout=1;",
                 options));
+    }
+
+    [Fact]
+    public async Task HardwareListener_And_MigrationGuard_EnforceSafetyInvariants()
+    {
+        var hwOpts = new HardwareRuntimeOptions
+        {
+            AllowNonLoopbackTargets = false,
+            AccessTerminal101Port = 0,
+            AccessTerminal102Port = 0
+        };
+        var diag = NetworkDiagnosticsHelper.GetLocalNetworkDiagnostics(hwOpts);
+        Assert.False(diag.AllowNonLoopbackHardware);
+
+        using var listener = new ResilientAccessTerminalListener(hwOpts);
+        var sent = await listener.TriggerGateRelayAsync("192.168.1.101", 1, 5);
+        Assert.False(sent);
+
+        var migrator = new LegacyBakMigrationService("Server=127.0.0.1,49733;Database=master;Trusted_Connection=True;TrustServerCertificate=True;");
+        var blocked = await migrator.ImportFromStagingDatabaseAsync("club", dryRun: true);
+        Assert.False(blocked.Succeeded);
+        Assert.Contains("club", blocked.ErrorMessage);
     }
 
     private sealed class InMemoryFactory(string dbName) : IDbContextFactory<ClubOsDbContext>

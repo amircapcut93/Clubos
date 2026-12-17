@@ -351,6 +351,10 @@ export const App: React.FC = () => {
                   }
                   await refresh();
                 }}
+                onMigrationComplete={async () => {
+                  showToast('اطلاعات برنا با موفقیت وارد سیستم شد');
+                  await refresh();
+                }}
               />
             )}
             {route === 'settings' && (

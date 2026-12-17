@@ -5,6 +5,9 @@ using ClubOS.Application.Services;
 using ClubOS.Core.Enums;
 using ClubOS.Core.Interfaces;
 using ClubOS.Core.Utilities;
+using ClubOS.Hardware.Drivers;
+using ClubOS.Hardware.Options;
+using ClubOS.Migration.Services;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace ClubOS.Desktop.Services;
@@ -470,6 +473,82 @@ public sealed class ClubOsWebApiRouter
                     message = bres.Succeeded
                         ? $"بکاپ تاییدشده با CHECKSUM + VERIFYONLY + SHA-256 ساخته شد: {System.IO.Path.GetFileName(bres.BackupFilePath)}"
                         : (bres.ErrorMessage ?? "خطا در بکاپ‌گیری")
+                }, JsonOpts));
+            }
+
+            // GET /api/hardware/diagnostics
+            if (method == "GET" && path == "/api/hardware/diagnostics")
+            {
+                var hwOpts = scope.ServiceProvider.GetRequiredService<HardwareRuntimeOptions>();
+                var listener = scope.ServiceProvider.GetService<ResilientAccessTerminalListener>();
+                var lockerCtrl = scope.ServiceProvider.GetRequiredService<ILockerController>();
+                var netDiag = NetworkDiagnosticsHelper.GetLocalNetworkDiagnostics(hwOpts);
+
+                var boardIps = new[]
+                {
+                    "192.168.1.201", "192.168.1.202", "192.168.1.203",
+                    "192.168.1.204", "192.168.1.205", "192.168.1.206"
+                };
+                var boardHealth = new List<object>();
+                foreach (var ip in boardIps)
+                {
+                    var snap = await lockerCtrl.CheckBoardHealthAsync(ip, hwOpts.DefaultLockerBoardPort, ct).ConfigureAwait(false);
+                    boardHealth.Add(new
+                    {
+                        boardIp = snap.BoardIp,
+                        reachable = snap.Reachable,
+                        roundtripMs = snap.RoundtripMs,
+                        packetLossPercent = snap.PacketLossPercent
+                    });
+                }
+
+                return (200, JsonSerializer.Serialize(new
+                {
+                    ok = true,
+                    allowNonLoopbackHardware = netDiag.AllowNonLoopbackHardware,
+                    configuredLocalBindIp = netDiag.ConfiguredLocalBindIp ?? string.Empty,
+                    hasDualNicConflict = netDiag.HasDualNicConflict,
+                    conflictWarning = netDiag.ConflictWarning ?? string.Empty,
+                    nics = netDiag.ActiveNics,
+                    terminalListener = new
+                    {
+                        isListening = listener?.IsListening ?? false,
+                        boundAddress = listener?.BoundAddressLabel ?? "غیرفعال",
+                        port101 = hwOpts.AccessTerminal101Port,
+                        port102 = hwOpts.AccessTerminal102Port,
+                        lastError = listener?.LastError ?? string.Empty
+                    },
+                    boards = boardHealth
+                }, JsonOpts));
+            }
+
+            // POST /api/migration/import-borna
+            if (method == "POST" && path == "/api/migration/import-borna")
+            {
+                var obj = ParseObj(body);
+                var source = GetStr(obj, "source", "club_compat160").Trim();
+                var dryRun = GetBool(obj, "dryRun", false);
+                var migrator = scope.ServiceProvider.GetRequiredService<LegacyBakMigrationService>();
+
+                var report = source.EndsWith(".bak", StringComparison.OrdinalIgnoreCase)
+                    ? await migrator.ImportFromBackupAsync(source, dryRun, ct).ConfigureAwait(false)
+                    : await migrator.ImportFromStagingDatabaseAsync(source, dryRun, ct).ConfigureAwait(false);
+
+                return (report.Succeeded ? 200 : 400, JsonSerializer.Serialize(new
+                {
+                    ok = report.Succeeded,
+                    isDryRun = report.IsDryRun,
+                    membersProcessed = report.MembersProcessed,
+                    subscriptionsProcessed = report.SubscriptionsProcessed,
+                    attendancesProcessed = report.AttendancesProcessed,
+                    lockersProcessed = report.LockersProcessed,
+                    paymentsProcessed = report.PaymentsProcessed,
+                    warnings = report.Warnings,
+                    message = report.Succeeded
+                        ? (report.IsDryRun
+                            ? $"پیش‌نمایش مهاجرت: {report.MembersProcessed} عضو، {report.SubscriptionsProcessed} اشتراک و {report.AttendancesProcessed} تردد آماده انتقال است."
+                            : $"انتقال کامل انجام شد: {report.MembersProcessed} عضو، {report.SubscriptionsProcessed} اشتراک، {report.AttendancesProcessed} تردد و {report.LockersProcessed} کمد وارد شد.")
+                        : (report.ErrorMessage ?? "خطا در مهاجرت داده")
                 }, JsonOpts));
             }
 

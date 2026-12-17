@@ -1,8 +1,17 @@
-import React from 'react';
-import { ShieldCheck, Radio, Cpu, Fingerprint, Terminal } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import {
+  ShieldCheck,
+  Radio,
+  Cpu,
+  Fingerprint,
+  Terminal,
+  Network,
+  AlertTriangle,
+  RefreshCw,
+} from 'lucide-react';
 import type { BootstrapData } from '../types/clubos';
 import { REAL_BOARDS } from '../types/clubos';
-import { faNum } from '../api/client';
+import { apiGet, faNum } from '../api/client';
 import { cn } from '../utils/cn';
 
 interface Props {
@@ -10,7 +19,51 @@ interface Props {
   onTestBoardRelay: (lockerNum: number) => void;
 }
 
+interface HardwareDiagnosticsDto {
+  allowNonLoopbackHardware: boolean;
+  configuredLocalBindIp: string;
+  hasDualNicConflict: boolean;
+  conflictWarning: string;
+  nics: {
+    name: string;
+    interfaceType: string;
+    ipAddress: string;
+    subnetMask: string;
+    isClubSubnet: boolean;
+  }[];
+  terminalListener: {
+    isListening: boolean;
+    boundAddress: string;
+    port101: number;
+    port102: number;
+    lastError: string;
+  };
+  boards: {
+    boardIp: string;
+    reachable: boolean;
+    roundtripMs: number | null;
+    packetLossPercent: number;
+  }[];
+}
+
 export const DevicesPage: React.FC<Props> = ({ data, onTestBoardRelay }) => {
+  const [diag, setDiag] = useState<HardwareDiagnosticsDto | null>(null);
+  const [loadingDiag, setLoadingDiag] = useState(false);
+
+  const loadDiagnostics = () => {
+    setLoadingDiag(true);
+    apiGet<HardwareDiagnosticsDto>('/api/hardware/diagnostics')
+      .then(setDiag)
+      .catch(() => {})
+      .finally(() => setLoadingDiag(false));
+  };
+
+  useEffect(() => {
+    loadDiagnostics();
+  }, []);
+
+  const isLive = diag?.allowNonLoopbackHardware === true;
+
   return (
     <div className="flex flex-col gap-4 max-w-[1800px] mx-auto">
       {/* Header & Legend */}
@@ -18,14 +71,23 @@ export const DevicesPage: React.FC<Props> = ({ data, onTestBoardRelay }) => {
         <div>
           <h1 className="text-[19px] font-black tracking-tight flex items-center gap-2">
             <Cpu className="w-5 h-5 text-club-primary" />
-            <span>شماتیک سخت‌افزار و پایش زنده ۶ برد رله</span>
+            <span>شماتیک سخت‌افزار، ۶ برد کمد و ترمینال‌های ورودی</span>
           </h1>
           <p className="text-[11.5px] text-club-muted mt-0.5">
-            نظارت لحظه‌ای بر ۸۴ رله وای‌فای و ترمینال‌های ورودی اثرانگشت با محافظ ایزوله‌سازی شبکه
+            نظارت لحظه‌ای بر ۸۴ رله وای‌فای (.۲۰۱ تا .۲۰۶)، ترمینال‌های .۱۰۱ و .۱۰۲ و پایش کارت شبکه Dual-NIC
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-extrabold">
+          <button
+            type="button"
+            onClick={loadDiagnostics}
+            disabled={loadingDiag}
+            className="hw-btn-ghost px-3 py-1.5 text-[11px] inline-flex items-center gap-1.5 ml-2"
+          >
+            <RefreshCw className={cn('w-3.5 h-3.5', loadingDiag && 'animate-spin')} />
+            <span>تست شبکه و دستگاه‌ها</span>
+          </button>
           <span className="px-2.5 py-1 rounded-lg bg-emerald-500/12 text-emerald-400 border border-emerald-500/30">
             سبز: آزاد
           </span>
@@ -41,25 +103,38 @@ export const DevicesPage: React.FC<Props> = ({ data, onTestBoardRelay }) => {
         </div>
       </div>
 
-      {/* Loopback Safety Guard Bar */}
-      <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/35 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5 text-[12px] font-extrabold text-emerald-300">
-          <ShieldCheck className="w-4 h-4 shrink-0 text-emerald-400" />
+      {/* Hardware Safety Mode Banner */}
+      <div
+        className={cn(
+          'rounded-xl border px-4 py-3 flex flex-wrap items-center justify-between gap-3',
+          isLive
+            ? 'bg-amber-500/10 border-amber-500/40 text-amber-200'
+            : 'bg-emerald-500/10 border-emerald-500/35 text-emerald-300'
+        )}
+      >
+        <div className="flex items-center gap-2.5 text-[12px] font-extrabold">
+          <ShieldCheck className="w-4 h-4 shrink-0" />
           <span>
-            محافظ ایمنی سخت‌افزار (Loopback-Only Guard) فعال است: هیچ بسته شبکه‌ای به تجهیزات زنده باشگاه (
-            <span className="font-mono" dir="ltr">
-              192.168.1.*
-            </span>
-            ) ارسال نمی‌شود.
+            {isLive
+              ? 'حالت سخت‌افزار زنده باشگاه (Live Hardware) فعال است: بسته‌ها به بردهای واقعی 192.168.1.* ارسال می‌شوند.'
+              : 'حالت ایزوله ایمنی (Loopback-Only Guard) فعال است: هیچ بسته شبکه‌ای به تجهیزات زنده باشگاه (192.168.1.*) ارسال نمی‌شود. برای اتصال واقعی در باشگاه، فایل appsettings.LiveClub.sample.json را جایگزین appsettings.json کنید.'}
           </span>
         </div>
         <span
           dir="ltr"
-          className="px-2.5 py-1 rounded-lg bg-black/35 border border-emerald-500/35 font-mono text-[11px] font-bold text-emerald-300"
+          className="px-2.5 py-1 rounded-lg bg-black/35 border border-current/30 font-mono text-[11px] font-bold"
         >
-          SAFE TARGET: 127.0.0.1 ONLY
+          {isLive ? 'LIVE: 192.168.1.*' : 'SAFE TARGET: 127.0.0.1 ONLY'}
         </span>
       </div>
+
+      {/* Dual-NIC Conflict Warning */}
+      {diag?.hasDualNicConflict && (
+        <div className="rounded-xl bg-rose-500/12 border border-rose-500/40 px-4 py-3 flex items-center gap-2.5 text-[12px] font-extrabold text-rose-300">
+          <AlertTriangle className="w-4 h-4 shrink-0 text-rose-400" />
+          <span>{diag.conflictWarning}</span>
+        </div>
+      )}
 
       {/* 6 Schematic Wi-Fi Relay Board Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
@@ -70,6 +145,8 @@ export const DevicesPage: React.FC<Props> = ({ data, onTestBoardRelay }) => {
           const active = slice.filter(
             (l) => l.status === 'Occupied' || l.status === 'Overdue'
           ).length;
+          const bDiag = diag?.boards?.find((b) => b.boardIp === board.ip);
+          const reachable = bDiag?.reachable ?? false;
 
           return (
             <div key={board.id} className="hw-panel p-4 flex flex-col gap-3">
@@ -94,9 +171,25 @@ export const DevicesPage: React.FC<Props> = ({ data, onTestBoardRelay }) => {
                     </span>
                   </div>
                 </div>
-                <span className="px-2.5 py-0.5 rounded-full text-[10.5px] font-extrabold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 inline-flex items-center gap-1.5">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                  آماده
+                <span
+                  className={cn(
+                    'px-2.5 py-0.5 rounded-full text-[10.5px] font-extrabold border inline-flex items-center gap-1.5',
+                    reachable
+                      ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
+                      : 'bg-sky-500/15 text-sky-400 border-sky-500/30'
+                  )}
+                >
+                  <span
+                    className={cn(
+                      'w-1.5 h-1.5 rounded-full',
+                      reachable ? 'bg-emerald-400 animate-pulse' : 'bg-sky-400'
+                    )}
+                  />
+                  {reachable
+                    ? `متصل (${faNum(bDiag?.roundtripMs ?? 0)}ms)`
+                    : isLive
+                    ? 'عدم پاسخ'
+                    : 'آماده (ایزوله)'}
                 </span>
               </div>
 
@@ -139,51 +232,72 @@ export const DevicesPage: React.FC<Props> = ({ data, onTestBoardRelay }) => {
                 onClick={() => onTestBoardRelay(board.start)}
                 className="hw-btn-ghost w-full py-2 text-[11.5px]"
               >
-                تست رله پورت ۱ ({board.shortIp} • Loopback Guard)
+                تست رله پورت ۱ ({board.shortIp} • {isLive ? 'Live' : 'Loopback Guard'})
               </button>
             </div>
           );
         })}
       </div>
 
-      {/* Entry Terminal .101 & Live .NET 8 Driver Log */}
+      {/* Entry Terminals (.101 / .102), Active NICs & Live Driver Log */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5">
         <div className="lg:col-span-5 hw-panel p-4 flex flex-col gap-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2 font-black text-[14px]">
               <Fingerprint className="w-4 h-4 text-club-primary" />
-              <span>ترمینال ورودی و اثرانگشت (.101)</span>
+              <span>ترمینال‌های بیومتریک (.۱۰۱ و .۱۰۲)</span>
             </div>
-            <span className="px-2 py-0.5 rounded-full text-[10.5px] font-extrabold bg-sky-500/15 text-sky-400 border border-sky-500/30 inline-flex items-center gap-1">
+            <span
+              className={cn(
+                'px-2 py-0.5 rounded-full text-[10.5px] font-extrabold border inline-flex items-center gap-1',
+                diag?.terminalListener.isListening
+                  ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
+                  : 'bg-zinc-500/15 text-zinc-400 border-zinc-500/30'
+              )}
+            >
               <Radio className="w-3 h-3" />
-              Gate Listener
+              {diag?.terminalListener.isListening ? 'لیسنر فعال' : 'متوقف'}
             </span>
           </div>
 
           <div className="grid grid-cols-2 gap-2.5 text-[12px] tnum">
             <div className="rounded-xl hw-recessed p-3">
-              <div className="text-[10.5px] text-club-muted font-bold">آدرس دستگاه</div>
+              <div className="text-[10.5px] text-club-muted font-bold">ترمینال گیت و ثبت (.101)</div>
               <div dir="ltr" className="font-mono font-black text-club-text mt-1 text-left">
-                192.168.1.101
+                192.168.1.101:{diag?.terminalListener.port101 ?? 43101}
               </div>
             </div>
             <div className="rounded-xl hw-recessed p-3">
-              <div className="text-[10.5px] text-club-muted font-bold">پورت شنود / فرمان</div>
+              <div className="text-[10.5px] text-club-muted font-bold">ترمینال کمد (.102)</div>
               <div dir="ltr" className="font-mono font-black text-club-primary mt-1 text-left">
-                43101 / 80
+                192.168.1.102:{diag?.terminalListener.port102 ?? 43102}
               </div>
             </div>
-            <div className="rounded-xl hw-recessed p-3">
-              <div className="text-[10.5px] text-club-muted font-bold">پورت ترمینال سمت کمد (.102)</div>
-              <div dir="ltr" className="font-mono font-bold text-club-muted mt-1 text-left">
-                43102 / 80
+            <div className="rounded-xl hw-recessed p-3 col-span-2">
+              <div className="text-[10.5px] text-club-muted font-bold flex items-center gap-1.5">
+                <Network className="w-3.5 h-3.5 text-sky-400" />
+                <span>آدرس بایند لیسنر و کارت‌های شبکه سیستم</span>
               </div>
-            </div>
-            <div className="rounded-xl hw-recessed p-3">
-              <div className="text-[10.5px] text-club-muted font-bold">تایم‌اوت و صف</div>
-              <div dir="ltr" className="font-mono font-bold text-sky-400 mt-1 text-left">
-                1500ms • Per-IP Queue
+              <div dir="ltr" className="font-mono text-[11px] text-sky-300 mt-1 text-left">
+                Listener: {diag?.terminalListener.boundAddress || '127.0.0.1 (43101, 43102)'}
               </div>
+              {diag?.nics && diag.nics.length > 0 && (
+                <div dir="ltr" className="mt-1.5 flex flex-wrap gap-1.5">
+                  {diag.nics.map((nic, idx) => (
+                    <span
+                      key={idx}
+                      className={cn(
+                        'px-2 py-0.5 rounded text-[10px] font-mono border',
+                        nic.isClubSubnet
+                          ? 'bg-emerald-500/10 border-emerald-500/35 text-emerald-300'
+                          : 'bg-club-surface2 border-club-border text-club-muted'
+                      )}
+                    >
+                      {nic.name}: {nic.ipAddress}
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -195,11 +309,15 @@ export const DevicesPage: React.FC<Props> = ({ data, onTestBoardRelay }) => {
           </div>
           <div
             dir="ltr"
-            className="rounded-xl hw-recessed p-3.5 font-mono text-[11px] text-emerald-400 leading-relaxed space-y-1 text-left h-40 overflow-y-auto"
+            className="rounded-xl hw-recessed p-3.5 font-mono text-[11px] text-emerald-400 leading-relaxed space-y-1 text-left h-44 overflow-y-auto"
           >
-            <div>[LOOPBACK-GUARD] Safety:AllowNonLoopbackHardware = false (127.0.0.1 only)</div>
+            <div>
+              [SAFETY-GUARD] AllowNonLoopbackHardware = {isLive ? 'true (LIVE)' : 'false (127.0.0.1 only)'}
+            </div>
             <div>[DRIVER] ResilientWifiLockerController • 6 Boards (84 Relays) Mapped</div>
-            <div>[GATE-101] TCP Listener ready on 43101 / Control Port 80</div>
+            <div>
+              [TERMINALS] ResilientAccessTerminalListener • {diag?.terminalListener.boundAddress || '127.0.0.1 (43101, 43102)'}
+            </div>
             <div>[MCP-HTTP] Streamable JSON-RPC 2.0 active at http://127.0.0.1:43880/mcp</div>
             {(data.hardwareLogs || []).slice(-4).map((line, i) => (
               <div key={i} className="text-sky-300">

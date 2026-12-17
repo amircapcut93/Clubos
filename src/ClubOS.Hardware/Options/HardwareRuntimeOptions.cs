@@ -8,6 +8,12 @@ public sealed class HardwareRuntimeOptions
     /// </summary>
     public bool AllowNonLoopbackTargets { get; set; } = false;
 
+    /// <summary>
+    /// Optional local NIC IPv4 address (e.g., "192.168.1.50") to bind outgoing locker & terminal sockets
+    /// when both Ethernet and Wi-Fi exist on the same subnet (prevents Dual-NIC packet misrouting).
+    /// </summary>
+    public string? LocalBindIp { get; set; }
+
     public int ConnectTimeoutMs { get; set; } = 1500;
     public int ReceiveTimeoutMs { get; set; } = 1500;
     public int PerBoardPacingDelayMs { get; set; } = 60;
@@ -16,4 +22,8 @@ public sealed class HardwareRuntimeOptions
     public int RetryBackoffMs { get; set; } = 150;
     public int DefaultLockerBoardPort { get; set; } = 80;
     public int DefaultLockerOpenDurationMs { get; set; } = 30000;
+
+    public int AccessTerminal101Port { get; set; } = 43101;
+    public int AccessTerminal102Port { get; set; } = 43102;
+    public bool EnableBackgroundTerminalListeners { get; set; } = true;
 }
