@@ -187,20 +187,66 @@ body {
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: rgba(107, 107, 118, 0.25); border-radius: 99px; }
 
-/* Adaptive Locker Card Contrast Tokens (AAA on both Light & Dark skins) */
-:root, [data-skin="alabaster-studio"], [data-skin="arctic-light"] {
-  --lk-ok-fg: #047857;
-  --lk-ok-pill: #065f46;
-  --lk-occ-fg: #be123c;
-  --lk-occ-pill: #9f1239;
-  --lk-res-fg: #b45309;
-  --lk-res-pill: #78350f;
+/* ============================================================
+   STYLE 06 — ANODIZED MATTE HARDWARE LOCKER CARDS
+   Machined metallic status surface + hardware LED indicator
+   ============================================================ */
+.lk-anodized {
+  border-radius: 14px;
+  border-width: 1.5px;
+  border-style: solid;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.28),
+    0 6px 16px -8px rgba(0, 0, 0, 0.38);
+  transition: transform 0.14s ease, filter 0.16s ease, box-shadow 0.16s ease;
 }
-[data-skin="obsidian-coral"], [data-skin="alpha-dark"], [data-skin="midnight-gold"] {
-  --lk-ok-fg: #34d399;
-  --lk-ok-pill: #6ee7b7;
-  --lk-occ-fg: #fb7185;
-  --lk-occ-pill: #fda4af;
-  --lk-res-fg: #fbbf24;
-  --lk-res-pill: #fde68a;
+.lk-anodized:hover {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
 }
+
+.lk-anodized--Available {
+  background: linear-gradient(180deg, #134e3e 0%, #0c3329 100%);
+  border-color: #34d399;
+  color: #ecfdf5;
+}
+.lk-anodized--Occupied {
+  background: linear-gradient(180deg, #5e172a 0%, #3c0e1b 100%);
+  border-color: #fb7185;
+  color: #fff1f2;
+}
+.lk-anodized--Overdue {
+  background: linear-gradient(180deg, #7f102c 0%, #4c0519 100%);
+  border-color: #fda4af;
+  color: #fff1f2;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.32),
+    0 0 18px rgba(225, 29, 72, 0.32);
+}
+.lk-anodized--Reserved {
+  background: linear-gradient(180deg, #5b3b0c 0%, #3a2406 100%);
+  border-color: #fbbf24;
+  color: #fffbeb;
+}
+.lk-anodized--Disabled {
+  background: linear-gradient(180deg, #2e3138 0%, #1e2026 100%);
+  border-color: #71717a;
+  border-style: dashed;
+  color: #a1a1aa;
+  opacity: 0.85;
+}
+
+.lk-anodized-led {
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  display: inline-block;
+  flex-shrink: 0;
+}
+.lk-anodized-led--Available { background: #34d399; box-shadow: 0 0 8px #34d399; }
+.lk-anodized-led--Occupied  { background: #fb7185; box-shadow: 0 0 8px #fb7185; }
+.lk-anodized-led--Overdue   { background: #ff2d55; box-shadow: 0 0 10px #ff2d55; }
+.lk-anodized-led--Reserved  { background: #fbbf24; box-shadow: 0 0 8px #fbbf24; }
+.lk-anodized-led--Disabled  { background: #71717a; box-shadow: none; }

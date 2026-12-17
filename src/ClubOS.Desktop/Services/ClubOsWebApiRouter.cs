@@ -373,6 +373,21 @@ public sealed class ClubOsWebApiRouter
                 }, JsonOpts));
             }
 
+            // GET /api/update/check & POST /api/update/apply (GitHub 1-Click Auto-Updater)
+            if (method == "GET" && path == "/api/update/check")
+            {
+                var updater = new GitHubUpdateService();
+                var res = await updater.CheckForUpdatesAsync(ct).ConfigureAwait(false);
+                return (res.Ok ? 200 : 502, JsonSerializer.Serialize(res, JsonOpts));
+            }
+
+            if (method == "POST" && path == "/api/update/apply")
+            {
+                var updater = new GitHubUpdateService();
+                var res = await updater.ApplyUpdateAsync(ct).ConfigureAwait(false);
+                return (res.Ok ? 200 : 400, JsonSerializer.Serialize(res, JsonOpts));
+            }
+
             // GET /api/mcp/info
             if (method == "GET" && path == "/api/mcp/info")
             {
