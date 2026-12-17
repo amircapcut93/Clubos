@@ -1,8 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Menu, Search, Sun, Moon, ChevronDown, ShieldCheck, ShieldX, Clock } from 'lucide-react';
+import {
+  Menu,
+  Search,
+  Sun,
+  Moon,
+  UserPlus,
+  Radio,
+  ShieldCheck,
+  ShieldX,
+} from 'lucide-react';
 import type { Locker, Member, RouteKey } from '../types/clubos';
 import { NAV_ITEMS } from './SidebarDrawer';
-import { faNum, normFa } from '../api/client';
+import { faNum, getTehranClock, getTehranShamsiDate, normFa } from '../api/client';
 
 interface TopBarProps {
   route: RouteKey;
@@ -18,105 +27,164 @@ interface TopBarProps {
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
-  route, members, lockers, isDark, onOpenMenu, onToggleTheme, onJumpMember, onJumpLocker, onTestPopup, onNavigate
+  route,
+  members,
+  lockers,
+  isDark,
+  onOpenMenu,
+  onToggleTheme,
+  onJumpMember,
+  onJumpLocker,
+  onTestPopup,
+  onNavigate,
 }) => {
   const [query, setQuery] = useState('');
   const [openSearch, setOpenSearch] = useState(false);
-  const [openTest, setOpenTest] = useState(false);
-  const [clock, setClock] = useState(() => new Date().toLocaleTimeString('fa-IR', { hour12: false }));
+  const [openSim, setOpenSim] = useState(false);
+  const [clock, setClock] = useState(() => getTehranClock());
+  const [todayDate] = useState(() => getTehranShamsiDate());
   const inputRef = useRef<HTMLInputElement>(null);
 
   const currentNav = NAV_ITEMS.find((n) => n.key === route) || NAV_ITEMS[0];
 
   useEffect(() => {
-    const t = setInterval(() => setClock(new Date().toLocaleTimeString('fa-IR', { hour12: false })), 1000);
+    const t = setInterval(() => setClock(getTehranClock()), 1000);
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         inputRef.current?.focus();
         setOpenSearch(true);
       }
-      if (e.key === 'Escape') { setOpenSearch(false); setOpenTest(false); }
+      if (e.key === 'Escape') {
+        setOpenSearch(false);
+        setOpenSim(false);
+      }
     };
     window.addEventListener('keydown', onKey);
-    return () => { clearInterval(t); window.removeEventListener('keydown', onKey); };
+    return () => {
+      clearInterval(t);
+      window.removeEventListener('keydown', onKey);
+    };
   }, []);
 
   const nq = normFa(query);
   const hitMembers = nq
-    ? members.filter((m) => normFa(m.fullName).includes(nq) || normFa(m.phone).includes(nq) || String(m.id).includes(nq)).slice(0, 4)
+    ? members
+        .filter(
+          (m) =>
+            normFa(m.fullName).includes(nq) ||
+            normFa(m.phone).includes(nq) ||
+            String(m.id).includes(nq) ||
+            normFa(m.memberCode || '').includes(nq)
+        )
+        .slice(0, 4)
     : [];
   const hitLockers = nq
-    ? lockers.filter((l) => String(l.number) === nq || normFa(l.memberName || '').includes(nq)).slice(0, 4)
+    ? lockers
+        .filter(
+          (l) =>
+            String(l.number) === nq ||
+            normFa(l.memberName || '').includes(nq) ||
+            normFa(l.reservedOwner || '').includes(nq)
+        )
+        .slice(0, 4)
     : [];
 
   return (
-    <div className="px-5 pt-4 pb-1 sticky top-0 z-30">
-      <header className="max-w-[1640px] mx-auto h-[62px] px-4 rounded-2xl bg-club-surface/90 backdrop-blur-xl border border-club-border shadow-sm flex items-center justify-between gap-4">
-        {/* Right: Hamburger + Architectural Brand Badge */}
-        <div className="flex items-center gap-3 shrink-0">
+    <header className="sticky top-0 z-30 border-b border-club-border bg-club-surface/92 backdrop-blur-md">
+      <div className="max-w-[1800px] mx-auto h-[58px] px-4 flex items-center justify-between gap-3">
+        {/* Right: Hamburger Drawer Trigger + Clean Hardware Brand Identity */}
+        <div className="flex items-center gap-2.5 shrink-0">
           <button
             id="hamburgerBtn"
+            type="button"
             onClick={onOpenMenu}
-            aria-label="باز کردن منو"
-            className="w-10 h-10 rounded-xl bg-club-text text-club-surface hover:opacity-90 flex items-center justify-center transition-all shadow-sm"
+            aria-label="باز کردن منوی ناوبری"
+            className="w-9 h-9 rounded-xl bg-club-surface2 border border-club-borderStrong hover:border-club-primary/60 text-club-text flex items-center justify-center transition-colors active:scale-95"
           >
-            <Menu className="w-5 h-5" />
+            <Menu className="w-4 h-4" />
           </button>
 
-          <button onClick={() => onNavigate('dashboard')} className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-[#121215] flex items-center justify-center shadow-sm">
+          <button
+            type="button"
+            onClick={() => onNavigate('dashboard')}
+            className="flex items-center gap-2.5 text-right"
+          >
+            <div className="w-8 h-8 rounded-lg bg-[#0b0d12] border border-white/15 flex items-center justify-center shrink-0">
               <img src="branding/alpha-logo.svg" alt="ALPHA" className="w-5 h-5 object-contain" />
             </div>
-            <div className="text-right hidden md:block">
-              <div className="font-black text-[13px] tracking-tight leading-tight">ALPHA FITNESS GYM</div>
-              <div className="text-[11px] font-bold text-club-primary leading-tight">{currentNav.label}</div>
+            <div className="hidden sm:flex items-center gap-2">
+              <span className="font-black text-[13px] tracking-tight">ALPHA FITNESS GYM</span>
+              <span className="text-club-borderStrong">/</span>
+              <span className="text-[12px] font-bold text-club-primary">{currentNav.label}</span>
             </div>
           </button>
         </div>
 
-        {/* Center: Recessed Stone Ctrl+K Search */}
-        <div className="relative flex-1 max-w-[440px]">
-          <div className="flex items-center gap-2 px-3.5 py-2 rounded-full bg-club-bg border border-club-border focus-within:border-club-primary/50 focus-within:bg-club-surface transition-all">
-            <Search className="w-4 h-4 text-club-muted shrink-0" />
+        {/* Center: Instant Member / Locker Command Search */}
+        <div className="relative flex-1 max-w-[430px]">
+          <div className="hw-recessed flex items-center gap-2 px-3 h-9 rounded-xl focus-within:border-club-primary/60 transition-colors">
+            <Search className="w-3.5 h-3.5 text-club-muted shrink-0" />
             <input
               ref={inputRef}
               value={query}
               onFocus={() => setOpenSearch(true)}
               onBlur={() => setTimeout(() => setOpenSearch(false), 180)}
-              onChange={(e) => { setQuery(e.target.value); setOpenSearch(true); }}
-              placeholder="جست‌وجوی سریع عضو، موبایل یا شماره کمد..."
-              className="w-full bg-transparent text-[12.5px] text-club-text placeholder:text-club-muted outline-none"
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setOpenSearch(true);
+              }}
+              placeholder="جست‌وجوی سریع عضو، موبایل یا شماره..."
+              className="w-full bg-transparent text-[12px] text-club-text placeholder:text-club-muted outline-none"
             />
-            <kbd className="text-[10px] px-2 py-0.5 rounded-full bg-club-surface border border-club-border text-club-muted font-mono shrink-0">
+            <kbd
+              dir="ltr"
+              className="hidden sm:inline-block text-[10px] px-1.5 py-0.5 rounded bg-club-surface border border-club-border text-club-muted font-mono shrink-0"
+            >
               Ctrl+K
             </kbd>
           </div>
 
           {openSearch && nq && (
-            <div className="absolute top-full mt-2 right-0 left-0 club-card p-2 z-50">
+            <div className="absolute top-full mt-2 right-0 left-0 hw-panel p-2 z-50">
               {hitMembers.length === 0 && hitLockers.length === 0 ? (
-                <div className="text-[12px] text-club-muted p-2 text-center">موردی پیدا نشد</div>
+                <div className="text-[12px] text-club-muted py-3 text-center">موردی یافت نشد</div>
               ) : (
                 <div className="flex flex-col gap-1">
                   {hitMembers.map((m) => (
                     <button
-                      key={m.id}
-                      onMouseDown={() => { onJumpMember(m.id); setQuery(''); setOpenSearch(false); }}
-                      className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-club-bg text-[12px]"
+                      key={`m-${m.id}`}
+                      type="button"
+                      onMouseDown={() => {
+                        onJumpMember(m.id);
+                        setQuery('');
+                        setOpenSearch(false);
+                      }}
+                      className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-club-surface2 text-[12px] transition-colors"
                     >
-                      <span className="font-bold">{m.fullName}</span>
-                      <span className="text-club-muted tnum">عضو {faNum(m.id)} • {m.phone}</span>
+                      <span className="font-extrabold">{m.fullName}</span>
+                      <span className="text-club-muted tnum text-[11px]">
+                        کد {faNum(m.id)} • {m.phone}
+                      </span>
                     </button>
                   ))}
                   {hitLockers.map((l) => (
                     <button
-                      key={l.number}
-                      onMouseDown={() => { onJumpLocker(l.number); setQuery(''); setOpenSearch(false); }}
-                      className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-club-bg text-[12px]"
+                      key={`l-${l.number}`}
+                      type="button"
+                      onMouseDown={() => {
+                        onJumpLocker(l.number);
+                        setQuery('');
+                        setOpenSearch(false);
+                      }}
+                      className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-club-surface2 text-[12px] transition-colors"
                     >
-                      <span className="font-bold text-club-primary">کمد {faNum(l.number)}</span>
-                      <span className="text-club-muted">{l.memberName || 'آزاد'}</span>
+                      <span className="font-extrabold text-club-primary tnum">
+                        شماره {faNum(l.number)}
+                      </span>
+                      <span className="text-club-muted text-[11px]">
+                        {l.memberName || l.reservedOwner || 'آزاد'}
+                      </span>
                     </button>
                   ))}
                 </div>
@@ -125,50 +193,78 @@ export const TopBar: React.FC<TopBarProps> = ({
           )}
         </div>
 
-        {/* Left: Minimalist Clock, Test Dropdown, Theme Switch */}
+        {/* Left: Live Status Indicator, Quick Check-In Simulator, New Member & Theme */}
         <div className="flex items-center gap-2 shrink-0">
-          <div className="hidden lg:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-club-bg border border-club-border text-[11.5px] font-bold text-club-muted tnum">
-            <Clock className="w-3.5 h-3.5 text-club-primary" />
-            <span>پنج‌شنبه ۲۶ آذر ۱۴۰۵ • {clock}</span>
+          <div className="hidden xl:flex items-center gap-2 px-3 h-9 rounded-xl bg-club-recessed border border-club-border text-[11px] font-bold text-club-muted tnum">
+            <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]" />
+            <span>{todayDate}</span>
+            <span className="text-club-borderStrong">•</span>
+            <span className="text-club-text font-extrabold">{clock}</span>
           </div>
 
           <div className="relative">
             <button
-              onClick={() => setOpenTest((v) => !v)}
-              className="flex items-center gap-1 px-3 py-1.5 rounded-full bg-club-bg border border-club-border text-[12px] font-bold hover:border-club-primary/50 transition-colors"
+              type="button"
+              onClick={() => setOpenSim((v) => !v)}
+              title="شبیه‌ساز پاپ‌آپ تردد اثر انگشت"
+              className="h-9 px-2.5 rounded-xl bg-club-surface2 border border-club-border hover:border-club-primary/50 text-[11.5px] font-bold flex items-center gap-1.5 transition-colors"
             >
-              <span>ابزار تست</span>
-              <ChevronDown className="w-3.5 h-3.5 text-club-muted" />
+              <Radio className="w-3.5 h-3.5 text-club-primary" />
+              <span className="hidden md:inline">وضعیت تردد</span>
             </button>
-            {openTest && (
-              <div className="absolute left-0 top-full mt-2 w-44 club-card p-1.5 z-50 flex flex-col gap-1">
+
+            {openSim && (
+              <div className="absolute left-0 top-full mt-2 w-48 hw-panel p-1.5 z-50 flex flex-col gap-1">
                 <button
-                  onClick={() => { onTestPopup('allowed'); setOpenTest(false); }}
-                  className="flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-emerald-500/10 text-emerald-600 text-[12px] font-bold"
+                  type="button"
+                  onClick={() => {
+                    onTestPopup('allowed');
+                    setOpenSim(false);
+                  }}
+                  className="flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-emerald-500/10 text-emerald-400 text-[12px] font-bold"
                 >
                   <ShieldCheck className="w-4 h-4" />
-                  <span>تست ورود مجاز</span>
+                  <span>شبیه‌سازی ورود مجاز</span>
                 </button>
                 <button
-                  onClick={() => { onTestPopup('blocked'); setOpenTest(false); }}
-                  className="flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-rose-500/10 text-rose-600 text-[12px] font-bold"
+                  type="button"
+                  onClick={() => {
+                    onTestPopup('blocked');
+                    setOpenSim(false);
+                  }}
+                  className="flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-rose-500/10 text-rose-400 text-[12px] font-bold"
                 >
                   <ShieldX className="w-4 h-4" />
-                  <span>تست ورود منقضی</span>
+                  <span>شبیه‌سازی ورود منقضی</span>
                 </button>
               </div>
             )}
           </div>
 
           <button
-            onClick={onToggleTheme}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-club-bg border border-club-border text-[12px] font-bold hover:border-club-primary/50 transition-colors"
+            type="button"
+            onClick={() => onNavigate('newmember')}
+            className="hidden sm:inline-flex items-center gap-1.5 h-9 px-3 rounded-xl bg-club-primary/15 border border-club-primary/35 text-club-primary hover:bg-club-primary/25 text-[11.5px] font-extrabold transition-colors"
           >
-            {isDark ? <Sun className="w-3.5 h-3.5 text-amber-500" /> : <Moon className="w-3.5 h-3.5 text-indigo-600" />}
-            <span className="hidden sm:inline">{isDark ? 'روز' : 'شب'}</span>
+            <UserPlus className="w-3.5 h-3.5" />
+            <span>عضو جدید</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            title={isDark ? 'تغییر به پوسته روشن' : 'تغییر به پوسته تیره'}
+            aria-label="تغییر تم روز و شب"
+            className="w-9 h-9 rounded-xl bg-club-surface2 border border-club-border hover:border-club-primary/50 flex items-center justify-center transition-colors"
+          >
+            {isDark ? (
+              <Sun className="w-4 h-4 text-amber-400" />
+            ) : (
+              <Moon className="w-4 h-4 text-slate-700" />
+            )}
           </button>
         </div>
-      </header>
-    </div>
+      </div>
+    </header>
   );
 };

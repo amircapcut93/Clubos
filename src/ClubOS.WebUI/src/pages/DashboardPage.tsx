@@ -1,222 +1,335 @@
 import React, { useMemo, useState } from 'react';
-import { RefreshCw, UserPlus, Search, SlidersHorizontal, Users, Activity, Lock, Unlock } from 'lucide-react';
-import type { BootstrapData, Locker, RouteKey } from '../types/clubos';
+import {
+  RefreshCw,
+  Search,
+  SlidersHorizontal,
+  ArrowRightLeft,
+  Users,
+  Activity,
+  Lock,
+  Unlock,
+} from 'lucide-react';
+import type { BootstrapData, Locker, LockerStatus, RouteKey } from '../types/clubos';
 import { REAL_BOARDS } from '../types/clubos';
 import { faNum, normFa } from '../api/client';
 import { LockerCard } from '../components/LockerCard';
+import { CheckInDrawer } from '../components/CheckInDrawer';
+import { cn } from '../utils/cn';
 
 interface Props {
   data: BootstrapData;
   highlightLocker: number | null;
   onRefresh: () => void;
   onNavigate: (r: RouteKey) => void;
-  onOpenRelay: (num: number) => void;
-  onToggleCheckin: (l: Locker) => void;
-  onToggleEnable: (num: number) => void;
+  onOpenRelay: (num: number) => Promise<void>;
+  onToggleCheckin: (l: Locker, memberId?: number) => Promise<void>;
+  onToggleEnable: (num: number) => Promise<void>;
+  onSaveDensity: (compact: boolean) => void;
 }
 
+type StatusFilter = 'all' | LockerStatus;
+
 export const DashboardPage: React.FC<Props> = ({
-  data, highlightLocker, onRefresh, onNavigate, onOpenRelay, onToggleCheckin, onToggleEnable
+  data,
+  highlightLocker,
+  onRefresh,
+  onOpenRelay,
+  onToggleCheckin,
+  onToggleEnable,
+  onSaveDensity,
 }) => {
-  const [statusFilter, setStatusFilter] = useState<'all' | 'Available' | 'Occupied' | 'Reserved' | 'Disabled'>('all');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [boardFilter, setBoardFilter] = useState<number>(0);
   const [search, setSearch] = useState('');
-  const [compact, setCompact] = useState(false);
+  const [compact, setCompact] = useState(() => data.settings.lockerSize === 'compact');
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerLocker, setDrawerLocker] = useState<Locker | null>(null);
 
   const counts = useMemo(() => {
-    const c = { all: data.lockers.length, Available: 0, Occupied: 0, Overdue: 0, Reserved: 0, Disabled: 0 };
+    const c = {
+      all: data.lockers.length,
+      Available: 0,
+      Occupied: 0,
+      Overdue: 0,
+      Reserved: 0,
+      Disabled: 0,
+    };
     for (const l of data.lockers) {
-      if (l.status === 'Occupied') c.Occupied++;
-      else if (l.status === 'Overdue') { c.Occupied++; c.Overdue++; }
-      else if (l.status === 'Available') c.Available++;
-      else if (l.status === 'Reserved') c.Reserved++;
-      else if (l.status === 'Disabled') c.Disabled++;
+      c[l.status] = (c[l.status] || 0) + 1;
     }
     return c;
   }, [data.lockers]);
 
-  const activeMembers = data.members.filter((m) => m.status !== 'Expired').length;
+  const totalOccupied = counts.Occupied + counts.Overdue;
+  const enabledCount = Math.max(1, counts.all - counts.Disabled);
+  const occPct = Math.round((totalOccupied / enabledCount) * 100);
   const expiringMembers = data.members.filter((m) => m.status === 'ExpiringSoon').length;
-  const occPct = Math.round((counts.Occupied / Math.max(1, counts.all - counts.Disabled)) * 100);
 
   const visibleLockers = useMemo(() => {
     const q = normFa(search);
     const board = REAL_BOARDS.find((b) => b.id === boardFilter);
     return data.lockers.filter((l) => {
       if (board && (l.number < board.start || l.number > board.end)) return false;
-      if (statusFilter === 'Occupied' && l.status !== 'Occupied' && l.status !== 'Overdue') return false;
-      if (statusFilter !== 'all' && statusFilter !== 'Occupied' && l.status !== statusFilter) return false;
-      if (q && !String(l.number).includes(q) && !normFa(l.memberName || l.reservedOwner || '').includes(q)) return false;
+      if (statusFilter !== 'all' && l.status !== statusFilter) return false;
+      if (
+        q &&
+        !String(l.number).includes(q) &&
+        !normFa(l.memberName || l.reservedOwner || '').includes(q)
+      ) {
+        return false;
+      }
       return true;
     });
   }, [data.lockers, boardFilter, statusFilter, search]);
 
+  const toggleDensity = () => {
+    const next = !compact;
+    setCompact(next);
+    onSaveDensity(next);
+  };
+
+  const handleOpenCheckinDrawer = (locker: Locker | null) => {
+    setDrawerLocker(locker);
+    setDrawerOpen(true);
+  };
+
   return (
-    <div className="flex flex-col gap-4 max-w-[1640px] mx-auto">
-      {/* Top Action Row */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-[20px] font-black tracking-tight">داشبورد پذیرش و مدیریت زنده ۸۴ کمد</h1>
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => setCompact((v) => !v)}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-club-surface border border-club-border text-[12px] font-bold hover:border-club-primary/50"
-          >
-            <SlidersHorizontal className="w-3.5 h-3.5 text-club-muted" />
-            <span>تراکم کمد: {compact ? 'فشرده' : 'استاندارد'}</span>
-          </button>
-          <button
-            onClick={() => onNavigate('newmember')}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-club-surface border border-club-primary/40 text-club-primary text-[12px] font-bold hover:bg-club-primary/10"
-          >
-            <UserPlus className="w-3.5 h-3.5" />
-            <span>عضو جدید</span>
-          </button>
-          <button
-            onClick={onRefresh}
-            className="btn-primary-solid flex items-center gap-1.5 px-4 py-2 rounded-xl text-[12.5px]"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-            <span>بروزرسانی زنده</span>
-          </button>
-        </div>
-      </div>
-
-      {/* 4 Graphical KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-        <div className="club-card p-4 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-club-primary/12 border border-club-primary/25 text-club-primary flex items-center justify-center">
-              <Users className="w-5 h-5" />
+    <div className="flex flex-col gap-3.5 max-w-[1800px] mx-auto">
+      {/* Compact Telemetry Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="hw-panel px-4 py-3 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-emerald-500/12 border border-emerald-500/25 text-emerald-400 flex items-center justify-center shrink-0">
+              <Unlock className="w-4 h-4" />
             </div>
-            <div>
-              <div className="text-[12px] text-club-muted font-bold">اعضای فعال</div>
-              <div className="text-[11px] text-club-warning mt-0.5 font-bold">{faNum(expiringMembers)} نزدیک انقضا</div>
-            </div>
-          </div>
-          <div className="text-[28px] font-black text-club-primary tnum">{faNum(activeMembers)}</div>
-        </div>
-
-        <div className="club-card p-4 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-club-secondary/12 border border-club-secondary/25 text-club-secondary flex items-center justify-center">
-              <Activity className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="text-[12px] text-club-muted font-bold">تردد امروز</div>
-              <div className="text-[11px] text-club-muted mt-0.5">دابل‌اسکن فعال</div>
-            </div>
-          </div>
-          <div className="text-[28px] font-black text-club-secondary tnum">{faNum(data.todayCheckins)}</div>
-        </div>
-
-        <div className="club-card p-4 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-club-danger/12 border border-club-danger/25 text-club-danger flex items-center justify-center">
-              <Lock className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="text-[12px] text-club-muted font-bold">کمدهای اشغال ({faNum(occPct)}٪)</div>
-              <div className="text-[11px] text-club-danger mt-0.5 font-bold">{faNum(counts.Overdue)} معوق</div>
-            </div>
-          </div>
-          <div className="text-[26px] font-black text-club-text tnum">
-            {faNum(counts.Occupied)}/{faNum(counts.all - counts.Disabled)}
-          </div>
-        </div>
-
-        <div className="club-card p-4 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-club-warning/12 border border-club-warning/25 text-club-warning flex items-center justify-center">
-              <Unlock className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="text-[12px] text-club-muted font-bold">آزاد / رزروی</div>
-              <div className="text-[11px] text-club-warning mt-0.5 font-bold">
+            <div className="min-w-0">
+              <div className="text-[11.5px] text-club-muted font-bold">آزاد آماده تحویل</div>
+              <div className="text-[11px] text-amber-400 font-bold mt-0.5 tnum">
                 {faNum(counts.Reserved)} رزروی • {faNum(counts.Disabled)} غیرفعال
               </div>
             </div>
           </div>
-          <div className="text-[28px] font-black text-club-primary tnum">{faNum(counts.Available)}</div>
+          <div className="text-[26px] font-black text-emerald-400 tnum leading-none">
+            {faNum(counts.Available)}
+          </div>
+        </div>
+
+        <div className="hw-panel px-4 py-3 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-rose-500/12 border border-rose-500/25 text-rose-400 flex items-center justify-center shrink-0">
+              <Lock className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-[11.5px] text-club-muted font-bold tnum">
+                اشغال سالن ({faNum(occPct)}٪)
+              </div>
+              <div className="text-[11px] text-rose-400 font-bold mt-0.5 tnum">
+                {counts.Overdue > 0 ? `${faNum(counts.Overdue)} مورد معوق` : 'بدون تاخیر معوق'}
+              </div>
+            </div>
+          </div>
+          <div className="text-[24px] font-black text-club-text tnum leading-none">
+            {faNum(totalOccupied)}
+            <span className="text-[13px] text-club-muted font-bold">/{faNum(enabledCount)}</span>
+          </div>
+        </div>
+
+        <div className="hw-panel px-4 py-3 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-sky-500/12 border border-sky-500/25 text-sky-400 flex items-center justify-center shrink-0">
+              <Activity className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-[11.5px] text-club-muted font-bold">تردد امروز</div>
+              <div className="text-[11px] text-club-muted mt-0.5">دابل‌اسکن هوشمند فعال</div>
+            </div>
+          </div>
+          <div className="text-[26px] font-black text-sky-400 tnum leading-none">
+            {faNum(data.todayCheckins)}
+          </div>
+        </div>
+
+        <div className="hw-panel px-4 py-3 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-club-primary/12 border border-club-primary/25 text-club-primary flex items-center justify-center shrink-0">
+              <Users className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-[11.5px] text-club-muted font-bold">اعضای فعال</div>
+              <div className="text-[11px] text-amber-400 font-bold mt-0.5 tnum">
+                {faNum(expiringMembers)} نزدیک انقضا
+              </div>
+            </div>
+          </div>
+          <div className="text-[26px] font-black text-club-primary tnum leading-none">
+            {faNum(data.summary.activeMembers)}
+          </div>
         </div>
       </div>
 
-      {/* Status + 6-Board Filter Bar */}
-      <div className="club-card p-3 flex flex-col gap-2.5">
+      {/* Unified Reception Hardware Control Deck */}
+      <div className="hw-panel p-3 flex flex-col gap-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2.5">
+          {/* Status Filter Pills */}
           <div className="flex flex-wrap items-center gap-1.5">
-            {([
-              ['all', `همه (${faNum(counts.all)})`],
-              ['Available', `آزاد (${faNum(counts.Available)})`],
-              ['Occupied', `پر (${faNum(counts.Occupied)})`],
-              ['Reserved', `رزروی (${faNum(counts.Reserved)})`],
-              ['Disabled', `غیرفعال (${faNum(counts.Disabled)})`],
-            ] as const).map(([k, lbl]) => (
-              <button
-                key={k}
-                onClick={() => setStatusFilter(k)}
-                className={`px-3 py-1.5 rounded-full text-[12px] font-bold transition-all tnum ${
-                  statusFilter === k
-                    ? 'btn-primary-solid'
-                    : 'bg-club-bg/70 border border-club-border text-club-muted hover:text-club-text'
-                }`}
-              >
-                {lbl}
-              </button>
-            ))}
+            {(
+              [
+                ['all', `همه (${faNum(counts.all)})`, 'bg-club-text'],
+                ['Available', `آزاد (${faNum(counts.Available)})`, 'bg-emerald-400'],
+                ['Occupied', `پر (${faNum(counts.Occupied)})`, 'bg-rose-400'],
+                ['Overdue', `معوق (${faNum(counts.Overdue)})`, 'bg-red-500'],
+                ['Reserved', `رزروی (${faNum(counts.Reserved)})`, 'bg-amber-400'],
+                ['Disabled', `غیرفعال (${faNum(counts.Disabled)})`, 'bg-zinc-500'],
+              ] as const
+            ).map(([key, label, dot]) => {
+              const active = statusFilter === key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setStatusFilter(key)}
+                  className={cn(
+                    'h-8 px-3 rounded-lg text-[11.5px] font-extrabold transition-all tnum inline-flex items-center gap-1.5 border',
+                    active
+                      ? 'bg-club-text text-club-surface border-transparent shadow-sm'
+                      : 'bg-club-recessed border-club-border text-club-muted hover:text-club-text'
+                  )}
+                >
+                  <span className={cn('w-2 h-2 rounded-full', dot)} />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
           </div>
-          <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-club-bg/80 border border-club-border w-full sm:w-64">
-            <Search className="w-3.5 h-3.5 text-club-muted" />
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="فیلتر شماره کمد یا عضو..."
-              className="w-full bg-transparent text-[12px] outline-none placeholder:text-club-muted"
-            />
+
+          {/* Search + Controls */}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="hw-recessed flex items-center gap-2 px-3 h-8 rounded-lg w-48 sm:w-56">
+              <Search className="w-3.5 h-3.5 text-club-muted shrink-0" />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="فیلتر شماره یا عضو..."
+                className="w-full bg-transparent text-[11.5px] outline-none placeholder:text-club-muted"
+              />
+            </div>
+
+            <button
+              type="button"
+              onClick={toggleDensity}
+              className="hw-btn-ghost h-8 px-2.5 text-[11.5px] inline-flex items-center gap-1.5"
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5 text-club-muted" />
+              <span>{compact ? 'فشرده (۸ ستون)' : 'استاندارد (۷ ستون)'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleOpenCheckinDrawer(null)}
+              className="hw-btn-primary h-8 px-3 text-[11.5px] inline-flex items-center gap-1.5"
+            >
+              <ArrowRightLeft className="w-3.5 h-3.5" />
+              <span>پنل ثبت تردد</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onRefresh}
+              title="بروزرسانی وضعیت زنده"
+              className="hw-btn-ghost h-8 w-8 flex items-center justify-center"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+            </button>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-club-border/60 text-[11.5px]">
-          <span className="text-club-muted font-bold ml-1">فیلتر برد:</span>
+        {/* 6 Real Wi-Fi Boards Selector */}
+        <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-club-border/70 text-[11px]">
+          <span className="text-club-muted font-extrabold ml-1">فیلتر ۶ برد وای‌فای:</span>
           <button
+            type="button"
             onClick={() => setBoardFilter(0)}
-            className={`px-2.5 py-1 rounded-full font-bold ${
-              boardFilter === 0 ? 'btn-primary-solid' : 'bg-club-bg/60 border border-club-border text-club-muted hover:text-club-text'
-            }`}
+            className={cn(
+              'h-7 px-2.5 rounded-lg font-extrabold border transition-colors',
+              boardFilter === 0
+                ? 'bg-club-primary/18 border-club-primary/50 text-club-primary'
+                : 'bg-club-recessed border-club-border text-club-muted hover:text-club-text'
+            )}
           >
-            همه ۶ برد
+            همه ۶ برد (۱–۸۴)
           </button>
-          {REAL_BOARDS.map((b) => (
-            <button
-              key={b.id}
-              onClick={() => setBoardFilter(b.id)}
-              className={`px-2.5 py-1 rounded-full font-bold tnum ${
-                boardFilter === b.id
-                  ? 'btn-primary-solid'
-                  : 'bg-club-bg/60 border border-club-border text-club-muted hover:text-club-text'
-              }`}
-            >
-              {b.name} ({faNum(b.start)}-{faNum(b.end)})
-            </button>
+          {REAL_BOARDS.map((b) => {
+            const active = boardFilter === b.id;
+            return (
+              <button
+                key={b.id}
+                type="button"
+                onClick={() => setBoardFilter(b.id)}
+                className={cn(
+                  'h-7 px-2.5 rounded-lg font-bold border transition-colors tnum inline-flex items-center gap-1.5',
+                  active
+                    ? 'bg-club-primary/18 border-club-primary/50 text-club-primary'
+                    : 'bg-club-recessed border-club-border text-club-muted hover:text-club-text'
+                )}
+              >
+                <span className="font-mono text-[10px] opacity-80" dir="ltr">
+                  {b.shortIp}
+                </span>
+                <span>
+                  {faNum(b.start)}–{faNum(b.end)}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Full-Width 84 Anodized Matte Hardware Locker Deck */}
+      {visibleLockers.length === 0 ? (
+        <div className="hw-panel p-10 text-center text-club-muted text-[13px] font-bold">
+          هیچ موردی با فیلتر انتخاب‌شده مطابقت ندارد.
+        </div>
+      ) : (
+        <div
+          className={cn(
+            'grid gap-2.5',
+            compact
+              ? 'grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8'
+              : 'grid-cols-2 sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-7'
+          )}
+        >
+          {visibleLockers.map((locker) => (
+            <LockerCard
+              key={locker.number}
+              locker={locker}
+              compact={compact}
+              highlighted={highlightLocker === locker.number}
+              onOpenRelay={onOpenRelay}
+              onToggleCheckin={(lk) => onToggleCheckin(lk)}
+              onToggleEnable={onToggleEnable}
+              onSelectForCheckin={(lk) => handleOpenCheckinDrawer(lk)}
+            />
           ))}
         </div>
-      </div>
+      )}
 
-      {/* Full-Width 7-Column (8-Column Compact) Locker Grid */}
-      <div className={`grid gap-2.5 ${compact ? 'grid-cols-2 sm:grid-cols-4 lg:grid-cols-8' : 'grid-cols-2 sm:grid-cols-4 lg:grid-cols-7'}`}>
-        {visibleLockers.map((locker) => (
-          <LockerCard
-            key={locker.number}
-            locker={locker}
-            compact={compact}
-            highlighted={highlightLocker === locker.number}
-            onOpenRelay={onOpenRelay}
-            onToggleCheckin={onToggleCheckin}
-            onToggleEnable={onToggleEnable}
-          />
-        ))}
-      </div>
+      {/* Slide-Over Check-In Drawer */}
+      <CheckInDrawer
+        open={drawerOpen}
+        targetLocker={drawerLocker}
+        lockers={data.lockers}
+        members={data.members}
+        onClose={() => setDrawerOpen(false)}
+        onConfirmCheckin={async (lockerNum, memberId) => {
+          const lk = data.lockers.find((x) => x.number === lockerNum);
+          if (lk) await onToggleCheckin(lk, memberId);
+        }}
+        onCheckoutLocker={async (lockerNum) => {
+          const lk = data.lockers.find((x) => x.number === lockerNum);
+          if (lk) await onToggleCheckin(lk);
+        }}
+        onOpenRelay={onOpenRelay}
+      />
     </div>
   );
 };

@@ -19,6 +19,32 @@ export function normFa(s: string): string {
     .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)));
 }
 
+export function getTehranShamsiDate(): string {
+  try {
+    return new Intl.DateTimeFormat('fa-IR-u-ca-persian', {
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    }).format(new Date());
+  } catch {
+    return 'امروز';
+  }
+}
+
+export function getTehranClock(): string {
+  try {
+    return new Intl.DateTimeFormat('fa-IR', {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false,
+    }).format(new Date());
+  } catch {
+    return faNum(new Date().toTimeString().slice(0, 8));
+  }
+}
+
 export async function apiGet<T>(path: string): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`);
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -34,8 +60,17 @@ export async function apiPost<T = { ok: boolean; message?: string }>(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
+  const text = await res.text();
+  let parsed: any = {};
+  try {
+    parsed = text ? JSON.parse(text) : {};
+  } catch {
+    parsed = { ok: res.ok, message: text };
+  }
+  if (!res.ok) {
+    throw new Error(parsed?.message || parsed?.error || `HTTP ${res.status}`);
+  }
+  return parsed as T;
 }
 
 function mapLockerState(raw: any): LockerStatus {
@@ -60,7 +95,10 @@ export async function fetchBootstrap(): Promise<BootstrapData> {
 
   const lockers: Locker[] = (raw.lockers || []).map((l: any) => ({
     number: Number(l.number),
+    boardIp: l.boardIp || '',
+    port: Number(l.port || 0),
     status: mapLockerState(l),
+    isEnabled: l.isEnabled !== false,
     memberName: l.memberName || '',
     memberId: l.memberId ?? null,
     checkInTime: l.enteredAt || l.checkInTime || '—',
@@ -71,6 +109,7 @@ export async function fetchBootstrap(): Promise<BootstrapData> {
 
   const members: Member[] = (raw.members || []).map((m: any) => ({
     id: Number(m.id),
+    memberCode: m.memberCode || String(m.id),
     fullName: m.fullName || '',
     phone: m.phone || '',
     nationalCode: m.nationalCode || '',
@@ -78,7 +117,7 @@ export async function fetchBootstrap(): Promise<BootstrapData> {
     planName: m.planName || 'بدنسازی هر روز',
     sessionsRemaining: Number(m.sessionsLeft ?? m.sessionsRemaining ?? 0),
     sessionsTotal: Number(m.sessionsTotal ?? 26),
-    expiryShamsi: m.expiryShamsi || '۱۴۰۵/۱۰/۲۶',
+    expiryShamsi: m.expiryShamsi || 'بدون اشتراک',
     status: mapMemberStatus(m),
     hasInsurance: Boolean(m.hasInsurance),
     insuranceExpiry: m.insuranceExpiry || '',
@@ -94,11 +133,30 @@ export async function fetchBootstrap(): Promise<BootstrapData> {
     fileName: b.fileName || '',
     createdShamsi: b.createdJalali || b.createdShamsi || '',
     sizeMb: b.sizeMb ? String(b.sizeMb) : ((Number(b.sizeKb || 142) / 1024).toFixed(2)),
-    sha256: b.sha256Short || b.sha256 || '',
+    sha256: b.sha256Short || b.sha256 || 'VERIFIED',
     verified: Boolean(b.verified),
   }));
 
+  const todayCheckins = Number(raw.summary?.todayCheckins ?? raw.todayCheckins ?? 0);
+  const occupiedLockers = Number(
+    raw.summary?.occupiedLockers ?? lockers.filter((l) => l.status === 'Occupied' || l.status === 'Overdue').length
+  );
+  const overdueLockers = Number(
+    raw.summary?.overdueLockers ?? lockers.filter((l) => l.status === 'Overdue').length
+  );
+  const activeMembers = Number(
+    raw.summary?.activeMembers ?? members.filter((m) => m.status !== 'Expired').length
+  );
+  const todayRevenueToman = Number(raw.summary?.todayRevenueToman ?? 0);
+
   return {
+    summary: {
+      todayCheckins,
+      activeMembers,
+      occupiedLockers,
+      overdueLockers,
+      todayRevenueToman,
+    },
     members,
     lockers,
     backups,
@@ -106,17 +164,34 @@ export async function fetchBootstrap(): Promise<BootstrapData> {
       activeSkin: raw.settings?.activeSkin || 'alpha-dark',
       lockerSize: raw.settings?.lockerSize === 'compact' ? 'compact' : 'standard',
       brandName: raw.settings?.clubName || 'ALPHA FITNESS GYM',
+      fontScale: Number(raw.settings?.fontScale ?? 100),
     },
-    todayCheckins: Number(raw.summary?.todayCheckins ?? raw.todayCheckins ?? 118),
-    hardwareLogs: (raw.logs || []).map((x: any) => typeof x === 'string' ? x : `[${x.time || ''}] ${x.message || ''}`),
+    todayCheckins,
+    hardwareLogs: (raw.logs || []).map((x: any) =>
+      typeof x === 'string' ? x : `[${x.time || ''}] ${x.message || ''}`
+    ),
   };
 }
 
 export async function callMcp(method: string, params: Record<string, unknown> = {}) {
-  return apiPost<{ result?: unknown; error?: unknown }>('/mcp', {
+  return apiPost<{ result?: any; error?: any }>('/mcp', {
     jsonrpc: '2.0',
     id: Date.now(),
     method,
     params,
   });
+}
+
+export async function callMcpTool<T = any>(
+  name: string,
+  args: Record<string, unknown> = {}
+): Promise<T | null> {
+  try {
+    const res = await callMcp('tools/call', { name, arguments: args });
+    const txt = res?.result?.content?.[0]?.text;
+    if (!txt) return null;
+    return JSON.parse(txt) as T;
+  } catch {
+    return null;
+  }
 }

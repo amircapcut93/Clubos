@@ -1,25 +1,64 @@
-import React, { useMemo, useState } from 'react';
-import { UserPlus, Download, Search, RefreshCw, KeyRound, CheckCircle2 } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  UserPlus,
+  Download,
+  Search,
+  RefreshCw,
+  KeyRound,
+  CheckCircle2,
+  Fingerprint,
+  ShieldCheck,
+  Clock,
+  Wallet,
+} from 'lucide-react';
 import type { BootstrapData, Member, RouteKey } from '../types/clubos';
-import { faNum, normFa } from '../api/client';
+import { callMcpTool, faNum, normFa } from '../api/client';
+import { cn } from '../utils/cn';
 
 interface Props {
   data: BootstrapData;
   selectedMemberId: number | null;
   onSelectMember: (id: number) => void;
   onNavigate: (r: RouteKey) => void;
-  onRenew: (id: number) => void;
-  onReserveLocker: (id: number) => void;
-  onSettleDebt: (id: number) => void;
-  onGrantGrace: (id: number, days: number) => void;
+  onRenew: (id: number) => Promise<void>;
+  onReserveLocker: (id: number, lockerNumber: number) => Promise<void>;
+  onSettleDebt: (id: number, amountToman?: number) => Promise<void>;
+  onGrantGrace: (id: number, days: number) => Promise<void>;
   onExportCsv: () => void;
 }
 
+interface MemberFileDetails {
+  recentAttendancesCount?: number;
+  graceExtensionsCount?: number;
+  insuranceValid?: boolean;
+  subscriptions?: {
+    planTitle: string;
+    startJalali: string;
+    endJalali: string;
+    remainingSessions: number;
+    paidToman: number;
+    discountToman: number;
+    debtToman: number;
+  }[];
+}
+
 export const MembersPage: React.FC<Props> = ({
-  data, selectedMemberId, onSelectMember, onNavigate, onRenew, onReserveLocker, onSettleDebt, onGrantGrace, onExportCsv
+  data,
+  selectedMemberId,
+  onSelectMember,
+  onNavigate,
+  onRenew,
+  onReserveLocker,
+  onSettleDebt,
+  onGrantGrace,
+  onExportCsv,
 }) => {
-  const [filter, setFilter] = useState<'all' | 'debt' | 'expiring' | 'noins' | 'expired'>('all');
+  const [filter, setFilter] = useState<'all' | 'debt' | 'expiring' | 'noins' | 'expired' | 'reserved'>('all');
   const [search, setSearch] = useState('');
+  const [customPayToman, setCustomPayToman] = useState('');
+  const [reserveNum, setReserveNum] = useState<number>(77);
+  const [memberFile, setMemberFile] = useState<MemberFileDetails | null>(null);
+  const [busyAction, setBusyAction] = useState<string | null>(null);
 
   const filtered = useMemo(() => {
     const q = normFa(search);
@@ -28,7 +67,16 @@ export const MembersPage: React.FC<Props> = ({
       if (filter === 'expiring' && m.status !== 'ExpiringSoon') return false;
       if (filter === 'noins' && m.hasInsurance) return false;
       if (filter === 'expired' && m.status !== 'Expired') return false;
-      if (q && !normFa(m.fullName).includes(q) && !normFa(m.phone).includes(q) && !String(m.id).includes(q)) return false;
+      if (filter === 'reserved' && !m.reservedLocker) return false;
+      if (
+        q &&
+        !normFa(m.fullName).includes(q) &&
+        !normFa(m.phone).includes(q) &&
+        !String(m.id).includes(q) &&
+        !normFa(m.memberCode || '').includes(q)
+      ) {
+        return false;
+      }
       return true;
     });
   }, [data.members, filter, search]);
@@ -36,23 +84,73 @@ export const MembersPage: React.FC<Props> = ({
   const activeMember: Member | undefined =
     data.members.find((m) => m.id === selectedMemberId) || filtered[0] || data.members[0];
 
+  const availableLockers = useMemo(
+    () => data.lockers.filter((l) => l.status === 'Available' && l.isEnabled),
+    [data.lockers]
+  );
+
+  useEffect(() => {
+    if (availableLockers.length > 0 && !availableLockers.some((l) => l.number === reserveNum)) {
+      const vipPref = availableLockers.find((l) => l.number >= 77) || availableLockers[0];
+      setReserveNum(vipPref.number);
+    }
+  }, [availableLockers, reserveNum]);
+
+  useEffect(() => {
+    if (!activeMember) {
+      setMemberFile(null);
+      return;
+    }
+    setCustomPayToman(activeMember.debtAmount > 0 ? String(activeMember.debtAmount) : '');
+    let cancelled = false;
+    callMcpTool<MemberFileDetails>('clubos_get_member_file', { memberId: activeMember.id }).then(
+      (res) => {
+        if (!cancelled && res) setMemberFile(res);
+      }
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [activeMember?.id, activeMember?.debtAmount]);
+
   const debtCount = data.members.filter((m) => m.debtAmount > 0).length;
+  const expiringCount = data.members.filter((m) => m.status === 'ExpiringSoon').length;
+  const noInsCount = data.members.filter((m) => !m.hasInsurance).length;
+
+  const runAction = async (key: string, fn: () => Promise<void>) => {
+    if (busyAction) return;
+    setBusyAction(key);
+    try {
+      await fn();
+    } finally {
+      setBusyAction(null);
+    }
+  };
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-4 max-w-[1800px] mx-auto">
+      {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-[19px] font-black">مدیریت اعضا، شهریه، تمدید و مهلت موقت</h1>
+        <div>
+          <h1 className="text-[19px] font-black tracking-tight">مدیریت اعضا، شهریه، بدهی و مهلت موقت</h1>
+          <p className="text-[11.5px] text-club-muted mt-0.5 tnum">
+            {faNum(data.members.length)} عضو ثبت‌شده • {faNum(debtCount)} دارای بدهی •{' '}
+            {faNum(noInsCount)} بدون بیمه ورزشی
+          </p>
+        </div>
         <div className="flex items-center gap-2">
           <button
+            type="button"
             onClick={onExportCsv}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-club-surface border border-club-secondary/40 text-club-secondary text-[12px] font-bold hover:bg-club-secondary/10"
+            className="hw-btn-ghost h-9 px-3.5 text-[12px] inline-flex items-center gap-1.5"
           >
-            <Download className="w-3.5 h-3.5" />
-            <span>خروجی اکسل فارسی (CSV)</span>
+            <Download className="w-3.5 h-3.5 text-club-secondary" />
+            <span>خروجی CSV فارسی</span>
           </button>
           <button
+            type="button"
             onClick={() => onNavigate('newmember')}
-            className="btn-primary-solid flex items-center gap-1.5 px-4 py-2 rounded-xl text-[12.5px]"
+            className="hw-btn-primary h-9 px-4 text-[12px] inline-flex items-center gap-1.5"
           >
             <UserPlus className="w-3.5 h-3.5" />
             <span>ثبت عضو جدید</span>
@@ -61,28 +159,36 @@ export const MembersPage: React.FC<Props> = ({
       </div>
 
       {/* Filter & Search Bar */}
-      <div className="club-card p-3 flex flex-wrap items-center justify-between gap-3">
+      <div className="hw-panel p-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-1.5">
-          {([
-            ['all', `همه (${faNum(data.members.length)})`],
-            ['debt', `بدهکار (${faNum(debtCount)})`],
-            ['expiring', 'نزدیک انقضا'],
-            ['noins', 'بدون بیمه'],
-            ['expired', 'منقضی'],
-          ] as const).map(([k, lbl]) => (
+          {(
+            [
+              ['all', `همه (${faNum(data.members.length)})`],
+              ['debt', `بدهکار (${faNum(debtCount)})`],
+              ['expiring', `نزدیک انقضا (${faNum(expiringCount)})`],
+              ['noins', `بدون بیمه (${faNum(noInsCount)})`],
+              ['expired', 'منقضی'],
+              ['reserved', 'کمد رزروی'],
+            ] as const
+          ).map(([k, lbl]) => (
             <button
               key={k}
+              type="button"
               onClick={() => setFilter(k)}
-              className={`px-3 py-1.5 rounded-full text-[12px] font-bold tnum ${
-                filter === k ? 'btn-primary-solid' : 'bg-club-bg/70 border border-club-border text-club-muted hover:text-club-text'
-              }`}
+              className={cn(
+                'h-8 px-3 rounded-lg text-[11.5px] font-extrabold tnum border transition-colors',
+                filter === k
+                  ? 'bg-club-text text-club-surface border-transparent'
+                  : 'bg-club-recessed border-club-border text-club-muted hover:text-club-text'
+              )}
             >
               {lbl}
             </button>
           ))}
         </div>
-        <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-club-bg/80 border border-club-border w-full sm:w-72">
-          <Search className="w-3.5 h-3.5 text-club-muted" />
+
+        <div className="hw-recessed flex items-center gap-2 px-3 h-8 rounded-lg w-full sm:w-72">
+          <Search className="w-3.5 h-3.5 text-club-muted shrink-0" />
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -92,166 +198,319 @@ export const MembersPage: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* Main Split: Table + Member File */}
+      {/* Main Split: High-Speed List + Member Dossier */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-        <div className="lg:col-span-8 club-card overflow-hidden">
-          <table className="w-full text-[12.5px]">
-            <thead className="bg-club-bg/60 border-b border-club-border text-club-muted text-[11.5px]">
-              <tr>
-                <th className="py-3 px-3 text-right">کد</th>
-                <th className="py-3 px-3 text-right">نام عضو</th>
-                <th className="py-3 px-3 text-right">رشته و جلسات</th>
-                <th className="py-3 px-3 text-center">بیمه ۱ ساله</th>
-                <th className="py-3 px-3 text-center">مانده بدهی</th>
-                <th className="py-3 px-3 text-center">وضعیت</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-club-border/60">
-              {filtered.map((m) => {
-                const selected = activeMember?.id === m.id;
-                return (
-                  <tr
-                    key={m.id}
-                    onClick={() => onSelectMember(m.id)}
-                    className={`cursor-pointer transition-colors ${
-                      selected ? 'bg-club-primary/10' : 'hover:bg-club-surface2/50'
-                    }`}
-                  >
-                    <td className="py-3 px-3 font-bold tnum text-club-muted">{faNum(m.id)}</td>
-                    <td className="py-3 px-3">
-                      <div className="font-bold text-club-text">{m.fullName}</div>
-                      <div className="text-[11px] text-club-muted tnum">
-                        {m.phone}{m.reservedLocker ? ` • کمد رزروی ${faNum(m.reservedLocker)}` : ''}
-                      </div>
-                    </td>
-                    <td className="py-3 px-3">
-                      <div className="font-semibold">{m.planName}</div>
-                      <div className="text-[11.5px] font-bold text-club-primary tnum">
-                        {faNum(m.sessionsRemaining)} از {faNum(m.sessionsTotal)}
-                      </div>
-                    </td>
-                    <td className="py-3 px-3 text-center">
-                      {m.hasInsurance ? (
-                        <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-club-secondary/15 text-club-secondary border border-club-secondary/30 tnum">
-                          {m.insuranceExpiry || 'معتبر'}
-                        </span>
-                      ) : (
-                        <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-club-danger/15 text-club-danger border border-club-danger/30">
-                          بدون بیمه
-                        </span>
-                      )}
-                    </td>
-                    <td className="py-3 px-3 text-center tnum">
-                      {m.debtAmount > 0 ? (
-                        <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-club-danger/15 text-club-danger border border-club-danger/30">
-                          {faNum(m.debtAmount)} تومان
-                        </span>
-                      ) : (
-                        <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-club-primary/15 text-club-primary">
-                          تسویه
-                        </span>
-                      )}
-                    </td>
-                    <td className="py-3 px-3 text-center">
-                      <span
-                        className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${
-                          m.status === 'Active'
-                            ? 'bg-club-primary/15 text-club-primary'
-                            : m.status === 'ExpiringSoon'
-                            ? 'bg-club-warning/20 text-club-warning'
-                            : 'bg-club-danger/20 text-club-danger'
-                        }`}
-                      >
-                        {m.status === 'Active' ? 'فعال' : m.status === 'ExpiringSoon' ? 'نزدیک انقضا' : 'منقضی'}
-                      </span>
-                    </td>
+        <div className="lg:col-span-8 hw-panel overflow-hidden">
+          {filtered.length === 0 ? (
+            <div className="p-10 text-center flex flex-col items-center gap-3">
+              <div className="text-[13.5px] font-bold text-club-muted">
+                {data.members.length === 0
+                  ? 'هنوز هیچ عضوی در باشگاه ثبت نشده است.'
+                  : 'عضوی با این فیلتر پیدا نشد.'}
+              </div>
+              {data.members.length === 0 && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('newmember')}
+                  className="hw-btn-primary px-4 py-2 text-[12.5px] inline-flex items-center gap-1.5"
+                >
+                  <UserPlus className="w-4 h-4" />
+                  <span>ثبت اولین عضو باشگاه</span>
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-[12px]">
+                <thead className="bg-club-recessed border-b border-club-border text-club-muted text-[11px]">
+                  <tr>
+                    <th className="py-2.5 px-3 text-right font-extrabold">کد</th>
+                    <th className="py-2.5 px-3 text-right font-extrabold">مشخصات عضو</th>
+                    <th className="py-2.5 px-3 text-right font-extrabold">رشته و جلسات</th>
+                    <th className="py-2.5 px-3 text-center font-extrabold">بیمه ۱ ساله</th>
+                    <th className="py-2.5 px-3 text-center font-extrabold">بدهی / مهلت</th>
+                    <th className="py-2.5 px-3 text-center font-extrabold">وضعیت</th>
                   </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                </thead>
+                <tbody className="divide-y divide-club-border/70">
+                  {filtered.map((m) => {
+                    const selected = activeMember?.id === m.id;
+                    const sessionPct = Math.min(
+                      100,
+                      Math.round((m.sessionsRemaining / Math.max(1, m.sessionsTotal)) * 100)
+                    );
+                    return (
+                      <tr
+                        key={m.id}
+                        onClick={() => onSelectMember(m.id)}
+                        className={cn(
+                          'cursor-pointer transition-colors',
+                          selected ? 'bg-club-primary/10' : 'hover:bg-club-surface2/60'
+                        )}
+                      >
+                        <td className="py-2.5 px-3 font-mono font-bold tnum text-club-muted">
+                          {faNum(m.id)}
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <div className="font-extrabold text-club-text flex items-center gap-1.5">
+                            <span>{m.fullName}</span>
+                            {m.reservedLocker && (
+                              <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/35 text-amber-400 text-[10px] font-black tnum">
+                                رزرو {faNum(m.reservedLocker)}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-club-muted tnum mt-0.5 flex items-center gap-2">
+                            <span>{m.phone || 'بدون موبایل'}</span>
+                            <span className="inline-flex items-center gap-0.5">
+                              <Fingerprint className="w-3 h-3 text-club-primary" />
+                              {faNum(m.fingerprintsCount)}
+                            </span>
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-3 min-w-[140px]">
+                          <div className="flex items-center justify-between text-[11px] font-bold">
+                            <span className="truncate max-w-[115px]">{m.planName}</span>
+                            <span className="text-club-primary tnum">
+                              {faNum(m.sessionsRemaining)}/{faNum(m.sessionsTotal)}
+                            </span>
+                          </div>
+                          <div className="h-1.5 rounded-full bg-club-recessed mt-1.5 overflow-hidden">
+                            <div
+                              className="h-full rounded-full bg-club-primary"
+                              style={{ width: `${sessionPct}%` }}
+                            />
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-3 text-center">
+                          {m.hasInsurance ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 tnum">
+                              <ShieldCheck className="w-3 h-3" />
+                              <span>{m.insuranceExpiry || 'معتبر'}</span>
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-rose-500/15 text-rose-400 border border-rose-500/30">
+                              بدون بیمه
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 text-center tnum">
+                          <div className="flex flex-col items-center gap-1">
+                            {m.debtAmount > 0 ? (
+                              <span className="px-2 py-0.5 rounded-full text-[10.5px] font-extrabold bg-rose-500/15 text-rose-400 border border-rose-500/30">
+                                {faNum(m.debtAmount)} ت
+                              </span>
+                            ) : (
+                              <span className="text-[11px] font-bold text-emerald-400">تسویه</span>
+                            )}
+                            {m.graceDaysUsed > 0 && (
+                              <span className="text-[10px] font-bold text-amber-400">
+                                +{faNum(m.graceDaysUsed)} روز مهلت
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-3 text-center">
+                          <span
+                            className={cn(
+                              'px-2.5 py-0.5 rounded-full text-[10.5px] font-extrabold border',
+                              m.status === 'Active'
+                                ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
+                                : m.status === 'ExpiringSoon'
+                                ? 'bg-amber-500/15 text-amber-400 border-amber-500/30'
+                                : 'bg-rose-500/15 text-rose-400 border-rose-500/30'
+                            )}
+                          >
+                            {m.status === 'Active'
+                              ? 'فعال'
+                              : m.status === 'ExpiringSoon'
+                              ? 'نزدیک انقضا'
+                              : 'منقضی'}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
 
-        {/* Member Side File Panel */}
-        {activeMember && (
-          <div className="lg:col-span-4 club-card p-4 flex flex-col gap-3.5">
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <h2 className="text-[15px] font-black">پرونده عضو: {activeMember.fullName}</h2>
-                <div className="text-[11.5px] text-club-muted mt-0.5 tnum">
-                  کد {faNum(activeMember.id)} • {faNum(activeMember.fingerprintsCount)} اثرانگشت • مهلت موقت: {faNum(activeMember.graceDaysUsed)} روز
-                </div>
-              </div>
-              <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-club-primary/15 text-club-primary">
-                {activeMember.status === 'Active' ? 'فعال' : activeMember.status === 'ExpiringSoon' ? 'نزدیک انقضا' : 'منقضی'}
-              </span>
+        {/* Member Dossier Panel */}
+        <div className="lg:col-span-4 hw-panel p-4 flex flex-col gap-3.5 sticky top-[72px]">
+          {!activeMember ? (
+            <div className="py-10 text-center text-club-muted text-[12.5px]">
+              یک عضو را از لیست انتخاب کنید تا پرونده و اکشن‌های سریع نمایش داده شود.
             </div>
-
-            <div className="grid grid-cols-3 gap-2 text-center">
-              <div className="rounded-xl bg-club-primary/10 border border-club-primary/25 p-2.5">
-                <div className="text-[10.5px] text-club-muted">پرداختی</div>
-                <div className="text-[12.5px] font-black mt-1 tnum">{faNum(activeMember.paidAmount)}</div>
-              </div>
-              <div className="rounded-xl bg-club-danger/10 border border-club-danger/25 p-2.5">
-                <div className="text-[10.5px] text-club-muted">بدهی</div>
-                <div className="text-[12.5px] font-black mt-1 text-club-danger tnum">{faNum(activeMember.debtAmount)}</div>
-              </div>
-              <div className="rounded-xl bg-club-surface2 border border-club-border p-2.5">
-                <div className="text-[10.5px] text-club-muted">تخفیف</div>
-                <div className="text-[12.5px] font-black mt-1 tnum">{faNum(activeMember.discountAmount)}</div>
-              </div>
-            </div>
-
-            {/* 1-Click Quick Renew & Reserve Locker */}
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => onRenew(activeMember.id)}
-                className="btn-primary-solid flex-1 py-2.5 px-3 rounded-xl text-[12.5px] flex items-center justify-center gap-1.5"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>تمدید سریع اشتراک (+{faNum(activeMember.sessionsTotal)} جلسه)</span>
-              </button>
-              <button
-                onClick={() => onReserveLocker(activeMember.id)}
-                className="px-3 py-2.5 rounded-xl bg-club-surface2 border border-club-secondary/40 text-club-secondary text-[12px] font-bold hover:bg-club-secondary/10 flex items-center gap-1"
-              >
-                <KeyRound className="w-3.5 h-3.5" />
-                <span>کمد رزروی</span>
-              </button>
-            </div>
-
-            {activeMember.debtAmount > 0 && (
-              <div className="rounded-xl bg-club-danger/10 border border-club-danger/30 p-3 flex items-center justify-between">
+          ) : (
+            <>
+              <div className="flex items-start justify-between gap-2 pb-3 border-b border-club-border">
                 <div>
-                  <div className="text-[12.5px] font-bold text-club-text">مانده بدهی فعال</div>
-                  <div className="text-[11.5px] text-club-danger font-bold tnum">{faNum(activeMember.debtAmount)} تومان</div>
+                  <div className="text-[10.5px] font-mono text-club-primary font-bold">
+                    MEMBER DOSSIER • #{faNum(activeMember.id)}
+                  </div>
+                  <h2 className="text-[16px] font-black mt-0.5">{activeMember.fullName}</h2>
+                  <div className="text-[11px] text-club-muted mt-1 tnum flex flex-wrap items-center gap-2">
+                    <span>پایان اشتراک: {activeMember.expiryShamsi}</span>
+                    <span>•</span>
+                    <span>{faNum(activeMember.fingerprintsCount)} اثر انگشت</span>
+                  </div>
                 </div>
-                <button
-                  onClick={() => onSettleDebt(activeMember.id)}
-                  className="btn-soft-accent px-3 py-1.5 rounded-lg text-[12px] flex items-center gap-1"
+                <span
+                  className={cn(
+                    'px-2.5 py-1 rounded-full text-[11px] font-extrabold border shrink-0',
+                    activeMember.status === 'Active'
+                      ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
+                      : activeMember.status === 'ExpiringSoon'
+                      ? 'bg-amber-500/15 text-amber-400 border-amber-500/30'
+                      : 'bg-rose-500/15 text-rose-400 border-rose-500/30'
+                  )}
                 >
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>تسویه بدهی</span>
-                </button>
+                  {activeMember.status === 'Active'
+                    ? 'فعال'
+                    : activeMember.status === 'ExpiringSoon'
+                    ? 'نزدیک انقضا'
+                    : 'منقضی'}
+                </span>
               </div>
-            )}
 
-            <div className="rounded-xl bg-club-warning/10 border border-club-warning/30 p-3 flex items-center justify-between">
-              <div>
-                <div className="text-[12.5px] font-bold">مهلت موقت ورود</div>
-                <div className="text-[11px] text-club-muted">ثبت دائم و تسویه خودکار هنگام تمدید</div>
+              {/* Financial & Attendance Summary */}
+              <div className="grid grid-cols-3 gap-2 text-center">
+                <div className="rounded-xl bg-club-recessed border border-club-border p-2.5">
+                  <div className="text-[10px] text-club-muted font-bold">پرداختی کل</div>
+                  <div className="text-[12.5px] font-black text-emerald-400 mt-1 tnum">
+                    {faNum(memberFile?.subscriptions?.[0]?.paidToman ?? activeMember.paidAmount)}
+                  </div>
+                </div>
+                <div className="rounded-xl bg-club-recessed border border-club-border p-2.5">
+                  <div className="text-[10px] text-club-muted font-bold">مانده بدهی</div>
+                  <div className="text-[12.5px] font-black text-rose-400 mt-1 tnum">
+                    {faNum(activeMember.debtAmount)}
+                  </div>
+                </div>
+                <div className="rounded-xl bg-club-recessed border border-club-border p-2.5">
+                  <div className="text-[10px] text-club-muted font-bold">تخفیف کل</div>
+                  <div className="text-[12.5px] font-black text-sky-400 mt-1 tnum">
+                    {faNum(activeMember.discountAmount)}
+                  </div>
+                </div>
               </div>
-              <div className="flex items-center gap-1.5">
-                <button onClick={() => onGrantGrace(activeMember.id, 1)} className="px-2.5 py-1.5 rounded-lg bg-club-bg/70 border border-club-warning/50 text-club-warning text-[11.5px] font-bold">
-                  +۱ روز
-                </button>
-                <button onClick={() => onGrantGrace(activeMember.id, 2)} className="px-2.5 py-1.5 rounded-lg bg-club-bg/70 border border-club-warning/50 text-club-warning text-[11.5px] font-bold">
-                  +۲ روز
-                </button>
+
+              {/* Renew Subscription */}
+              <button
+                type="button"
+                disabled={busyAction !== null}
+                onClick={() => runAction('renew', () => onRenew(activeMember.id))}
+                className="hw-btn-primary w-full py-2.5 px-3 text-[12.5px] inline-flex items-center justify-center gap-2"
+              >
+                <RefreshCw className={cn('w-4 h-4', busyAction === 'renew' && 'animate-spin')} />
+                <span>تمدید فوری اشتراک (+{faNum(activeMember.sessionsTotal)} جلسه)</span>
+              </button>
+
+              {/* Settle Debt */}
+              {activeMember.debtAmount > 0 && (
+                <div className="rounded-xl bg-rose-500/10 border border-rose-500/30 p-3 flex flex-col gap-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[12px] font-extrabold flex items-center gap-1.5 text-rose-300">
+                      <Wallet className="w-3.5 h-3.5" />
+                      <span>تسویه بدهی عضو</span>
+                    </span>
+                    <span className="text-[11.5px] font-black text-rose-400 tnum">
+                      {faNum(activeMember.debtAmount)} تومان
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      dir="ltr"
+                      type="number"
+                      value={customPayToman}
+                      onChange={(e) => setCustomPayToman(e.target.value)}
+                      className="w-32 px-2.5 py-1.5 rounded-lg bg-club-recessed border border-club-border text-[12px] font-mono text-left outline-none"
+                    />
+                    <button
+                      type="button"
+                      disabled={busyAction !== null}
+                      onClick={() =>
+                        runAction('debt', () =>
+                          onSettleDebt(activeMember.id, Number(customPayToman) || undefined)
+                        )
+                      }
+                      className="flex-1 py-1.5 px-3 rounded-lg bg-rose-500 hover:bg-rose-600 text-white text-[11.5px] font-extrabold inline-flex items-center justify-center gap-1"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>ثبت تسویه</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Temporary Grace Extension */}
+              <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 p-3 flex items-center justify-between gap-2">
+                <div>
+                  <div className="text-[12px] font-extrabold flex items-center gap-1.5 text-amber-300">
+                    <Clock className="w-3.5 h-3.5" />
+                    <span>مهلت موقت ورود</span>
+                  </div>
+                  <div className="text-[10.5px] text-club-muted mt-0.5 tnum">
+                    استفاده‌شده: {faNum(activeMember.graceDaysUsed)} روز (تسویه هنگام تمدید)
+                  </div>
+                </div>
+                <div className="flex items-center gap-1">
+                  {[1, 2, 3].map((d) => (
+                    <button
+                      key={d}
+                      type="button"
+                      disabled={busyAction !== null}
+                      onClick={() => runAction(`grace-${d}`, () => onGrantGrace(activeMember.id, d))}
+                      className="px-2.5 py-1.5 rounded-lg bg-club-recessed border border-amber-500/40 hover:bg-amber-500/20 text-amber-300 text-[11px] font-extrabold tnum"
+                    >
+                      +{faNum(d)}
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
-          </div>
-        )}
+
+              {/* Reserved Locker Allocation */}
+              <div className="rounded-xl bg-club-recessed border border-club-border p-3 flex flex-col gap-2">
+                <div className="flex items-center justify-between text-[12px] font-extrabold">
+                  <span className="flex items-center gap-1.5">
+                    <KeyRound className="w-3.5 h-3.5 text-amber-400" />
+                    <span>تخصیص شماره رزروی دائمی</span>
+                  </span>
+                  {activeMember.reservedLocker && (
+                    <span className="text-amber-400 tnum">
+                      فعلی: {faNum(activeMember.reservedLocker)}
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-2">
+                  <select
+                    value={reserveNum}
+                    onChange={(e) => setReserveNum(Number(e.target.value))}
+                    className="flex-1 px-2.5 py-1.5 rounded-lg bg-club-surface2 border border-club-border text-[12px] font-bold tnum outline-none"
+                  >
+                    {availableLockers.map((l) => (
+                      <option key={l.number} value={l.number}>
+                        شماره {faNum(l.number)} ({l.boardIp || '.20x'})
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={busyAction !== null || availableLockers.length === 0}
+                    onClick={() =>
+                      runAction('reserve', () => onReserveLocker(activeMember.id, reserveNum))
+                    }
+                    className="hw-btn-ghost px-3 py-1.5 text-[11.5px]"
+                  >
+                    ثبت رزرو
+                  </button>
+                </div>
+              </div>
+            </>
+          )}
+        </div>
       </div>
     </div>
   );

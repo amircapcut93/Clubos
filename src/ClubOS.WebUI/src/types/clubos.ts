@@ -12,7 +12,10 @@ export type LockerStatus = 'Available' | 'Occupied' | 'Overdue' | 'Reserved' | '
 
 export interface Locker {
   number: number;
+  boardIp?: string;
+  port?: number;
   status: LockerStatus;
+  isEnabled: boolean;
   memberName?: string;
   memberId?: number | null;
   checkInTime?: string;
@@ -23,6 +26,7 @@ export interface Locker {
 
 export interface Member {
   id: number;
+  memberCode?: string;
   fullName: string;
   phone: string;
   nationalCode?: string;
@@ -54,21 +58,31 @@ export interface AppSettings {
   activeSkin: string;
   lockerSize: 'compact' | 'standard' | 'large';
   brandName?: string;
+  fontScale?: number;
+}
+
+export interface DashboardSummaryMetrics {
+  todayCheckins: number;
+  activeMembers: number;
+  occupiedLockers: number;
+  overdueLockers: number;
+  todayRevenueToman: number;
 }
 
 export interface BootstrapData {
+  summary: DashboardSummaryMetrics;
   members: Member[];
   lockers: Locker[];
   backups: BackupItem[];
   settings: AppSettings;
   todayCheckins: number;
-  revenueMonthly?: { month: string; value: number }[];
-  hardwareLogs?: string[];
+  hardwareLogs: string[];
 }
 
 export interface BoardSpec {
   id: number;
   name: string;
+  shortIp: string;
   ip: string;
   port: number;
   start: number;
@@ -77,17 +91,18 @@ export interface BoardSpec {
 }
 
 export const REAL_BOARDS: BoardSpec[] = [
-  { id: 1, name: 'برد ۱', ip: '192.168.1.201', port: 80, start: 1, end: 16, count: 16 },
-  { id: 2, name: 'برد ۲', ip: '192.168.1.202', port: 80, start: 17, end: 32, count: 16 },
-  { id: 3, name: 'برد ۳', ip: '192.168.1.203', port: 80, start: 33, end: 44, count: 12 },
-  { id: 4, name: 'برد ۴', ip: '192.168.1.204', port: 80, start: 45, end: 60, count: 16 },
-  { id: 5, name: 'برد ۵', ip: '192.168.1.205', port: 80, start: 61, end: 76, count: 16 },
-  { id: 6, name: 'برد ۶', ip: '192.168.1.206', port: 80, start: 77, end: 84, count: 8 },
+  { id: 1, name: 'برد ۱', shortIp: '.201', ip: '192.168.1.201', port: 80, start: 1, end: 16, count: 16 },
+  { id: 2, name: 'برد ۲', shortIp: '.202', ip: '192.168.1.202', port: 80, start: 17, end: 32, count: 16 },
+  { id: 3, name: 'برد ۳', shortIp: '.203', ip: '192.168.1.203', port: 80, start: 33, end: 44, count: 12 },
+  { id: 4, name: 'برد ۴', shortIp: '.204', ip: '192.168.1.204', port: 80, start: 45, end: 60, count: 16 },
+  { id: 5, name: 'برد ۵', shortIp: '.205', ip: '192.168.1.205', port: 80, start: 61, end: 76, count: 16 },
+  { id: 6, name: 'برد ۶', shortIp: '.206', ip: '192.168.1.206', port: 80, start: 77, end: 84, count: 8 },
 ];
 
 export interface SkinMeta {
   key: string;
   name: string;
+  tag: string;
   dark: boolean;
   bg: string;
   surf: string;
@@ -97,9 +112,48 @@ export interface SkinMeta {
 }
 
 export const SKINS: SkinMeta[] = [
-  { key: 'alabaster-studio', name: 'آلاباستر استودیو (سبک جدید)', dark: false, bg: '#f3f2ee', surf: '#ffffff', pri: '#ff4d2e', sec: '#4f46e5', desc: 'طراحی روشن معماری با کارت‌های بنتو، جوهر مشکی و مرجانی ورزشی' },
-  { key: 'obsidian-coral', name: 'آبسیدین مرجانی مات (شب)', dark: true, bg: '#0e0e11', surf: '#17171c', pri: '#ff5a3c', sec: '#818cf8', desc: 'نسخه شب مات و لوکس با رنگ تاکیدی مرجانی و نیلی' },
-  { key: 'alpha-dark', name: 'آلفا دارک متالیک (کلاسیک)', dark: true, bg: '#070b14', surf: '#0d1424', pri: '#10e894', sec: '#38bdf8', desc: 'پوسته کلاسیک باشگاه آلفا با سرمه‌ای تیره و سبز زمردی' },
-  { key: 'midnight-gold', name: 'نیمه‌شب طلایی VIP', dark: true, bg: '#080b14', surf: '#101626', pri: '#eab308', sec: '#60a5fa', desc: 'ظاهر لوکس باشگاهی با سرمه‌ای عمیق و طلایی' },
-  { key: 'arctic-light', name: 'آرکتیک روشن پذیرش', dark: false, bg: '#eef2f7', surf: '#ffffff', pri: '#0ea5e9', sec: '#6366f1', desc: 'پوسته روشن آبی یخی مناسب فضاهای پرنور' },
+  {
+    key: 'alpha-dark',
+    name: 'آبسیدین استودیو (Obsidian)',
+    tag: 'تیره مرجع',
+    dark: true,
+    bg: '#090a0d',
+    surf: '#111318',
+    pri: '#10b981',
+    sec: '#38bdf8',
+    desc: 'تیره استودیویی با کنتراست AAA، بدنه کربنی مات و سبز سیگنال صنعتی',
+  },
+  {
+    key: 'obsidian-coral',
+    name: 'کربن صنعتی (Carbon Field)',
+    tag: 'سخت‌افزار',
+    dark: true,
+    bg: '#0c0c0e',
+    surf: '#141417',
+    pri: '#ff5722',
+    sec: '#a1a1aa',
+    desc: 'الهام‌گرفته از تجهیزات میدانی Teenage Engineering با نارنجی سیگنال و گرافیت مات',
+  },
+  {
+    key: 'alabaster-studio',
+    name: 'کاغذ معماری روز (Daylight)',
+    tag: 'روشن تمیز',
+    dark: false,
+    bg: '#f2f1ed',
+    surf: '#ffffff',
+    pri: '#e04324',
+    sec: '#3b82f6',
+    desc: 'پوسته روشن روز با کاغذ آلومینیومی گرم، جوهر مشکی و خوانایی کامل زیر نور پذیرش',
+  },
+  {
+    key: 'midnight-gold',
+    name: 'تیتانیوم طلایی VIP',
+    tag: 'لوکس',
+    dark: true,
+    bg: '#0a0c10',
+    surf: '#12151c',
+    pri: '#eab308',
+    sec: '#60a5fa',
+    desc: 'تیتانیوم تیره با تاکیدی طلایی دقیق مناسب سالن‌های VIP',
+  },
 ];

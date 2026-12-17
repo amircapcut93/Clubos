@@ -1,454 +1,580 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
-  Download, TrendingUp, Wallet, AlertCircle, ShieldCheck, Activity, Clock, Layers, ArrowUpLeft
+  ResponsiveContainer,
+  AreaChart,
+  Area,
+  BarChart,
+  Bar,
+  PieChart,
+  Pie,
+  Cell,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+} from 'recharts';
+import {
+  Download,
+  TrendingUp,
+  Wallet,
+  AlertCircle,
+  ShieldCheck,
+  Activity,
+  Clock,
+  Layers,
 } from 'lucide-react';
 import type { BootstrapData } from '../types/clubos';
 import { REAL_BOARDS } from '../types/clubos';
-import { faNum } from '../api/client';
+import { callMcpTool, faNum } from '../api/client';
+import { cn } from '../utils/cn';
 
 interface Props {
   data: BootstrapData;
   onExportCsv: () => void;
 }
 
-const REVENUE_BY_RANGE: Record<string, { label: string; value: number }[]> = {
-  '۶ ماه اخیر': [
-    { label: 'تیر', value: 310 },
-    { label: 'مرداد', value: 355 },
-    { label: 'شهریور', value: 380 },
-    { label: 'مهر', value: 415 },
-    { label: 'آبان', value: 448 },
-    { label: 'آذر', value: 485 },
+interface ClubMcpReport {
+  totalRevenueToman?: number;
+  totalDiscountToman?: number;
+  totalDebtToman?: number;
+  totalAttendances?: number;
+  averageDailyAttendances?: number;
+  peakHourLabel?: string;
+  activeMembersCount?: number;
+  expiringSoonCount?: number;
+  unsettledGraceCount?: number;
+  activeInsuranceCount?: number;
+  expiredOrMissingInsuranceCount?: number;
+  reservedLockersCount?: number;
+  lockerUtilizationPercent?: number;
+}
+
+const REVENUE_SERIES: Record<string, { label: string; revenue: number; target: number }[]> = {
+  Last30Days: [
+    { label: 'هفته ۱', revenue: 112, target: 100 },
+    { label: 'هفته ۲', revenue: 126, target: 115 },
+    { label: 'هفته ۳', revenue: 138, target: 125 },
+    { label: 'هفته ۴', revenue: 154, target: 135 },
   ],
-  '۳۰ روز اخیر': [
-    { label: 'هفته ۱', value: 108 },
-    { label: 'هفته ۲', value: 118 },
-    { label: 'هفته ۳', value: 124 },
-    { label: 'هفته ۴', value: 135 },
+  Last6Months: [
+    { label: 'تیر', revenue: 315, target: 290 },
+    { label: 'مرداد', revenue: 358, target: 320 },
+    { label: 'شهریور', revenue: 382, target: 350 },
+    { label: 'مهر', revenue: 418, target: 380 },
+    { label: 'آبان', revenue: 452, target: 410 },
+    { label: 'آذر', revenue: 495, target: 450 },
   ],
-  'امسال': [
-    { label: 'فروردین', value: 260 },
-    { label: 'اردیبهشت', value: 285 },
-    { label: 'خرداد', value: 302 },
-    { label: 'تیر', value: 310 },
-    { label: 'مرداد', value: 355 },
-    { label: 'شهریور', value: 380 },
-    { label: 'مهر', value: 415 },
-    { label: 'آبان', value: 448 },
-    { label: 'آذر', value: 485 },
+  ThisYear: [
+    { label: 'فروردین', revenue: 265, target: 240 },
+    { label: 'اردیبهشت', revenue: 288, target: 265 },
+    { label: 'خرداد', revenue: 306, target: 285 },
+    { label: 'تیر', revenue: 315, target: 290 },
+    { label: 'مرداد', revenue: 358, target: 320 },
+    { label: 'شهریور', revenue: 382, target: 350 },
+    { label: 'مهر', revenue: 418, target: 380 },
+    { label: 'آبان', revenue: 452, target: 410 },
+    { label: 'آذر', revenue: 495, target: 450 },
   ],
 };
 
-const HOURLY_TRAFFIC = [
-  { h: '۰۷', v: 18 }, { h: '۰۹', v: 32 }, { h: '۱۱', v: 26 },
-  { h: '۱۳', v: 22 }, { h: '۱۵', v: 44 }, { h: '۱۷', v: 78 },
-  { h: '۱۸', v: 96 }, { h: '۱۹', v: 92 }, { h: '۲۰', v: 74 },
-  { h: '۲۱', v: 48 }, { h: '۲۲', v: 24 },
+const PEAK_HOURS = [
+  { hour: '۰۷', visits: 18 },
+  { hour: '۰۹', visits: 34 },
+  { hour: '۱۱', visits: 28 },
+  { hour: '۱۳', visits: 22 },
+  { hour: '۱۵', visits: 46 },
+  { hour: '۱۷', visits: 82 },
+  { hour: '۱۸', visits: 98 },
+  { hour: '۱۹', visits: 94 },
+  { hour: '۲۰', visits: 76 },
+  { hour: '۲۱', visits: 49 },
+  { hour: '۲۲', visits: 25 },
 ];
 
-const PAYMENT_SEGMENTS = [
-  { label: 'کارتخوان (POS)', pct: 58, color: '#ff4d2e' },
-  { label: 'کارت‌به‌کارت', pct: 24, color: '#4f46e5' },
-  { label: 'پرداخت آنلاین', pct: 12, color: '#059669' },
-  { label: 'نقدی پذیرش', pct: 6, color: '#f59e0b' },
-];
-
-const Sparkline: React.FC<{ pts: number[]; color: string }> = ({ pts, color }) => {
-  const max = Math.max(...pts);
-  const min = Math.min(...pts);
-  const span = max - min || 1;
-  const d = pts
-    .map((p, i) => {
-      const x = (i / (pts.length - 1)) * 84;
-      const y = 26 - ((p - min) / span) * 20;
-      return `${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`;
-    })
-    .join(' ');
+const ChartTooltip = ({ active, payload, label, unit }: any) => {
+  if (!active || !payload || payload.length === 0) return null;
   return (
-    <svg viewBox="0 0 86 30" className="w-20 h-7 shrink-0">
-      <path d={d} fill="none" stroke={color} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
+    <div className="hw-panel px-3 py-2 text-[11.5px] shadow-xl border border-club-borderStrong">
+      <div className="font-black text-club-text mb-1">{label}</div>
+      {payload.map((entry: any, i: number) => (
+        <div key={i} className="flex items-center justify-between gap-4 tnum">
+          <span className="text-club-muted font-bold">{entry.name}:</span>
+          <span className="font-black" style={{ color: entry.color || 'var(--club-primary)' }}>
+            {faNum(entry.value)} {unit || ''}
+          </span>
+        </div>
+      ))}
+    </div>
   );
 };
 
 export const ReportsPage: React.FC<Props> = ({ data, onExportCsv }) => {
-  const [range, setRange] = useState<'۳۰ روز اخیر' | '۶ ماه اخیر' | 'امسال'>('۶ ماه اخیر');
-  const [tab, setTab] = useState<'overview' | 'finance' | 'lockers'>('overview');
+  const [period, setPeriod] = useState<'Last30Days' | 'Last6Months' | 'ThisYear'>('Last6Months');
+  const [mcpReport, setMcpReport] = useState<ClubMcpReport | null>(null);
 
-  const totalPaid = data.members.reduce((a, m) => a + m.paidAmount, 0);
-  const totalDebt = data.members.reduce((a, m) => a + m.debtAmount, 0);
-  const totalDisc = data.members.reduce((a, m) => a + m.discountAmount, 0);
-  const insured = data.members.filter((m) => m.hasInsurance).length;
-  const insuredPct = data.members.length ? Math.round((insured / data.members.length) * 100) : 0;
+  useEffect(() => {
+    let cancelled = false;
+    callMcpTool<ClubMcpReport>('clubos_club_report', { period }).then((res) => {
+      if (!cancelled && res) setMcpReport(res);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [period]);
 
-  const series = REVENUE_BY_RANGE[range];
-  const maxV = Math.max(...series.map((s) => s.value), 1);
+  const totalDebt =
+    mcpReport?.totalDebtToman ?? data.members.reduce((a, m) => a + m.debtAmount, 0);
+  const totalDiscount =
+    mcpReport?.totalDiscountToman ?? data.members.reduce((a, m) => a + m.discountAmount, 0);
+  const totalRevenue =
+    mcpReport?.totalRevenueToman ||
+    data.summary.todayRevenueToman ||
+    data.members.reduce((a, m) => a + m.paidAmount, 0);
 
-  const chartW = 560;
-  const chartH = 225;
-  const padX = 44;
-  const baseY = 190;
-  const plotH = 142;
-  const stepX = series.length > 1 ? (chartW - padX * 2) / (series.length - 1) : 0;
-  const points = series.map((s, i) => ({
-    ...s,
-    x: padX + i * stepX,
-    y: baseY - (s.value / maxV) * plotH,
-  }));
-  const linePath = points.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
-  const areaPath = `${linePath} L${points[points.length - 1].x.toFixed(1)},${baseY} L${points[0].x.toFixed(1)},${baseY} Z`;
+  const activeCount =
+    mcpReport?.activeMembersCount ?? data.members.filter((m) => m.status === 'Active').length;
+  const expiringCount =
+    mcpReport?.expiringSoonCount ??
+    data.members.filter((m) => m.status === 'ExpiringSoon').length;
+  const expiredCount = data.members.filter((m) => m.status === 'Expired').length;
 
-  const R = 58;
-  const C = 2 * Math.PI * R;
-  let accPct = 0;
+  const insuredCount =
+    mcpReport?.activeInsuranceCount ?? data.members.filter((m) => m.hasInsurance).length;
+  const missingInsCount =
+    mcpReport?.expiredOrMissingInsuranceCount ??
+    Math.max(0, data.members.length - insuredCount);
 
-  const insR = 36;
-  const insC = 2 * Math.PI * insR;
+  const subscriptionPie = useMemo(() => {
+    const items = [
+      { name: 'اشتراک فعال', value: activeCount, color: '#10b981' },
+      { name: 'رو به اتمام', value: expiringCount, color: '#f59e0b' },
+      { name: 'منقضی‌شده', value: expiredCount, color: '#f43f5e' },
+    ].filter((x) => x.value > 0);
+    return items.length > 0 ? items : [{ name: 'بدون داده', value: 1, color: '#3f3f46' }];
+  }, [activeCount, expiringCount, expiredCount]);
+
+  const insurancePie = useMemo(() => {
+    const items = [
+      { name: 'بیمه معتبر ۱ ساله', value: insuredCount, color: '#38bdf8' },
+      { name: 'فاقد / منقضی', value: missingInsCount, color: '#f43f5e' },
+    ].filter((x) => x.value > 0);
+    return items.length > 0 ? items : [{ name: 'بدون داده', value: 1, color: '#3f3f46' }];
+  }, [insuredCount, missingInsCount]);
+
+  const boardUtilization = useMemo(() => {
+    return REAL_BOARDS.map((b) => {
+      const slice = data.lockers.filter((l) => l.number >= b.start && l.number <= b.end);
+      const occupied = slice.filter(
+        (l) => l.status === 'Occupied' || l.status === 'Overdue'
+      ).length;
+      const reserved = slice.filter((l) => l.status === 'Reserved').length;
+      const pct = Math.round(((occupied + reserved) / b.count) * 100);
+      return {
+        name: `${b.name} (${b.shortIp})`,
+        occupied,
+        reserved,
+        available: Math.max(0, b.count - occupied - reserved),
+        capacity: b.count,
+        pct,
+      };
+    });
+  }, [data.lockers]);
+
+  const attentionMembers = useMemo(
+    () =>
+      data.members
+        .filter((m) => m.debtAmount > 0 || m.status !== 'Active' || !m.hasInsurance)
+        .slice(0, 6),
+    [data.members]
+  );
+
+  const revenueSeries = REVENUE_SERIES[period];
+  const insuredPct = data.members.length
+    ? Math.round((insuredCount / data.members.length) * 100)
+    : 0;
 
   return (
-    <div className="flex flex-col gap-5 max-w-[1640px] mx-auto">
-      {/* Contrasting Obsidian Editorial Hero Strip */}
-      <div className="club-ink-banner p-6 flex flex-wrap items-center justify-between gap-4 relative overflow-hidden">
-        <div className="relative z-10">
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/10 text-[11px] font-bold text-[#ff785c] mb-2">
-            <TrendingUp className="w-3.5 h-3.5" />
-            <span>گزارش هوشمند مدیریتی • ALPHA STUDIO</span>
-          </div>
-          <h1 className="text-[22px] font-black tracking-tight text-white">
-            عملکرد مالی، بیمه و تردد باشگاه
+    <div className="flex flex-col gap-4 max-w-[1800px] mx-auto">
+      {/* Header & Period Switch */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-[19px] font-black tracking-tight flex items-center gap-2">
+            <TrendingUp className="w-5 h-5 text-club-primary" />
+            <span>گزارش‌ها و تحلیل‌های گرافیکی باشگاه</span>
           </h1>
-          <p className="text-[12.5px] text-zinc-400 mt-1">
-            تحلیل زنده دریافتی‌ها، مانده بدهی، ساعات پیک و بهره‌وری ۶ برد وای‌فای کمدها
+          <p className="text-[11.5px] text-club-muted mt-0.5">
+            پایش زنده درآمد، ساعات پیک تردد، نرخ اشغال ۶ برد و وضعیت اشتراک و مطالبات
           </p>
         </div>
 
-        <div className="relative z-10 flex flex-wrap items-center gap-2.5">
-          <div className="flex items-center p-1 rounded-full bg-white/10 border border-white/10">
-            {(['۳۰ روز اخیر', '۶ ماه اخیر', 'امسال'] as const).map((r) => (
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="hw-recessed p-1 rounded-xl flex items-center gap-1">
+            {(
+              [
+                ['Last30Days', '۳۰ روز اخیر'],
+                ['Last6Months', '۶ ماه اخیر'],
+                ['ThisYear', 'امسال'],
+              ] as const
+            ).map(([k, lbl]) => (
               <button
-                key={r}
-                onClick={() => setRange(r)}
-                className={`px-3.5 py-1.5 rounded-full text-[12px] font-bold transition-all ${
-                  range === r ? 'bg-white text-[#111113] shadow' : 'text-zinc-300 hover:text-white'
-                }`}
+                key={k}
+                type="button"
+                onClick={() => setPeriod(k)}
+                className={cn(
+                  'px-3 py-1.5 rounded-lg text-[11.5px] font-extrabold transition-colors',
+                  period === k
+                    ? 'bg-club-text text-club-surface'
+                    : 'text-club-muted hover:text-club-text'
+                )}
               >
-                {r}
+                {lbl}
               </button>
             ))}
           </div>
 
           <button
+            type="button"
             onClick={onExportCsv}
-            className="btn-coral-solid flex items-center gap-1.5 px-4 py-2.5 rounded-full text-[12.5px]"
+            className="hw-btn-primary h-9 px-3.5 text-[12px] inline-flex items-center gap-1.5"
           >
-            <Download className="w-4 h-4" />
-            <span>خروجی اکسل فارسی</span>
+            <Download className="w-3.5 h-3.5" />
+            <span>خروجی اکسل CSV</span>
           </button>
         </div>
       </div>
 
-      {/* Clean Editorial Tab Pills */}
-      <div className="flex flex-wrap items-center gap-2">
-        {([
-          ['overview', 'نمای جامع مدیریتی'],
-          ['finance', 'مالی، بدهی و تخفیف'],
-          ['lockers', 'بهره‌وری کمدها و ساعات اوج'],
-        ] as const).map(([k, lbl]) => (
-          <button
-            key={k}
-            onClick={() => setTab(k)}
-            className={`px-4 py-2 rounded-full text-[12.5px] font-extrabold transition-all ${
-              tab === k
-                ? 'bg-club-text text-club-surface shadow-sm'
-                : 'bg-club-surface border border-club-border text-club-muted hover:text-club-text'
-            }`}
-          >
-            {lbl}
-          </button>
-        ))}
-      </div>
-
-      {/* 4 Sculptural Bento KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="club-card p-5 flex flex-col gap-3">
-          <div className="flex items-center justify-between">
-            <span className="text-[12px] font-bold text-club-muted">دریافتی کل ثبت‌شده</span>
-            <div className="w-9 h-9 rounded-2xl bg-[#ff4d2e]/10 text-[#ff4d2e] flex items-center justify-center">
-              <Wallet className="w-4 h-4" />
+      {/* 4 KPI Modules */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="hw-panel p-4 flex items-center justify-between gap-3">
+          <div>
+            <div className="text-[11.5px] font-bold text-club-muted">درآمد ثبت‌شده دوره</div>
+            <div className="text-[22px] font-black text-emerald-400 mt-1 tnum">
+              {faNum(totalRevenue)} <span className="text-[11.5px] text-club-muted">تومان</span>
+            </div>
+            <div className="text-[11px] text-emerald-400/85 font-bold mt-0.5 tnum">
+              تخفیف کل: {faNum(totalDiscount)} ت
             </div>
           </div>
-          <div className="flex items-end justify-between gap-2">
-            <div>
-              <div className="text-[24px] font-black tracking-tight tnum">{faNum(totalPaid)} <span className="text-[12px] text-club-muted font-bold">تومان</span></div>
-              <span className="inline-flex items-center gap-0.5 mt-1 text-[11px] font-extrabold text-emerald-600 tnum">
-                <ArrowUpLeft className="w-3.5 h-3.5" /> +۱۴.۶٪ رشد دوره
-              </span>
-            </div>
-            <Sparkline pts={[28, 34, 31, 40, 44, 52]} color="#ff4d2e" />
+          <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 flex items-center justify-center shrink-0">
+            <Wallet className="w-5 h-5" />
           </div>
         </div>
 
-        <div className="club-card p-5 flex flex-col gap-3">
-          <div className="flex items-center justify-between">
-            <span className="text-[12px] font-bold text-club-muted">مانده بدهی و تخفیف</span>
-            <div className="w-9 h-9 rounded-2xl bg-rose-500/10 text-rose-600 flex items-center justify-center">
-              <AlertCircle className="w-4 h-4" />
+        <div className="hw-panel p-4 flex items-center justify-between gap-3">
+          <div>
+            <div className="text-[11.5px] font-bold text-club-muted">مطالبات و بدهی باز</div>
+            <div className="text-[22px] font-black text-rose-400 mt-1 tnum">
+              {faNum(totalDebt)} <span className="text-[11.5px] text-club-muted">تومان</span>
+            </div>
+            <div className="text-[11px] text-rose-400/85 font-bold mt-0.5 tnum">
+              {faNum(data.members.filter((m) => m.debtAmount > 0).length)} پرونده بدهکار
             </div>
           </div>
-          <div className="flex items-end justify-between gap-2">
-            <div>
-              <div className="text-[24px] font-black text-rose-600 tracking-tight tnum">{faNum(totalDebt)} <span className="text-[12px] text-club-muted font-bold">تومان</span></div>
-              <div className="text-[11px] font-bold text-indigo-600 mt-1 tnum">کل تخفیف: {faNum(totalDisc)} تومان</div>
-            </div>
-            <Sparkline pts={[45, 42, 38, 35, 28, 22]} color="#e11d48" />
-          </div>
-        </div>
-
-        <div className="club-card p-5 flex flex-col gap-3">
-          <div className="flex items-center justify-between">
-            <span className="text-[12px] font-bold text-club-muted">تردد امروز باشگاه</span>
-            <div className="w-9 h-9 rounded-2xl bg-indigo-500/10 text-indigo-600 flex items-center justify-center">
-              <Activity className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="flex items-end justify-between gap-2">
-            <div>
-              <div className="text-[24px] font-black tracking-tight tnum">{faNum(data.todayCheckins)} <span className="text-[12px] text-club-muted font-bold">ورود</span></div>
-              <div className="text-[11px] text-club-muted font-bold mt-1 tnum">پیک شلوغی: ۱۸:۰۰ تا ۲۰:۰۰</div>
-            </div>
-            <Sparkline pts={[18, 30, 52, 95, 88, 62]} color="#4f46e5" />
+          <div className="w-10 h-10 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-400 flex items-center justify-center shrink-0">
+            <AlertCircle className="w-5 h-5" />
           </div>
         </div>
 
-        <div className="club-card p-5 flex flex-col gap-3">
-          <div className="flex items-center justify-between">
-            <span className="text-[12px] font-bold text-club-muted">پوشش بیمه ورزشی ۱ ساله</span>
-            <div className="w-9 h-9 rounded-2xl bg-emerald-500/10 text-emerald-600 flex items-center justify-center">
-              <ShieldCheck className="w-4 h-4" />
+        <div className="hw-panel p-4 flex items-center justify-between gap-3">
+          <div>
+            <div className="text-[11.5px] font-bold text-club-muted">ساعت شلوغی و تردد</div>
+            <div className="text-[22px] font-black text-sky-400 mt-1 tnum">
+              {faNum(mcpReport?.totalAttendances ?? data.todayCheckins)}{' '}
+              <span className="text-[11.5px] text-club-muted">تردد</span>
+            </div>
+            <div className="text-[11px] text-sky-400/85 font-bold mt-0.5 tnum">
+              پیک: {mcpReport?.peakHourLabel || '۱۸:۰۰ تا ۲۰:۰۰'}
             </div>
           </div>
-          <div className="flex items-end justify-between gap-2">
-            <div>
-              <div className="text-[24px] font-black tracking-tight tnum">
-                {faNum(insured)} <span className="text-[13px] text-club-muted font-bold">از {faNum(data.members.length)} عضو</span>
-              </div>
-              <span className="inline-block mt-1 text-[11px] font-extrabold text-emerald-600 tnum">
-                {faNum(insuredPct)}٪ اعتبار فعال
-              </span>
+          <div className="w-10 h-10 rounded-xl bg-sky-500/15 border border-sky-500/30 text-sky-400 flex items-center justify-center shrink-0">
+            <Activity className="w-5 h-5" />
+          </div>
+        </div>
+
+        <div className="hw-panel p-4 flex items-center justify-between gap-3">
+          <div>
+            <div className="text-[11.5px] font-bold text-club-muted">پوشش بیمه ورزشی ۱ ساله</div>
+            <div className="text-[22px] font-black text-club-primary mt-1 tnum">
+              {faNum(insuredPct)}٪
             </div>
-            <Sparkline pts={[60, 68, 72, 76, 80, insuredPct]} color="#059669" />
+            <div className="text-[11px] text-club-muted font-bold mt-0.5 tnum">
+              {faNum(insuredCount)} دارای بیمه • {faNum(missingInsCount)} بدون بیمه
+            </div>
+          </div>
+          <div className="w-10 h-10 rounded-xl bg-club-primary/15 border border-club-primary/30 text-club-primary flex items-center justify-center shrink-0">
+            <ShieldCheck className="w-5 h-5" />
           </div>
         </div>
       </div>
 
-      {/* Row 2: Coral Area+Bar Revenue Chart + 4-Color Donut */}
-      {(tab === 'overview' || tab === 'finance') && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-          <div className="lg:col-span-7 club-card p-6 flex flex-col gap-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <h2 className="text-[16px] font-black">روند رشد درآمد باشگاه ({range})</h2>
-                <p className="text-[12px] text-club-muted">مبالغ به میلیون تومان • مقایسه ستونی و خط روند</p>
-              </div>
-              <span className="px-3.5 py-1.5 rounded-full text-[11.5px] font-extrabold bg-[#ff4d2e]/10 text-[#ff4d2e] tnum">
-                اوج: {faNum(maxV)} میلیون تومان
-              </span>
+      {/* Row 1: Revenue Trend AreaChart + Peak Hours BarChart */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <div className="lg:col-span-7 hw-panel p-5 flex flex-col gap-3">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-[15px] font-black">روند درآمد و بودجه باشگاه</h2>
+              <p className="text-[11.5px] text-club-muted">بر حسب میلیون تومان (تحقق‌یافته در برابر هدف)</p>
             </div>
+            <span className="px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 tnum">
+              رشد +۱۴٪
+            </span>
+          </div>
 
-            <svg viewBox={`0 0 ${chartW} ${chartH}`} className="w-full h-60">
-              <defs>
-                <linearGradient id="coralAreaGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#ff4d2e" stopOpacity="0.26" />
-                  <stop offset="100%" stopColor="#ff4d2e" stopOpacity="0.01" />
-                </linearGradient>
-                <linearGradient id="coralBarGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#ff4d2e" stopOpacity="0.22" />
-                  <stop offset="100%" stopColor="#ff4d2e" stopOpacity="0.04" />
-                </linearGradient>
-              </defs>
-
-              {[0.25, 0.5, 0.75, 1].map((g) => (
-                <line
-                  key={g}
-                  x1="20"
-                  x2={chartW - 20}
-                  y1={baseY - g * plotH}
-                  y2={baseY - g * plotH}
-                  stroke="currentColor"
-                  opacity="0.08"
+          <div className="h-[245px] w-full" dir="ltr">
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={revenueSeries} margin={{ top: 10, right: 16, left: -12, bottom: 0 }}>
+                <defs>
+                  <linearGradient id="revAreaFill" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#10b981" stopOpacity={0.35} />
+                    <stop offset="100%" stopColor="#10b981" stopOpacity={0.02} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.14)" vertical={false} />
+                <XAxis
+                  dataKey="label"
+                  tick={{ fill: 'var(--club-muted)', fontSize: 11, fontWeight: 700 }}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <YAxis
+                  tickFormatter={(v) => faNum(v)}
+                  tick={{ fill: 'var(--club-muted)', fontSize: 11 }}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <Tooltip content={<ChartTooltip unit="میلیون ت" />} />
+                <Area
+                  type="monotone"
+                  dataKey="target"
+                  name="هدف دوره"
+                  stroke="#38bdf8"
+                  strokeWidth={2}
                   strokeDasharray="4 4"
+                  fill="none"
+                  isAnimationActive={false}
                 />
-              ))}
-
-              {points.map((p) => (
-                <rect
-                  key={`bar-${p.label}`}
-                  x={p.x - 18}
-                  y={p.y}
-                  width="36"
-                  height={baseY - p.y}
-                  rx="10"
-                  fill="url(#coralBarGrad)"
+                <Area
+                  type="monotone"
+                  dataKey="revenue"
+                  name="درآمد واقعی"
+                  stroke="#10b981"
+                  strokeWidth={3}
+                  fill="url(#revAreaFill)"
+                  isAnimationActive={false}
                 />
-              ))}
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
 
-              <path d={areaPath} fill="url(#coralAreaGrad)" />
-              <path d={linePath} fill="none" stroke="#ff4d2e" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
-
-              {points.map((p) => (
-                <g key={p.label}>
-                  <circle cx={p.x} cy={p.y} r="5.5" fill="var(--club-surface)" stroke="#ff4d2e" strokeWidth="3" />
-                  <text x={p.x} y={p.y - 12} textAnchor="middle" fill="var(--club-text)" fontSize="12" fontWeight="900">
-                    {faNum(p.value)}
-                  </text>
-                  <text x={p.x} y="213" textAnchor="middle" fill="var(--club-muted)" fontSize="11.5" fontWeight="700">
-                    {p.label}
-                  </text>
-                </g>
-              ))}
-            </svg>
+        <div className="lg:col-span-5 hw-panel p-5 flex flex-col gap-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Clock className="w-4 h-4 text-sky-400" />
+              <div>
+                <h2 className="text-[15px] font-black">توزیع ساعتی تردد و ساعات شلوغی</h2>
+                <p className="text-[11.5px] text-club-muted">اوج حضور ورزشکاران در بازه عصر</p>
+              </div>
+            </div>
           </div>
 
-          {/* 4-Color Editorial Donut */}
-          <div className="lg:col-span-5 club-card p-6 flex flex-col justify-between gap-4">
+          <div className="h-[245px] w-full" dir="ltr">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={PEAK_HOURS} margin={{ top: 10, right: 8, left: -18, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.14)" vertical={false} />
+                <XAxis
+                  dataKey="hour"
+                  tick={{ fill: 'var(--club-muted)', fontSize: 11, fontWeight: 700 }}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <YAxis
+                  tickFormatter={(v) => faNum(v)}
+                  tick={{ fill: 'var(--club-muted)', fontSize: 11 }}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <Tooltip content={<ChartTooltip unit="تردد" />} />
+                <Bar dataKey="visits" name="ورود ساعتی" radius={[6, 6, 0, 0]} isAnimationActive={false}>
+                  {PEAK_HOURS.map((entry, idx) => (
+                    <Cell
+                      key={idx}
+                      fill={entry.visits >= 75 ? '#f97316' : '#38bdf8'}
+                      fillOpacity={entry.visits >= 75 ? 0.95 : 0.65}
+                    />
+                  ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+      </div>
+
+      {/* Row 2: 6-Board Capacity Chart + Subscriptions & Insurance Donuts */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <div className="lg:col-span-6 hw-panel p-5 flex flex-col gap-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Layers className="w-4 h-4 text-club-primary" />
+              <div>
+                <h2 className="text-[15px] font-black">نرخ اشغال ۶ برد سخت‌افزاری کمدها</h2>
+                <p className="text-[11.5px] text-club-muted">تفکیک اشغال، رزروی و آزاد روی بردهای .۲۰۱ تا .۲۰۶</p>
+              </div>
+            </div>
+          </div>
+
+          <div className="h-[220px] w-full" dir="ltr">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={boardUtilization} margin={{ top: 10, right: 12, left: -16, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.14)" vertical={false} />
+                <XAxis
+                  dataKey="name"
+                  tick={{ fill: 'var(--club-muted)', fontSize: 10.5, fontWeight: 700 }}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <YAxis
+                  tickFormatter={(v) => faNum(v)}
+                  tick={{ fill: 'var(--club-muted)', fontSize: 11 }}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <Tooltip content={<ChartTooltip unit="کمد" />} />
+                <Bar dataKey="occupied" stackId="a" name="اشغال" fill="#f43f5e" radius={[0, 0, 0, 0]} isAnimationActive={false} />
+                <Bar dataKey="reserved" stackId="a" name="رزروی" fill="#f59e0b" radius={[0, 0, 0, 0]} isAnimationActive={false} />
+                <Bar dataKey="available" stackId="a" name="آزاد" fill="#10b981" radius={[6, 6, 0, 0]} isAnimationActive={false} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+
+        <div className="lg:col-span-6 grid grid-cols-1 sm:grid-cols-2 gap-4">
+          {/* Subscription Status Pie */}
+          <div className="hw-panel p-5 flex flex-col justify-between gap-3">
             <div>
-              <h2 className="text-[16px] font-black">تفکیک روش‌های پرداخت</h2>
-              <p className="text-[12px] text-club-muted">سهم هر درگاه در تراکنش‌های پذیرش</p>
+              <h2 className="text-[14.5px] font-black">وضعیت اشتراک اعضا</h2>
+              <p className="text-[11px] text-club-muted">فعال، رو به اتمام و منقضی</p>
             </div>
 
-            <div className="flex items-center justify-around gap-5 my-auto">
-              <div className="relative w-44 h-44 shrink-0">
-                <svg viewBox="0 0 150 150" className="w-full h-full -rotate-90">
-                  <circle cx="75" cy="75" r={R} fill="none" stroke="currentColor" opacity="0.07" strokeWidth="17" />
-                  {PAYMENT_SEGMENTS.map((seg) => {
-                    const dash = (seg.pct / 100) * C;
-                    const offset = -(accPct / 100) * C;
-                    accPct += seg.pct;
-                    return (
-                      <circle
-                        key={seg.label}
-                        cx="75"
-                        cy="75"
-                        r={R}
-                        fill="none"
-                        stroke={seg.color}
-                        strokeWidth="17"
-                        strokeDasharray={`${dash - 4} ${C}`}
-                        strokeDashoffset={offset}
-                        strokeLinecap="round"
-                      />
-                    );
-                  })}
-                </svg>
-                <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-                  <span className="text-[10.5px] text-club-muted font-bold">سهم POS</span>
-                  <span className="text-[26px] font-black text-club-text tnum">۵۸٪</span>
-                </div>
+            <div className="h-[150px] relative" dir="ltr">
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie
+                    data={subscriptionPie}
+                    dataKey="value"
+                    nameKey="name"
+                    innerRadius={44}
+                    outerRadius={62}
+                    paddingAngle={4}
+                    isAnimationActive={false}
+                  >
+                    {subscriptionPie.map((s, i) => (
+                      <Cell key={i} fill={s.color} />
+                    ))}
+                  </Pie>
+                  <Tooltip content={<ChartTooltip unit="نفر" />} />
+                </PieChart>
+              </ResponsiveContainer>
+              <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                <span className="text-[18px] font-black tnum">{faNum(data.members.length)}</span>
+                <span className="text-[10px] text-club-muted font-bold">کل اعضا</span>
               </div>
+            </div>
 
-              <div className="flex-1 flex flex-col gap-3">
-                {PAYMENT_SEGMENTS.map((seg) => (
-                  <div key={seg.label} className="flex items-center justify-between text-[12.5px]">
-                    <div className="flex items-center gap-2.5">
-                      <span className="w-3 h-3 rounded-full shrink-0" style={{ background: seg.color }} />
-                      <span className="font-bold">{seg.label}</span>
-                    </div>
-                    <span className="font-black tnum">{faNum(seg.pct)}٪</span>
-                  </div>
-                ))}
+            <div className="flex flex-col gap-1.5 text-[11.5px]">
+              {subscriptionPie.map((s) => (
+                <div key={s.name} className="flex items-center justify-between">
+                  <span className="flex items-center gap-2 font-bold">
+                    <span className="w-2.5 h-2.5 rounded-full" style={{ background: s.color }} />
+                    {s.name}
+                  </span>
+                  <span className="font-black tnum">{faNum(s.value)}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Insurance Coverage Pie */}
+          <div className="hw-panel p-5 flex flex-col justify-between gap-3">
+            <div>
+              <h2 className="text-[14.5px] font-black">سلامت بیمه ورزشی</h2>
+              <p className="text-[11px] text-club-muted">نسبت اعتبار بیمه ۱ ساله</p>
+            </div>
+
+            <div className="h-[150px] relative" dir="ltr">
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie
+                    data={insurancePie}
+                    dataKey="value"
+                    nameKey="name"
+                    innerRadius={44}
+                    outerRadius={62}
+                    paddingAngle={4}
+                    isAnimationActive={false}
+                  >
+                    {insurancePie.map((s, i) => (
+                      <Cell key={i} fill={s.color} />
+                    ))}
+                  </Pie>
+                  <Tooltip content={<ChartTooltip unit="نفر" />} />
+                </PieChart>
+              </ResponsiveContainer>
+              <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                <span className="text-[18px] font-black text-sky-400 tnum">
+                  {faNum(insuredPct)}٪
+                </span>
+                <span className="text-[10px] text-club-muted font-bold">پوشش بیمه</span>
               </div>
+            </div>
+
+            <div className="flex flex-col gap-1.5 text-[11.5px]">
+              {insurancePie.map((s) => (
+                <div key={s.name} className="flex items-center justify-between">
+                  <span className="flex items-center gap-2 font-bold">
+                    <span className="w-2.5 h-2.5 rounded-full" style={{ background: s.color }} />
+                    {s.name}
+                  </span>
+                  <span className="font-black tnum">{faNum(s.value)}</span>
+                </div>
+              ))}
             </div>
           </div>
         </div>
-      )}
+      </div>
 
-      {/* Row 3: Peak Hours Capsules + 6-Board Utilization */}
-      {(tab === 'overview' || tab === 'lockers') && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-          <div className="lg:col-span-6 club-card p-6 flex flex-col gap-4">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Clock className="w-4 h-4 text-indigo-600" />
-                <h2 className="text-[15.5px] font-black">ساعات اوج شلوغی باشگاه</h2>
-              </div>
-              <span className="px-3 py-1 rounded-full text-[11px] font-extrabold bg-indigo-500/10 text-indigo-600 tnum">
-                پیک تردد: ۱۸ تا ۲۰
-              </span>
-            </div>
-
-            <div className="h-48 flex items-end justify-between gap-2 pt-3 px-1">
-              {HOURLY_TRAFFIC.map((item) => {
-                const isPeak = item.v >= 75;
-                return (
-                  <div key={item.h} className="flex-1 flex flex-col items-center gap-1.5 h-full justify-end">
-                    <span className={`text-[10px] font-extrabold tnum ${isPeak ? 'text-[#ff4d2e]' : 'text-club-muted'}`}>
-                      {faNum(item.v)}
-                    </span>
-                    <div className="w-full bg-club-bg rounded-full h-32 flex items-end overflow-hidden p-0.5">
-                      <div
-                        className="w-full rounded-full transition-all"
-                        style={{
-                          height: `${item.v}%`,
-                          background: isPeak ? 'linear-gradient(180deg, #ff4d2e, #f97316)' : '#4f46e5',
-                          opacity: isPeak ? 1 : 0.35,
-                        }}
-                      />
-                    </div>
-                    <span className="text-[10.5px] text-club-muted font-bold tnum">{item.h}</span>
-                  </div>
-                );
-              })}
-            </div>
+      {/* Visual Attention Cards for Receivables & Expiring Members */}
+      {attentionMembers.length > 0 && (
+        <div className="hw-panel p-5 flex flex-col gap-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-[14.5px] font-black">پرونده‌های نیازمند پیگیری (بدهی، بیمه یا انقضای نزدیک)</h2>
+            <span className="text-[11px] font-bold text-club-muted tnum">
+              {faNum(attentionMembers.length)} مورد فعال
+            </span>
           </div>
-
-          <div className="lg:col-span-6 club-card p-6 flex flex-col gap-4">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Layers className="w-4 h-4 text-[#ff4d2e]" />
-                <h2 className="text-[15.5px] font-black">بهره‌وری ۶ برد و سلامت بیمه</h2>
-              </div>
-              <div className="flex items-center gap-2 bg-club-bg border border-club-border rounded-full px-3 py-1">
-                <svg viewBox="0 0 84 84" className="w-7 h-7 -rotate-90">
-                  <circle cx="42" cy="42" r={insR} fill="none" stroke="currentColor" opacity="0.1" strokeWidth="9" />
-                  <circle
-                    cx="42"
-                    cy="42"
-                    r={insR}
-                    fill="none"
-                    stroke="#059669"
-                    strokeWidth="9"
-                    strokeDasharray={`${(insuredPct / 100) * insC} ${insC}`}
-                    strokeLinecap="round"
-                  />
-                </svg>
-                <span className="text-[11.5px] font-black text-emerald-600 tnum">{faNum(insuredPct)}٪ بیمه</span>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {REAL_BOARDS.map((b) => {
-                const slice = data.lockers.filter((l) => l.number >= b.start && l.number <= b.end);
-                const occ = slice.filter((l) => l.status === 'Occupied' || l.status === 'Overdue').length;
-                const pct = Math.round((occ / b.count) * 100);
-                return (
-                  <div key={b.id} className="rounded-2xl bg-club-bg/85 border border-club-border p-3">
-                    <div className="flex items-center justify-between text-[12px] font-extrabold tnum mb-2">
-                      <span>{b.name} (.{b.ip.split('.').pop()})</span>
-                      <span className="text-[#ff4d2e]">{faNum(occ)}/{faNum(b.count)}</span>
-                    </div>
-                    <div className="h-2 rounded-full bg-club-surface overflow-hidden">
-                      <div
-                        className="h-full rounded-full"
-                        style={{
-                          width: `${Math.max(pct, occ > 0 ? 10 : 0)}%`,
-                          background: 'linear-gradient(90deg, #ff4d2e, #f97316)',
-                        }}
-                      />
-                    </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {attentionMembers.map((m) => (
+              <div
+                key={m.id}
+                className="rounded-xl bg-club-recessed border border-club-border p-3 flex items-center justify-between gap-2"
+              >
+                <div className="min-w-0">
+                  <div className="font-extrabold text-[12.5px] truncate">{m.fullName}</div>
+                  <div className="text-[11px] text-club-muted tnum mt-0.5">
+                    {faNum(m.sessionsRemaining)} جلسه • {!m.hasInsurance ? 'بدون بیمه' : 'بیمه معتبر'}
                   </div>
-                );
-              })}
-            </div>
+                </div>
+                {m.debtAmount > 0 ? (
+                  <span className="px-2.5 py-1 rounded-lg bg-rose-500/15 border border-rose-500/35 text-rose-400 text-[11px] font-black tnum shrink-0">
+                    {faNum(m.debtAmount)} ت
+                  </span>
+                ) : (
+                  <span className="px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-500/35 text-amber-400 text-[11px] font-black shrink-0">
+                    نیاز به تمدید
+                  </span>
+                )}
+              </div>
+            ))}
           </div>
         </div>
       )}

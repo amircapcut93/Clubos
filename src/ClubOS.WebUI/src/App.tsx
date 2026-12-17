@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import type { BootstrapData, Locker, RouteKey } from './types/clubos';
 import { SKINS } from './types/clubos';
 import { apiPost, fetchBootstrap } from './api/client';
@@ -23,10 +24,20 @@ declare global {
 
 export const App: React.FC = () => {
   const [data, setData] = useState<BootstrapData | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [route, setRoute] = useState<RouteKey>(() => {
     const params = new URLSearchParams(window.location.search);
     const r = (params.get('route') || '').toLowerCase() as RouteKey;
-    const valid: RouteKey[] = ['dashboard', 'members', 'newmember', 'reports', 'assistant', 'devices', 'migration', 'settings'];
+    const valid: RouteKey[] = [
+      'dashboard',
+      'members',
+      'newmember',
+      'reports',
+      'assistant',
+      'devices',
+      'migration',
+      'settings',
+    ];
     return valid.includes(r) ? r : 'dashboard';
   });
   const [menuOpen, setMenuOpen] = useState(false);
@@ -37,70 +48,127 @@ export const App: React.FC = () => {
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 2800);
+    setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 3000);
   }, []);
 
   const refresh = useCallback(async () => {
     try {
       const boot = await fetchBootstrap();
       setData(boot);
+      setLoadError(null);
       const skin = boot.settings.activeSkin || 'alpha-dark';
-      boot.settings.activeSkin = skin;
       document.documentElement.setAttribute('data-skin', skin);
-    } catch (e) {
+    } catch (e: any) {
       console.error('Bootstrap error:', e);
+      setLoadError(e?.message || 'خطا در اتصال به هسته محلی ClubOS');
     }
   }, []);
 
   useEffect(() => {
     refresh();
-    window.__CLUBOS_NAV__ = (r) => { setRoute(r); setMenuOpen(false); };
+    window.__CLUBOS_NAV__ = (r) => {
+      setRoute(r);
+      setMenuOpen(false);
+    };
     window.__CLUBOS_SET_MENU__ = (o) => setMenuOpen(o);
   }, [refresh]);
 
   if (!data) {
     return (
-      <div className="min-h-screen flex items-center justify-center text-club-muted text-sm font-bold">
-        در حال اتصال به هسته .NET 8 ClubOS (127.0.0.1:43880)...
+      <div className="min-h-screen flex flex-col items-center justify-center gap-3 text-club-muted text-sm font-bold bg-club-bg">
+        <div className="w-10 h-10 rounded-xl bg-[#0b0d12] border border-white/15 flex items-center justify-center">
+          <img src="branding/alpha-logo.svg" alt="ALPHA" className="w-6 h-6" />
+        </div>
+        <div>
+          {loadError
+            ? `خطا در اتصال به هسته .NET 8 (127.0.0.1:43880): ${loadError}`
+            : 'در حال اتصال به هسته .NET 8 ClubOS (127.0.0.1:43880)...'}
+        </div>
+        {loadError && (
+          <button type="button" onClick={refresh} className="hw-btn-primary px-4 py-2 text-[12px]">
+            تلاش مجدد
+          </button>
+        )}
       </div>
     );
   }
 
   const activeSkinMeta = SKINS.find((s) => s.key === data.settings.activeSkin) || SKINS[0];
-  const occupiedCount = data.lockers.filter((l) => l.status === 'Occupied' || l.status === 'Overdue').length;
+  const occupiedCount = data.lockers.filter(
+    (l) => l.status === 'Occupied' || l.status === 'Overdue'
+  ).length;
 
   const setSkin = async (skinKey: string) => {
     document.documentElement.setAttribute('data-skin', skinKey);
-    setData((prev) => (prev ? { ...prev, settings: { ...prev.settings, activeSkin: skinKey } } : prev));
-    await apiPost('/api/settings/skin', { skin: skinKey }).catch(() => {});
-    showToast(`پوسته به ${skinKey} تغییر یافت`);
+    setData((prev) =>
+      prev ? { ...prev, settings: { ...prev.settings, activeSkin: skinKey } } : prev
+    );
+    await apiPost('/api/settings', { skin: skinKey }).catch(() => {});
+    showToast(`پوسته ظاهری به ${skinKey} تغییر یافت`);
   };
 
-  const toggleTheme = () => setSkin(activeSkinMeta.dark ? 'alabaster-studio' : 'obsidian-coral');
+  const saveDensity = async (compact: boolean) => {
+    const lockerSize = compact ? 'compact' : 'standard';
+    setData((prev) => (prev ? { ...prev, settings: { ...prev.settings, lockerSize } } : prev));
+    await apiPost('/api/settings', { lockerSize }).catch(() => {});
+  };
+
+  const toggleTheme = () =>
+    setSkin(activeSkinMeta.dark ? 'alabaster-studio' : 'alpha-dark');
 
   const openRelay = async (num: number) => {
-    const r = await apiPost(`/api/lockers/${num}/open`);
-    showToast(r.message || `فرمان باز کردن کمد ${num} ارسال شد`);
+    try {
+      const r = await apiPost(`/api/lockers/${num}/open`);
+      showToast(r.message || `فرمان باز کردن شماره ${num} ارسال شد`);
+    } catch (e: any) {
+      showToast(e?.message || `خطا در ارسال فرمان شماره ${num}`);
+    }
     refresh();
   };
 
-  const toggleCheckin = async (l: Locker) => {
-    const endpoint = l.status === 'Occupied' || l.status === 'Overdue' ? 'checkout' : 'checkin';
-    const r = await apiPost(`/api/lockers/${l.number}/${endpoint}`);
-    showToast(r.message || `وضعیت کمد ${l.number} بروزرسانی شد`);
+  const toggleCheckin = async (l: Locker, memberId?: number) => {
+    try {
+      const isOcc = l.status === 'Occupied' || l.status === 'Overdue';
+      if (isOcc) {
+        const r = await apiPost(`/api/lockers/${l.number}/checkout`);
+        showToast(r.message || `خروج ثبت و شماره ${l.number} آزاد شد`);
+      } else {
+        if (memberId && l.status === 'Available') {
+          await apiPost(`/api/members/${memberId}/reserve-locker`, {
+            locker_number: l.number,
+          }).catch(() => {});
+        }
+        const r = await apiPost(`/api/lockers/${l.number}/checkin`);
+        showToast(r.message || `ورود روی شماره ${l.number} ثبت شد`);
+      }
+    } catch (e: any) {
+      showToast(e?.message || 'خطا در ثبت تردد');
+    }
     refresh();
   };
 
   const toggleEnable = async (num: number) => {
-    const r = await apiPost(`/api/lockers/${num}/toggle`);
-    showToast(r.message || `وضعیت فعال/غیرفعال کمد ${num} تغییر کرد`);
+    try {
+      const r = await apiPost(`/api/lockers/${num}/toggle`);
+      showToast(r.message || `وضعیت شماره ${num} تغییر کرد`);
+    } catch (e: any) {
+      showToast(e?.message || 'خطا در تغییر وضعیت');
+    }
     refresh();
   };
 
   const exportCsv = () => {
     const rows = [
       ['کد', 'نام', 'موبایل', 'رشته', 'جلسات', 'پرداختی', 'بدهی'],
-      ...data.members.map((m) => [m.id, m.fullName, m.phone, m.planName, `${m.sessionsRemaining}/${m.sessionsTotal}`, m.paidAmount, m.debtAmount]),
+      ...data.members.map((m) => [
+        m.id,
+        m.fullName,
+        m.phone,
+        m.planName,
+        `${m.sessionsRemaining}/${m.sessionsTotal}`,
+        m.paidAmount,
+        m.debtAmount,
+      ]),
     ];
     const csv = '\uFEFF' + rows.map((r) => r.join(',')).join('\n');
     const a = document.createElement('a');
@@ -112,7 +180,7 @@ export const App: React.FC = () => {
 
   return (
     <div className="min-h-screen flex flex-col bg-club-bg text-club-text">
-      {/* Hidden-by-default Slide-Over Hamburger Drawer */}
+      {/* Default-Hidden Slide-Over Right Drawer */}
       <SidebarDrawer
         open={menuOpen}
         onClose={() => setMenuOpen(false)}
@@ -122,7 +190,7 @@ export const App: React.FC = () => {
         membersCount={data.members.length}
       />
 
-      {/* Full-Width Top Command Bar */}
+      {/* Single-Line Top Command Bar */}
       <TopBar
         route={route}
         members={data.members}
@@ -130,87 +198,123 @@ export const App: React.FC = () => {
         isDark={activeSkinMeta.dark}
         onOpenMenu={() => setMenuOpen(true)}
         onToggleTheme={toggleTheme}
-        onJumpMember={(id) => { setSelectedMemberId(id); setRoute('members'); }}
-        onJumpLocker={(num) => { setHighlightLocker(num); setRoute('dashboard'); setTimeout(() => setHighlightLocker(null), 3000); }}
+        onJumpMember={(id) => {
+          setSelectedMemberId(id);
+          setRoute('members');
+        }}
+        onJumpLocker={(num) => {
+          setHighlightLocker(num);
+          setRoute('dashboard');
+          setTimeout(() => setHighlightLocker(null), 3000);
+        }}
         onTestPopup={(m) => setPopupMode(m)}
         onNavigate={setRoute}
       />
 
-      {/* Full-Width Workspace */}
-      <main className="flex-1 p-5 overflow-y-auto">
-        {route === 'dashboard' && (
-          <DashboardPage
-            data={data}
-            highlightLocker={highlightLocker}
-            onRefresh={refresh}
-            onNavigate={setRoute}
-            onOpenRelay={openRelay}
-            onToggleCheckin={toggleCheckin}
-            onToggleEnable={toggleEnable}
-          />
-        )}
-        {route === 'members' && (
-          <MembersPage
-            data={data}
-            selectedMemberId={selectedMemberId}
-            onSelectMember={setSelectedMemberId}
-            onNavigate={setRoute}
-            onRenew={async (id) => {
-              const r = await apiPost(`/api/members/${id}/renew`);
-              showToast(r.message || 'اشتراک تمدید شد');
-              refresh();
-            }}
-            onReserveLocker={async (id) => {
-              const r = await apiPost(`/api/members/${id}/reserve-locker`, { locker_number: 77 });
-              showToast(r.message || 'کمد رزروی تخصیص یافت');
-              refresh();
-            }}
-            onSettleDebt={async (id) => {
-              const r = await apiPost(`/api/members/${id}/settle-debt`);
-              showToast(r.message || 'بدهی تسویه شد');
-              refresh();
-            }}
-            onGrantGrace={async (id, days) => {
-              const r = await apiPost(`/api/members/${id}/grace`, { days });
-              showToast(r.message || `${days} روز مهلت ثبت شد`);
-              refresh();
-            }}
-            onExportCsv={exportCsv}
-          />
-        )}
-        {route === 'newmember' && (
-          <NewMemberPage
-            onCreateMember={async (payload) => {
-              const r = await apiPost('/api/members', payload);
-              showToast(r.message || 'عضو جدید ثبت شد');
-              await refresh();
-              setRoute('members');
-            }}
-          />
-        )}
-        {route === 'reports' && <ReportsPage data={data} onExportCsv={exportCsv} />}
-        {route === 'assistant' && <AssistantPage />}
-        {route === 'devices' && <DevicesPage data={data} onTestBoardRelay={openRelay} />}
-        {route === 'migration' && (
-          <MigrationPage
-            data={data}
-            onCreateBackup={async () => {
-              const r = await apiPost('/api/backups/create');
-              showToast(r.message || 'بکاپ جدید ایجاد و تایید شد');
-              refresh();
-            }}
-          />
-        )}
-        {route === 'settings' && <SettingsPage activeSkin={data.settings.activeSkin} onSelectSkin={setSkin} />}
+      {/* 100% Width Workspace */}
+      <main className="flex-1 p-4 md:p-5 overflow-y-auto">
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={route}
+            initial={{ opacity: 0, y: 5 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -3 }}
+            transition={{ duration: 0.14, ease: 'easeOut' }}
+          >
+            {route === 'dashboard' && (
+              <DashboardPage
+                data={data}
+                highlightLocker={highlightLocker}
+                onRefresh={refresh}
+                onNavigate={setRoute}
+                onOpenRelay={openRelay}
+                onToggleCheckin={toggleCheckin}
+                onToggleEnable={toggleEnable}
+                onSaveDensity={saveDensity}
+              />
+            )}
+            {route === 'members' && (
+              <MembersPage
+                data={data}
+                selectedMemberId={selectedMemberId}
+                onSelectMember={setSelectedMemberId}
+                onNavigate={setRoute}
+                onRenew={async (id) => {
+                  const r = await apiPost(`/api/members/${id}/renew`);
+                  showToast(r.message || 'اشتراک تمدید شد');
+                  await refresh();
+                }}
+                onReserveLocker={async (id, lockerNumber) => {
+                  const r = await apiPost(`/api/members/${id}/reserve-locker`, {
+                    locker_number: lockerNumber,
+                  });
+                  showToast(r.message || 'رزرو ثبت شد');
+                  await refresh();
+                }}
+                onSettleDebt={async (id, amountToman) => {
+                  const r = await apiPost(`/api/members/${id}/settle-debt`, {
+                    amountToman: amountToman || 0,
+                  });
+                  showToast(r.message || 'بدهی تسویه شد');
+                  await refresh();
+                }}
+                onGrantGrace={async (id, days) => {
+                  const r = await apiPost(`/api/members/${id}/grace`, { days });
+                  showToast(r.message || `${days} روز مهلت ثبت شد`);
+                  await refresh();
+                }}
+                onExportCsv={exportCsv}
+              />
+            )}
+            {route === 'newmember' && (
+              <NewMemberPage
+                onCreateMember={async (payload) => {
+                  const r = await apiPost('/api/members', payload);
+                  showToast(r.message || 'عضو جدید ثبت شد');
+                  await refresh();
+                  setRoute('members');
+                }}
+              />
+            )}
+            {route === 'reports' && <ReportsPage data={data} onExportCsv={exportCsv} />}
+            {route === 'assistant' && <AssistantPage />}
+            {route === 'devices' && <DevicesPage data={data} onTestBoardRelay={openRelay} />}
+            {route === 'migration' && (
+              <MigrationPage
+                data={data}
+                onCreateBackup={async () => {
+                  const r = await apiPost('/api/backups/create');
+                  showToast(r.message || 'بکاپ جدید ایجاد و تایید شد');
+                  await refresh();
+                }}
+              />
+            )}
+            {route === 'settings' && (
+              <SettingsPage
+                activeSkin={data.settings.activeSkin}
+                lockerSize={data.settings.lockerSize}
+                onSelectSkin={setSkin}
+                onChangeDensity={saveDensity}
+              />
+            )}
+          </motion.div>
+        </AnimatePresence>
       </main>
 
       <CheckinModal mode={popupMode} onClose={() => setPopupMode(null)} />
 
-      {toast && (
-        <div className="fixed bottom-5 left-5 z-50 px-4 py-2.5 rounded-xl bg-club-surface border border-club-primary/50 text-[12.5px] font-bold shadow-2xl">
-          {toast}
-        </div>
-      )}
+      <AnimatePresence>
+        {toast && (
+          <motion.div
+            initial={{ opacity: 0, y: 14, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 10, scale: 0.96 }}
+            className="fixed bottom-5 left-5 z-50 px-4 py-2.5 rounded-xl bg-club-surface border border-club-primary/50 text-[12.5px] font-extrabold shadow-2xl"
+          >
+            {toast}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };
