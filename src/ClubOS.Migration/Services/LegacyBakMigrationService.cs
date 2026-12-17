@@ -148,6 +148,7 @@ public sealed class LegacyBakMigrationService : ILegacyBakMigrator
             // 1. Read source counts & tables
             var sportRows = await ReadSportsAsync(src, cancellationToken).ConfigureAwait(false);
             var memberRows = await ReadMembersAsync(src, cancellationToken).ConfigureAwait(false);
+            var extraFingerRows = await ReadExtraMemberFingersAsync(src, cancellationToken).ConfigureAwait(false);
             var usedByFee = await ReadAttendanceCountsByFeeAsync(src, cancellationToken).ConfigureAwait(false);
             var feeRows = await ReadFeesAsync(src, cancellationToken).ConfigureAwait(false);
             var lockerRows = await ReadLockersAsync(src, cancellationToken).ConfigureAwait(false);
@@ -205,8 +206,10 @@ public sealed class LegacyBakMigrationService : ILegacyBakMigrator
             }
             await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
-            // 3. Import Members & 498-byte Fingerprints (tbl_Members)
-            var existingMembers = await db.Members.ToListAsync(cancellationToken).ConfigureAwait(false);
+            // 3. Import Members & 498-byte Fingerprints (tbl_Members + tbl_memberFinger)
+            var existingMembers = await db.Members
+                .Include(m => m.Fingerprints)
+                .ToListAsync(cancellationToken).ConfigureAwait(false);
             var memberByLegacyId = existingMembers
                 .Where(m => m.LegacyMemberId.HasValue)
                 .ToDictionary(m => m.LegacyMemberId!.Value, m => m);
@@ -220,7 +223,31 @@ public sealed class LegacyBakMigrationService : ILegacyBakMigrator
             var membersImported = 0;
             foreach (var mr in memberRows)
             {
-                if (memberByLegacyId.ContainsKey(mr.LegacyId)) continue;
+                var hasFpBytes = mr.FingerPrintFeature is { Length: > 0 };
+                if (memberByLegacyId.TryGetValue(mr.LegacyId, out var already))
+                {
+                    // Ensure all legacy fingerprints (slot 1 from tbl_Members + slots 1..3 from tbl_memberFinger) are synced into existing profiles.
+                    if ((hasFpBytes || (mr.FingerPrintId is > 0)) && !already.Fingerprints.Any(f => f.SlotIndex == 1))
+                    {
+                        int? syncedId = null;
+                        if (mr.FingerPrintId.HasValue && mr.FingerPrintId.Value > 0 && usedTerminalFpIds.Add(mr.FingerPrintId.Value))
+                        {
+                            syncedId = mr.FingerPrintId.Value;
+                        }
+                        already.FingerprintSlotId ??= syncedId;
+                        already.FingerprintTemplate ??= mr.FingerPrintFeature;
+                        already.Fingerprints.Add(new MemberFingerprint
+                        {
+                            SlotIndex = 1,
+                            FingerLabel = "شست راست (برنا)",
+                            TerminalFingerprintId = syncedId,
+                            TemplateBytes = mr.FingerPrintFeature,
+                            EnrolledAtUtc = already.CreatedAtUtc
+                        });
+                    }
+                    AttachExtraMemberFingers(already, extraFingerRows.GetValueOrDefault(mr.LegacyId));
+                    continue;
+                }
 
                 var first = PersianDateHelper.NormalizePersianText(mr.FirstName);
                 var last = PersianDateHelper.NormalizePersianText(mr.LastName);
@@ -235,7 +262,6 @@ public sealed class LegacyBakMigrationService : ILegacyBakMigrator
                     usedCodes.Add(code);
                 }
 
-                var hasFpBytes = mr.FingerPrintFeature is { Length: > 0 };
                 int? cleanTerminalFpId = null;
                 if (mr.FingerPrintId.HasValue && mr.FingerPrintId.Value > 0 && usedTerminalFpIds.Add(mr.FingerPrintId.Value))
                 {
@@ -274,6 +300,7 @@ public sealed class LegacyBakMigrationService : ILegacyBakMigrator
                         EnrolledAtUtc = member.CreatedAtUtc
                     });
                 }
+                AttachExtraMemberFingers(member, extraFingerRows.GetValueOrDefault(mr.LegacyId));
 
                 db.Members.Add(member);
                 memberByLegacyId[mr.LegacyId] = member;
@@ -575,6 +602,82 @@ public sealed class LegacyBakMigrationService : ILegacyBakMigrator
                 FingerPrintId: r.IsDBNull(16) ? null : r.GetInt32(16)));
         }
         return list;
+    }
+
+    private static async Task<Dictionary<int, List<(string Label, byte[]? Bytes)>>> ReadExtraMemberFingersAsync(SqlConnection conn, CancellationToken ct)
+    {
+        var map = new Dictionary<int, List<(string Label, byte[]? Bytes)>>();
+        try
+        {
+            await using var cmd = conn.CreateCommand();
+            cmd.CommandText = """
+                IF OBJECT_ID(N'dbo.tbl_memberFinger', N'U') IS NOT NULL
+                BEGIN
+                    SELECT MemberID_int, Description, FingerPrint
+                    FROM dbo.tbl_memberFinger
+                    WHERE MemberID_int IS NOT NULL AND FingerPrint IS NOT NULL AND DATALENGTH(FingerPrint) > 0
+                    ORDER BY MemberID_int
+                END
+                """;
+            await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            while (await r.ReadAsync(ct).ConfigureAwait(false))
+            {
+                var mid = r.GetInt32(0);
+                var lbl = r.IsDBNull(1) ? string.Empty : PersianDateHelper.NormalizePersianText(r.GetString(1));
+                var bytes = r.IsDBNull(2) ? null : (byte[])r.GetValue(2);
+                if (bytes is not { Length: > 0 }) continue;
+                if (!map.TryGetValue(mid, out var items))
+                {
+                    items = [];
+                    map[mid] = items;
+                }
+                items.Add((lbl, bytes));
+            }
+        }
+        catch
+        {
+            // Older Borna backups without tbl_memberFinger continue cleanly.
+        }
+        return map;
+    }
+
+    private static void AttachExtraMemberFingers(Member member, List<(string Label, byte[]? Bytes)>? extra)
+    {
+        if (extra is null || extra.Count == 0) return;
+        foreach (var (lbl, bytes) in extra)
+        {
+            if (bytes is not { Length: > 0 }) continue;
+            // Skip duplicate byte array if already added in slot 1.
+            if (member.Fingerprints.Any(f => f.TemplateBytes is { Length: > 0 } b && b.AsSpan().SequenceEqual(bytes)))
+                continue;
+
+            int? freeSlot = null;
+            for (var s = 1; s <= 3; s++)
+            {
+                if (!member.Fingerprints.Any(f => f.SlotIndex == s))
+                {
+                    freeSlot = s;
+                    break;
+                }
+            }
+            if (!freeSlot.HasValue) break;
+
+            var defaultLbl = freeSlot.Value switch
+            {
+                1 => "شست راست (برنا)",
+                2 => "اشاره راست (برنا)",
+                _ => "اشاره چپ (برنا)"
+            };
+
+            member.Fingerprints.Add(new MemberFingerprint
+            {
+                SlotIndex = freeSlot.Value,
+                FingerLabel = string.IsNullOrWhiteSpace(lbl) ? defaultLbl : lbl,
+                TerminalFingerprintId = null,
+                TemplateBytes = bytes,
+                EnrolledAtUtc = member.CreatedAtUtc
+            });
+        }
     }
 
     private static async Task<Dictionary<int, int>> ReadAttendanceCountsByFeeAsync(SqlConnection conn, CancellationToken ct)

@@ -816,7 +816,7 @@ public sealed class ReceptionService : IReceptionService
     public async Task<IReadOnlyList<MemberFingerprintDto>> GetMemberFingerprintsAsync(int memberId, CancellationToken cancellationToken = default)
     {
         await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        return await db.MemberFingerprints
+        var list = await db.MemberFingerprints
             .AsNoTracking()
             .Where(f => f.MemberId == memberId)
             .OrderBy(f => f.SlotIndex)
@@ -828,6 +828,31 @@ public sealed class ReceptionService : IReceptionService
                 f.EnrolledAtUtc))
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
+
+        if (list.Count == 0)
+        {
+            var m = await db.Members
+                .AsNoTracking()
+                .Where(x => x.Id == memberId)
+                .Select(x => new { x.FingerprintSlotId, x.FingerprintTemplate, x.CreatedAtUtc })
+                .FirstOrDefaultAsync(cancellationToken)
+                .ConfigureAwait(false);
+
+            if (m is not null && (m.FingerprintSlotId.HasValue || (m.FingerprintTemplate is { Length: > 0 })))
+            {
+                return
+                [
+                    new MemberFingerprintDto(
+                        1,
+                        "شست راست (برنا)",
+                        m.FingerprintSlotId,
+                        m.FingerprintTemplate is { Length: > 0 },
+                        m.CreatedAtUtc)
+                ];
+            }
+        }
+
+        return list;
     }
 
     public async Task<MemberFingerprintDto> EnrollMemberFingerprintAsync(

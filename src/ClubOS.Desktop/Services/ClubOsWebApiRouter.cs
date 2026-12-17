@@ -7,7 +7,9 @@ using ClubOS.Core.Interfaces;
 using ClubOS.Core.Utilities;
 using ClubOS.Hardware.Drivers;
 using ClubOS.Hardware.Options;
+using ClubOS.Infrastructure.Persistence;
 using ClubOS.Migration.Services;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace ClubOS.Desktop.Services;
@@ -57,6 +59,22 @@ public sealed class ClubOsWebApiRouter
             {
                 var summary = await reception.GetDashboardSummaryAsync(ct).ConfigureAwait(false);
                 var members = await reception.SearchMembersAsync(null, 1500, ct).ConfigureAwait(false);
+                var dbFactory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<ClubOsDbContext>>();
+                Dictionary<int, List<int>> fpIdsByMember;
+                await using (var roDb = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false))
+                {
+                    var fpRows = await roDb.MemberFingerprints
+                        .AsNoTracking()
+                        .OrderBy(f => f.SlotIndex)
+                        .Select(f => new { f.MemberId, f.TerminalFingerprintId })
+                        .ToListAsync(ct)
+                        .ConfigureAwait(false);
+                    fpIdsByMember = fpRows
+                        .GroupBy(x => x.MemberId)
+                        .ToDictionary(
+                            g => g.Key,
+                            g => g.Where(x => x.TerminalFingerprintId.HasValue).Select(x => x.TerminalFingerprintId!.Value).ToList());
+                }
                 var policy = await backup.GetPolicyAsync(ct).ConfigureAwait(false);
                 var backups = await backup.ListBackupsAsync(policy.PrimaryDirectory, ct).ConfigureAwait(false);
                 var brandProfile = await brand.GetBrandProfileAsync(ct).ConfigureAwait(false);
@@ -138,6 +156,8 @@ public sealed class ClubOsWebApiRouter
                             discountToman = m.TotalDiscountIrr / 10,
                             graceDays = m.TotalGraceDaysTaken,
                             fingerprints = m.FingerprintsCount,
+                            fingerprintIds = fpIdsByMember.TryGetValue(m.Id, out var ids) ? ids : new List<int>(),
+                            cardNumber = m.CardNumber ?? string.Empty,
                             reservedLocker = m.ReservedLockerNumber
                         };
                     }),
@@ -347,6 +367,7 @@ public sealed class ClubOsWebApiRouter
                         id = file.Id,
                         memberCode = file.MemberCode,
                         fullName = file.FullName,
+                        cardNumber = file.CardNumber ?? string.Empty,
                         totalDebtToman = file.TotalDebtIrr / 10,
                         totalDiscountToman = file.TotalDiscountIrr / 10,
                         insuranceValid = PersianDateHelper.IsInsuranceValid(file.HasInsurance, file.InsuranceStartDate),

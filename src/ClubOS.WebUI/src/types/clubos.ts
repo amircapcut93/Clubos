@@ -82,6 +82,8 @@ export interface Member {
   discountAmount: number;
   graceDaysUsed: number;
   fingerprintsCount: number;
+  fingerprintIds?: number[];
+  cardNumber?: string;
   reservedLocker?: number | null;
 }
 

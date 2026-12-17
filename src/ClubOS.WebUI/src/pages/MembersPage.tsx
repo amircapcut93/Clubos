@@ -14,6 +14,10 @@ import {
   ShieldPlus,
   Radio,
   Trash2,
+  ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
+  CreditCard,
 } from 'lucide-react';
 import type { BootstrapData, Member, RouteKey } from '../types/clubos';
 import { apiGet, apiPost, faNum, normFa } from '../api/client';
@@ -36,6 +40,7 @@ interface Props {
 }
 
 interface MemberFileDetails {
+  cardNumber?: string;
   totalDebtToman?: number;
   totalDiscountToman?: number;
   insuranceValid?: boolean;
@@ -87,10 +92,21 @@ export const MembersPage: React.FC<Props> = ({
   const [memberFile, setMemberFile] = useState<MemberFileDetails | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [manualFpId, setManualFpId] = useState('');
+  const [sortKey, setSortKey] = useState<'id' | 'fullName' | 'sessionsRemaining' | 'fingerprintsCount' | 'hasInsurance' | 'debtAmount' | 'status'>('id');
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
+
+  const toggleSort = (key: typeof sortKey) => {
+    if (sortKey === key) {
+      setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortKey(key);
+      setSortDir(key === 'fullName' ? 'asc' : 'desc');
+    }
+  };
 
   const filtered = useMemo(() => {
     const q = normFa(search);
-    return data.members.filter((m) => {
+    const matches = data.members.filter((m) => {
       if (filter === 'debt' && m.debtAmount <= 0) return false;
       if (filter === 'expiring' && m.status !== 'ExpiringSoon') return false;
       if (filter === 'noins' && m.hasInsurance) return false;
@@ -101,13 +117,47 @@ export const MembersPage: React.FC<Props> = ({
         !normFa(m.fullName).includes(q) &&
         !normFa(m.phone).includes(q) &&
         !String(m.id).includes(q) &&
-        !normFa(m.memberCode || '').includes(q)
+        !normFa(m.memberCode || '').includes(q) &&
+        !normFa(m.cardNumber || '').includes(q) &&
+        !(m.fingerprintIds || []).some((fid) => String(fid).includes(q))
       ) {
         return false;
       }
       return true;
     });
-  }, [data.members, filter, search]);
+
+    const statusRank = { Active: 3, ExpiringSoon: 2, Expired: 1 } as const;
+    const mult = sortDir === 'asc' ? 1 : -1;
+    return [...matches].sort((a, b) => {
+      let cmp = 0;
+      switch (sortKey) {
+        case 'id':
+          cmp = a.id - b.id;
+          break;
+        case 'fullName':
+          cmp = a.fullName.localeCompare(b.fullName, 'fa');
+          break;
+        case 'sessionsRemaining':
+          cmp = a.sessionsRemaining - b.sessionsRemaining || a.planName.localeCompare(b.planName, 'fa');
+          break;
+        case 'fingerprintsCount':
+          cmp =
+            a.fingerprintsCount - b.fingerprintsCount ||
+            ((a.fingerprintIds?.[0] ?? 0) - (b.fingerprintIds?.[0] ?? 0));
+          break;
+        case 'hasInsurance':
+          cmp = Number(a.hasInsurance) - Number(b.hasInsurance);
+          break;
+        case 'debtAmount':
+          cmp = a.debtAmount - b.debtAmount || a.graceDaysUsed - b.graceDaysUsed;
+          break;
+        case 'status':
+          cmp = statusRank[a.status] - statusRank[b.status];
+          break;
+      }
+      return cmp !== 0 ? cmp * mult : a.id - b.id;
+    });
+  }, [data.members, filter, search, sortKey, sortDir]);
 
   const activeMember: Member | undefined =
     data.members.find((m) => m.id === selectedMemberId) || filtered[0] || data.members[0];
@@ -322,12 +372,44 @@ export const MembersPage: React.FC<Props> = ({
               <table className="w-full text-[12px]">
                 <thead className="bg-club-recessed border-b border-club-border text-club-muted text-[11px]">
                   <tr>
-                    <th className="py-2.5 px-3 text-right font-extrabold">کد</th>
-                    <th className="py-2.5 px-3 text-right font-extrabold">مشخصات عضو</th>
-                    <th className="py-2.5 px-3 text-right font-extrabold">رشته و جلسات</th>
-                    <th className="py-2.5 px-3 text-center font-extrabold">بیمه ۱ ساله</th>
-                    <th className="py-2.5 px-3 text-center font-extrabold">بدهی / مهلت</th>
-                    <th className="py-2.5 px-3 text-center font-extrabold">وضعیت</th>
+                    {(
+                      [
+                        { key: 'id', label: 'کد', align: 'right' },
+                        { key: 'fullName', label: 'مشخصات عضو', align: 'right' },
+                        { key: 'sessionsRemaining', label: 'رشته و جلسات', align: 'right' },
+                        { key: 'fingerprintsCount', label: 'اثرانگشت', align: 'center' },
+                        { key: 'hasInsurance', label: 'بیمه ۱ ساله', align: 'center' },
+                        { key: 'debtAmount', label: 'بدهی / مهلت', align: 'center' },
+                        { key: 'status', label: 'وضعیت', align: 'center' },
+                      ] as const
+                    ).map((col) => {
+                      const activeSort = sortKey === col.key;
+                      return (
+                        <th key={col.key} className="py-2 px-2.5">
+                          <button
+                            type="button"
+                            data-sort-col={col.key}
+                            onClick={() => toggleSort(col.key)}
+                            className={cn(
+                              'w-full inline-flex items-center gap-1 font-extrabold transition-colors hover:text-club-text select-none',
+                              col.align === 'center' ? 'justify-center' : 'justify-start',
+                              activeSort ? 'text-club-primary' : 'text-club-muted'
+                            )}
+                          >
+                            <span>{col.label}</span>
+                            {activeSort ? (
+                              sortDir === 'asc' ? (
+                                <ArrowUp className="w-3 h-3 shrink-0" />
+                              ) : (
+                                <ArrowDown className="w-3 h-3 shrink-0" />
+                              )
+                            ) : (
+                              <ArrowUpDown className="w-3 h-3 opacity-45 shrink-0" />
+                            )}
+                          </button>
+                        </th>
+                      );
+                    })}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-club-border/70">
@@ -341,20 +423,40 @@ export const MembersPage: React.FC<Props> = ({
                       <tr
                         key={m.id}
                         data-member-row={m.id}
+                        data-selected={selected ? 'true' : 'false'}
+                        aria-selected={selected}
                         onClick={() => onSelectMember(m.id)}
                         className={cn(
-                          'cursor-pointer transition-colors',
-                          selected ? 'bg-club-primary/10' : 'hover:bg-club-surface2/60'
+                          'cursor-pointer transition-all',
+                          selected
+                            ? 'bg-club-primary/18 shadow-[inset_-4px_0_0_0_var(--club-primary)] ring-1 ring-inset ring-club-primary/40'
+                            : 'hover:bg-club-surface2/60'
                         )}
                       >
-                        <td className="py-2.5 px-3 font-mono font-bold tnum text-club-muted">
-                          {faNum(m.id)}
+                        <td className="py-2.5 px-2.5 font-mono font-bold tnum">
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className={cn(
+                                'w-2 h-2 rounded-full shrink-0 transition-all',
+                                selected ? 'bg-club-primary scale-125 shadow-[0_0_8px_var(--club-primary)]' : 'bg-transparent'
+                              )}
+                            />
+                            <span className={selected ? 'text-club-primary font-black' : 'text-club-muted'}>
+                              {faNum(m.id)}
+                            </span>
+                          </div>
                         </td>
-                        <td className="py-2.5 px-3 max-w-[230px]">
+                        <td className="py-2.5 px-2.5 max-w-[230px]">
                           <div className="font-extrabold text-club-text flex items-center gap-1.5 min-w-0">
-                            <span className="truncate" title={m.fullName}>
+                            <span className={cn('truncate', selected && 'text-club-primary')} title={m.fullName}>
                               {m.fullName}
                             </span>
+                            {selected && (
+                              <span className="px-1.5 py-0.5 rounded bg-club-primary text-slate-950 text-[9px] font-black shrink-0 inline-flex items-center gap-0.5">
+                                <CheckCircle2 className="w-2.5 h-2.5" />
+                                <span>انتخاب‌شده</span>
+                              </span>
+                            )}
                             <span className="px-1.5 py-0.5 rounded bg-club-surface2 text-club-muted text-[9.5px] font-bold shrink-0">
                               {m.gender || 'آقا'}
                             </span>
@@ -366,15 +468,17 @@ export const MembersPage: React.FC<Props> = ({
                           </div>
                           <div className="text-[11px] text-club-muted tnum mt-0.5 flex items-center gap-2">
                             <span>{m.phone || 'بدون موبایل'}</span>
-                            <span className="inline-flex items-center gap-0.5">
-                              <Fingerprint className="w-3 h-3 text-club-primary" />
-                              {faNum(m.fingerprintsCount)}
-                            </span>
+                            {m.cardNumber && (
+                              <span className="inline-flex items-center gap-0.5 text-[10px] text-sky-400 font-mono">
+                                <CreditCard className="w-3 h-3" />
+                                {m.cardNumber}
+                              </span>
+                            )}
                           </div>
                         </td>
-                        <td className="py-2.5 px-3 min-w-[140px]">
+                        <td className="py-2.5 px-2.5 min-w-[135px]">
                           <div className="flex items-center justify-between text-[11px] font-bold">
-                            <span className="truncate max-w-[125px]">{m.planName}</span>
+                            <span className="truncate max-w-[120px]">{m.planName}</span>
                             <span className="text-club-primary tnum">
                               {faNum(m.sessionsRemaining)}/{faNum(m.sessionsTotal)}
                             </span>
@@ -385,6 +489,23 @@ export const MembersPage: React.FC<Props> = ({
                               style={{ width: `${sessionPct}%` }}
                             />
                           </div>
+                        </td>
+                        <td className="py-2.5 px-2.5 text-center tnum">
+                          {m.fingerprintsCount > 0 ? (
+                            <div className="inline-flex flex-col items-center gap-0.5">
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-extrabold bg-club-primary/15 text-club-primary border border-club-primary/30">
+                                <Fingerprint className="w-3 h-3" />
+                                <span>{faNum(m.fingerprintsCount)} انگشت</span>
+                              </span>
+                              {m.fingerprintIds && m.fingerprintIds.length > 0 && (
+                                <span dir="ltr" className="text-[9.5px] font-mono text-club-muted">
+                                  #{m.fingerprintIds.slice(0, 3).join(', #')}
+                                </span>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="text-[10.5px] text-club-muted">ثبت‌نشده</span>
+                          )}
                         </td>
                         <td className="py-2.5 px-3 text-center">
                           {m.hasInsurance ? (
@@ -460,8 +581,41 @@ export const MembersPage: React.FC<Props> = ({
                   <div className="text-[11px] text-club-muted mt-1 tnum flex flex-wrap items-center gap-2">
                     <span>پایان اشتراک: {activeMember.expiryShamsi}</span>
                     <span>•</span>
-                    <span>{faNum(activeMember.fingerprintsCount)} اثر انگشت</span>
+                    <span>{faNum(memberFile?.fingerprints?.length ?? activeMember.fingerprintsCount)} اثر انگشت</span>
+                    {(memberFile?.cardNumber || activeMember.cardNumber) && (
+                      <>
+                        <span>•</span>
+                        <span className="text-sky-400 font-mono" dir="ltr">
+                          RFID: {memberFile?.cardNumber || activeMember.cardNumber}
+                        </span>
+                      </>
+                    )}
                   </div>
+                  {((memberFile?.fingerprints && memberFile.fingerprints.length > 0) ||
+                    (activeMember.fingerprintIds && activeMember.fingerprintIds.length > 0)) && (
+                    <div className="flex flex-wrap items-center gap-1 mt-2">
+                      {(memberFile?.fingerprints && memberFile.fingerprints.length > 0
+                        ? memberFile.fingerprints
+                        : (activeMember.fingerprintIds || []).map((fid, i) => ({
+                            slotIndex: i + 1,
+                            fingerLabel: 'اثرانگشت برنا',
+                            terminalFingerprintId: fid,
+                            hasTemplate: true,
+                          }))
+                      ).map((fp) => (
+                        <span
+                          key={fp.slotIndex}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/12 border border-emerald-500/30 text-[10px] font-bold text-emerald-300 tnum"
+                        >
+                          <Fingerprint className="w-3 h-3" />
+                          <span>{fp.fingerLabel}</span>
+                          <span dir="ltr" className="font-mono text-emerald-400">
+                            #{fp.terminalFingerprintId ?? '—'}
+                          </span>
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
                 <span
                   className={cn(
@@ -674,9 +828,9 @@ export const MembersPage: React.FC<Props> = ({
                         className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-club-surface2 border border-club-border text-[11px]"
                       >
                         <div className="flex items-center gap-1.5 min-w-0">
-                          <span className="font-extrabold tnum">{s.label}</span>
+                          <span className="font-extrabold tnum truncate">{existing?.fingerLabel || s.label}</span>
                           {existing ? (
-                            <span dir="ltr" className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-club-ok font-bold">
+                            <span dir="ltr" className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-club-ok font-bold shrink-0">
                               #{existing.terminalFingerprintId ?? '—'}{existing.hasTemplate ? ' • 498B' : ''}
                             </span>
                           ) : (

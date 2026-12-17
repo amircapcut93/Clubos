@@ -98,6 +98,24 @@ public static class DatabaseInitializer
                 BEGIN
                     ALTER TABLE [dbo].[BrandProfiles] ADD [ActiveSkinKey] NVARCHAR(60) NOT NULL CONSTRAINT [DF_BrandProfiles_ActiveSkinKey] DEFAULT N'alpha-dark';
                 END
+
+                -- Idempotent backfill: ensure every member with legacy FingerprintSlotId/FingerprintTemplate has a MemberFingerprints row in their dossier.
+                INSERT INTO [dbo].[MemberFingerprints] ([MemberId], [SlotIndex], [FingerLabel], [TerminalFingerprintId], [TemplateBytes], [EnrolledAtUtc])
+                SELECT
+                    m.[Id],
+                    1,
+                    N'شست راست (برنا)',
+                    CASE
+                        WHEN m.[FingerprintSlotId] IS NOT NULL AND m.[FingerprintSlotId] > 0
+                             AND NOT EXISTS (SELECT 1 FROM [dbo].[MemberFingerprints] x WHERE x.[TerminalFingerprintId] = m.[FingerprintSlotId])
+                        THEN m.[FingerprintSlotId]
+                        ELSE NULL
+                    END,
+                    m.[FingerprintTemplate],
+                    ISNULL(m.[CreatedAtUtc], SYSUTCDATETIME())
+                FROM [dbo].[Members] m
+                WHERE (m.[FingerprintSlotId] IS NOT NULL OR DATALENGTH(m.[FingerprintTemplate]) > 0)
+                  AND NOT EXISTS (SELECT 1 FROM [dbo].[MemberFingerprints] mf WHERE mf.[MemberId] = m.[Id] AND mf.[SlotIndex] = 1);
                 """, cancellationToken).ConfigureAwait(false);
         }
 

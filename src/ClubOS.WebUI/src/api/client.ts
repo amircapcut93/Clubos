@@ -144,6 +144,8 @@ export async function fetchBootstrap(): Promise<BootstrapData> {
     discountAmount: Number(m.discountToman ?? m.discountAmount ?? 0),
     graceDaysUsed: Number(m.graceDays ?? m.graceDaysUsed ?? 0),
     fingerprintsCount: Number(m.fingerprints ?? m.fingerprintsCount ?? 0),
+    fingerprintIds: Array.isArray(m.fingerprintIds) ? m.fingerprintIds.map(Number) : [],
+    cardNumber: m.cardNumber || '',
     reservedLocker: m.reservedLocker ?? null,
   }));
 
