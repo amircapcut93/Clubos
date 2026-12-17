@@ -60,7 +60,12 @@ public sealed record MemberListItemDto(
     int? ReservedLockerNumber = null,
     bool HasInsurance = false,
     DateTime? InsuranceStartDate = null,
-    long TotalDiscountIrr = 0);
+    long TotalDiscountIrr = 0,
+    Gender Gender = Gender.Male,
+    string? ActivePlanTitle = null,
+    int TotalSessions = 26,
+    long TotalPaidIrr = 0,
+    int FingerprintsCount = 0);
 
 public sealed record GraceExtensionItemDto(
     long Id,

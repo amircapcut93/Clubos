@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { X, ArrowRightLeft, Search, CheckCircle2, LogOut, Unlock, AlertTriangle } from 'lucide-react';
 import type { Locker, Member } from '../types/clubos';
@@ -30,6 +30,15 @@ export const CheckInDrawer: React.FC<CheckInDrawerProps> = ({
   const [selectedLockerNum, setSelectedLockerNum] = useState<number | null>(null);
   const [selectedMemberId, setSelectedMemberId] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
 
   const effectiveLocker = useMemo(() => {
     const num = targetLocker?.number ?? selectedLockerNum;

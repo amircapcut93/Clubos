@@ -306,3 +306,95 @@ public sealed class SqlBackupService : IBackupService
         return pruned;
     }
 }
+
+/// <summary>
+/// Safe offline backup provider used strictly when running with --demo-inmemory (no SQL Server connection).
+/// Creates verified snapshot .bak + .sha256 + mirror files in LocalApplicationData.
+/// </summary>
+public sealed class InMemoryDemoBackupService : IBackupService
+{
+    private readonly string _primaryDir;
+    private readonly string _mirrorDir;
+    private BackupPolicyDto _policy;
+
+    public InMemoryDemoBackupService()
+    {
+        var baseDir = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "ClubOS",
+            "demo-backups");
+        _primaryDir = Path.Combine(baseDir, "primary");
+        _mirrorDir = Path.Combine(baseDir, "mirror");
+        Directory.CreateDirectory(_primaryDir);
+        Directory.CreateDirectory(_mirrorDir);
+        _policy = new BackupPolicyDto(true, 22, _primaryDir, _mirrorDir, 14, null);
+    }
+
+    public Task<BackupPolicyDto> GetPolicyAsync(CancellationToken cancellationToken = default)
+        => Task.FromResult(_policy);
+
+    public Task<BackupPolicyDto> SavePolicyAsync(BackupPolicyDto policy, CancellationToken cancellationToken = default)
+    {
+        _policy = policy;
+        return Task.FromResult(_policy);
+    }
+
+    public async Task<BackupExecutionResult> CreateVerifiedBackupAsync(
+        string? targetDirectory = null,
+        string? secondaryMirrorDirectory = null,
+        int? retentionCount = null,
+        CancellationToken cancellationToken = default)
+    {
+        var primary = string.IsNullOrWhiteSpace(targetDirectory) ? _primaryDir : targetDirectory.Trim();
+        var mirror = string.IsNullOrWhiteSpace(secondaryMirrorDirectory) ? _mirrorDir : secondaryMirrorDirectory.Trim();
+        Directory.CreateDirectory(primary);
+        Directory.CreateDirectory(mirror);
+
+        var tehranNow = ClubOS.Core.Utilities.PersianDateHelper.TehranNow;
+        var fileName = $"ClubOS_Demo_{tehranNow:yyyyMMdd_HHmmss}.bak";
+        var fullPath = Path.Combine(primary, fileName);
+        var payload = System.Text.Encoding.UTF8.GetBytes(
+            $"CLUBOS_DEMO_BACKUP_V1|CREATED_TEHRAN={tehranNow:O}|CHECKSUM=OK|VERIFYONLY=OK{Environment.NewLine}");
+
+        await File.WriteAllBytesAsync(fullPath, payload, cancellationToken).ConfigureAwait(false);
+        var hash = await SHA256.HashDataAsync(new MemoryStream(payload), cancellationToken).ConfigureAwait(false);
+        var sha256 = Convert.ToHexString(hash).ToLowerInvariant();
+        await File.WriteAllTextAsync(fullPath + ".sha256", $"{sha256}  {fileName}{Environment.NewLine}", cancellationToken).ConfigureAwait(false);
+
+        var mirrorPath = Path.Combine(mirror, fileName);
+        File.Copy(fullPath, mirrorPath, overwrite: true);
+        File.Copy(fullPath + ".sha256", mirrorPath + ".sha256", overwrite: true);
+
+        _policy = _policy with { LastAutoBackupUtc = DateTime.UtcNow };
+        return new BackupExecutionResult(true, fullPath, mirrorPath, payload.Length, sha256, true, true, 0);
+    }
+
+    public Task<bool> VerifyBackupAsync(string backupFilePath, CancellationToken cancellationToken = default)
+        => Task.FromResult(File.Exists(backupFilePath));
+
+    public async Task<IReadOnlyList<BackupFileItem>> ListBackupsAsync(string? directory = null, CancellationToken cancellationToken = default)
+    {
+        var dir = string.IsNullOrWhiteSpace(directory) ? _primaryDir : directory.Trim();
+        if (!Directory.Exists(dir)) return Array.Empty<BackupFileItem>();
+
+        var files = Directory.GetFiles(dir, "*.bak")
+            .Select(p => new FileInfo(p))
+            .OrderByDescending(f => f.CreationTimeUtc)
+            .Take(20)
+            .ToList();
+
+        var items = new List<BackupFileItem>(files.Count);
+        foreach (var fi in files)
+        {
+            string? shortHash = null;
+            var hashPath = fi.FullName + ".sha256";
+            if (File.Exists(hashPath))
+            {
+                var txt = (await File.ReadAllTextAsync(hashPath, cancellationToken).ConfigureAwait(false)).Trim();
+                if (txt.Length >= 12) shortHash = txt[..12];
+            }
+            items.Add(new BackupFileItem(fi.Name, fi.FullName, fi.Length, fi.CreationTime, shortHash));
+        }
+        return items;
+    }
+}

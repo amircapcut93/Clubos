@@ -149,6 +149,23 @@ public sealed class GitHubUpdateService
                 Message: message,
                 AheadBy: aheadBy);
         }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            return new UpdateCheckResult(
+                Ok: false,
+                HasUpdate: false,
+                RepoUrl: DefaultRepoUrl,
+                Branch: DefaultBranch,
+                CurrentSha: currentSha,
+                CurrentShort: currentShort,
+                LatestSha: string.Empty,
+                LatestShort: "—",
+                LatestMessage: string.Empty,
+                LatestDate: string.Empty,
+                IsGitRepo: isGitRepo,
+                CanAutoApply: isGitRepo,
+                Message: "اتصال اینترنت یا دسترسی به GitHub برقرار نیست؛ برنامه در حالت آفلاین بدون مشکل کار می‌کند.");
+        }
         catch (Exception ex)
         {
             return new UpdateCheckResult(
@@ -184,6 +201,20 @@ public sealed class GitHubUpdateService
         }
 
         var beforeSha = await GetCurrentShaAsync(ct).ConfigureAwait(false);
+
+        var dirtyCheck = await RunGitAsync(_repoRoot, "status --porcelain --untracked-files=no", ct).ConfigureAwait(false);
+        if (dirtyCheck.Ok && !string.IsNullOrWhiteSpace(dirtyCheck.Output))
+        {
+            return new UpdateApplyResult(
+                Ok: false,
+                Updated: false,
+                NeedsReload: false,
+                NeedsRestart: false,
+                FromSha: ShortSha(beforeSha),
+                ToSha: ShortSha(beforeSha),
+                Message: "تغییرات محلی کامیت‌نشده در مخزن وجود دارد؛ ابتدا تغییرات را کامیت یا stash کنید.",
+                Details: dirtyCheck.Output);
+        }
 
         var fetch = await RunGitAsync(_repoRoot, $"fetch origin {DefaultBranch}", ct).ConfigureAwait(false);
         if (!fetch.Ok)

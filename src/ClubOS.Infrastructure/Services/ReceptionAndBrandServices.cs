@@ -214,7 +214,7 @@ public sealed class ReceptionService : IReceptionService
 
         var membersQuery = db.Members
             .AsNoTracking()
-            .Include(m => m.Subscriptions)
+            .Include(m => m.Subscriptions).ThenInclude(s => s.Plan)
             .Include(m => m.GraceExtensions)
             .Include(m => m.Fingerprints)
             .AsQueryable();
@@ -257,8 +257,8 @@ public sealed class ReceptionService : IReceptionService
         return members.Select(m =>
         {
             var latestSub = m.Subscriptions
-                .OrderByDescending(s => s.EndDate)
-                .ThenByDescending(s => s.Id)
+                .OrderByDescending(s => s.Id)
+                .ThenByDescending(s => s.EndDate)
                 .FirstOrDefault();
 
             var remaining = latestSub?.RemainingSessions ?? 0;
@@ -272,6 +272,12 @@ public sealed class ReceptionService : IReceptionService
             var totalGraceDays = m.GraceExtensions.Sum(g => g.DaysAdded);
             var totalDebt = m.Subscriptions.Sum(s => s.DebtAmountIrr);
             var totalDiscount = m.Subscriptions.Sum(s => s.DiscountIrr);
+            var totalPaid = m.Subscriptions.Sum(s => s.PaidAmountIrr);
+            var fpCount = m.Fingerprints.Count > 0
+                ? m.Fingerprints.Count
+                : ((m.FingerprintSlotId.HasValue || (m.FingerprintTemplate is { Length: > 0 })) ? 1 : 0);
+            var planTitle = latestSub?.Plan?.Title ?? (latestSub is not null ? "اشتراک آزاد" : "بدون اشتراک");
+            var totalSessions = latestSub?.TotalSessions ?? 0;
             reservedByMember.TryGetValue(m.Id, out var resLocker);
 
             return new MemberListItemDto(
@@ -280,7 +286,7 @@ public sealed class ReceptionService : IReceptionService
                 m.FullName,
                 m.PhoneNumber,
                 m.CardNumber,
-                m.FingerprintSlotId.HasValue || (m.FingerprintTemplate is { Length: > 0 }) || m.Fingerprints.Count > 0,
+                fpCount > 0,
                 m.Status,
                 remaining,
                 latestSub?.EndDate,
@@ -292,7 +298,12 @@ public sealed class ReceptionService : IReceptionService
                 resLocker > 0 ? resLocker : null,
                 m.HasInsurance,
                 m.InsuranceStartDate,
-                totalDiscount);
+                totalDiscount,
+                m.Gender,
+                planTitle,
+                totalSessions,
+                totalPaid,
+                fpCount);
         }).ToList();
     }
 
@@ -324,8 +335,8 @@ public sealed class ReceptionService : IReceptionService
 
         var today = PersianDateHelper.TehranToday;
         var orderedSubs = member.Subscriptions
-            .OrderByDescending(s => s.EndDate)
-            .ThenByDescending(s => s.Id)
+            .OrderByDescending(s => s.Id)
+            .ThenByDescending(s => s.EndDate)
             .ToList();
 
         var latestSub = orderedSubs.FirstOrDefault();

@@ -160,11 +160,18 @@ public partial class MainWindow : Window
 
         services.AddSingleton<ILockerController, ResilientWifiLockerController>();
         services.AddSingleton<IWebcamService, PlaceholderWebcamService>();
-        services.AddSingleton<IBackupService>(sp =>
-            new SqlBackupService(
-                connectionString,
-                sp.GetRequiredService<IDbContextFactory<ClubOsDbContext>>(),
-                safetyOptions));
+        if (useDemoInMemory)
+        {
+            services.AddSingleton<IBackupService, InMemoryDemoBackupService>();
+        }
+        else
+        {
+            services.AddSingleton<IBackupService>(sp =>
+                new SqlBackupService(
+                    connectionString,
+                    sp.GetRequiredService<IDbContextFactory<ClubOsDbContext>>(),
+                    safetyOptions));
+        }
         services.AddSingleton<ILegacyBakMigrator>(_ => new LegacyBakMigrationService(isolatedMaster));
 
         services.AddScoped<IReceptionService, ReceptionService>();

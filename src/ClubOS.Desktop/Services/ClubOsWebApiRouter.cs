@@ -47,6 +47,7 @@ public sealed class ClubOsWebApiRouter
             var reception = scope.ServiceProvider.GetRequiredService<IReceptionService>();
             var backup = scope.ServiceProvider.GetRequiredService<IBackupService>();
             var brand = scope.ServiceProvider.GetRequiredService<IBrandSettingsService>();
+            var reports = scope.ServiceProvider.GetRequiredService<IReportsService>();
 
             // GET /api/bootstrap
             if (method == "GET" && path == "/api/bootstrap")
@@ -97,32 +98,33 @@ public sealed class ClubOsWebApiRouter
                     members = members.Select(m =>
                     {
                         var insExp = PersianDateHelper.GetInsuranceExpiryDate(m.InsuranceStartDate);
-                        var statusStr = m.IsSubscriptionExpired
+                        var insValid = PersianDateHelper.IsInsuranceValid(m.HasInsurance, m.InsuranceStartDate);
+                        var statusStr = m.IsSubscriptionExpired && !m.HasActiveGraceExtension
                             ? "expired"
-                            : (m.RemainingSessions <= 3 ? "expiring" : "active");
+                            : ((m.HasActiveGraceExtension || m.RemainingSessions <= 3) ? "expiring" : "active");
                         return new
                         {
                             id = m.Id,
                             memberCode = m.MemberCode,
                             fullName = m.FullName,
                             phone = m.PhoneNumber ?? string.Empty,
-                            gender = "آقا",
-                            planName = m.RemainingSessions > 12 ? "بدنسازی هر روز" : "بدنسازی ۳ روز در هفته",
+                            gender = m.Gender == Gender.Female ? "خانم" : "آقا",
+                            planName = string.IsNullOrWhiteSpace(m.ActivePlanTitle) ? "بدون اشتراک" : m.ActivePlanTitle,
                             sessionsLeft = m.RemainingSessions,
-                            sessionsTotal = m.RemainingSessions > 12 ? 26 : 12,
+                            sessionsTotal = m.TotalSessions > 0 ? m.TotalSessions : (m.RemainingSessions > 12 ? 26 : 12),
                             expiryShamsi = m.SubscriptionEndDate.HasValue
                                 ? PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDate(m.SubscriptionEndDate.Value))
                                 : "بدون اشتراک",
                             status = statusStr,
-                            hasInsurance = m.HasInsurance,
+                            hasInsurance = insValid,
                             insuranceExpiry = insExp.HasValue
                                 ? PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDate(insExp.Value))
                                 : string.Empty,
-                            paidToman = 0L,
+                            paidToman = m.TotalPaidIrr / 10,
                             debtToman = m.DebtAmountIrr / 10,
                             discountToman = m.TotalDiscountIrr / 10,
                             graceDays = m.TotalGraceDaysTaken,
-                            fingerprints = m.HasFingerprint ? 1 : 0,
+                            fingerprints = m.FingerprintsCount,
                             reservedLocker = m.ReservedLockerNumber
                         };
                     }),
@@ -225,9 +227,13 @@ public sealed class ClubOsWebApiRouter
                         return (200, JsonSerializer.Serialize(new { ok = co, message = co ? $"خروج ثبت و کمد {lockerNum} آزاد شد." : "این کمد اشغال نیست." }, JsonOpts));
 
                     case "checkin":
+                        var reqObj = ParseObj(body);
+                        var requestedMemberId = (int)GetLong(reqObj, "memberId", 0);
                         var allTiles = await reception.GetAllLockerTilesAsync(ct).ConfigureAwait(false);
                         var targetTile = allTiles.FirstOrDefault(t => t.LockerNumber == lockerNum);
-                        int memberId = targetTile?.ReservedForMemberId ?? 0;
+                        int memberId = requestedMemberId > 0
+                            ? requestedMemberId
+                            : (targetTile?.ReservedForMemberId ?? 0);
                         if (memberId <= 0)
                         {
                             var members = await reception.SearchMembersAsync(null, 5, ct).ConfigureAwait(false);
@@ -244,6 +250,54 @@ public sealed class ClubOsWebApiRouter
                         if (tile is null) return (404, """{"ok":false,"message":"کمد یافت نشد."}""");
                         await reception.SetLockerEnabledAsync(lockerNum, !tile.IsEnabled, ct).ConfigureAwait(false);
                         return (200, JsonSerializer.Serialize(new { ok = true, message = $"کمد {lockerNum} {(!tile.IsEnabled ? "فعال" : "غیرفعال")} شد." }, JsonOpts));
+                }
+            }
+
+            // GET /api/members/{id}/file
+            if (method == "GET" && path.StartsWith("/api/members/", StringComparison.OrdinalIgnoreCase))
+            {
+                var segs = path["/api/members/".Length..].Split('/', StringSplitOptions.RemoveEmptyEntries);
+                if (segs.Length >= 2 && int.TryParse(segs[0], out var memberId) && segs[1].Equals("file", StringComparison.OrdinalIgnoreCase))
+                {
+                    var file = await reception.GetMemberFileAsync(memberId, ct).ConfigureAwait(false);
+                    if (file is null) return (404, """{"ok":false,"message":"عضو یافت نشد."}""");
+                    return (200, JsonSerializer.Serialize(new
+                    {
+                        ok = true,
+                        id = file.Id,
+                        memberCode = file.MemberCode,
+                        fullName = file.FullName,
+                        totalDebtToman = file.TotalDebtIrr / 10,
+                        totalDiscountToman = file.TotalDiscountIrr / 10,
+                        insuranceValid = PersianDateHelper.IsInsuranceValid(file.HasInsurance, file.InsuranceStartDate),
+                        subscriptions = file.Subscriptions.Select(s => new
+                        {
+                            s.Id,
+                            s.PlanTitle,
+                            startJalali = PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDate(s.StartDate)),
+                            endJalali = PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDate(s.EndDate)),
+                            s.TotalSessions,
+                            s.RemainingSessions,
+                            paidToman = s.PaidAmountIrr / 10,
+                            discountToman = s.DiscountIrr / 10,
+                            debtToman = s.DebtAmountIrr / 10
+                        }),
+                        graceExtensions = file.GraceExtensions.Select(g => new
+                        {
+                            g.DaysAdded,
+                            g.IsSettled,
+                            newEndJalali = PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDate(g.NewEndDate)),
+                            g.Reason
+                        }),
+                        recentAttendances = file.RecentAttendances.Select(a => new
+                        {
+                            a.LockerNumber,
+                            enteredAt = PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDateTime(PersianDateHelper.ToTehranTime(a.EnteredAtUtc))),
+                            exitedAt = a.ExitedAtUtc.HasValue
+                                ? PersianDateHelper.ToPersianDigits(PersianDateHelper.ToTehranTime(a.ExitedAtUtc.Value).ToString("HH:mm"))
+                                : "حاضر"
+                        })
+                    }, JsonOpts));
                 }
             }
 
@@ -274,9 +328,17 @@ public sealed class ClubOsWebApiRouter
 
                     case "renew":
                         var plans = await reception.GetMembershipPlansAsync(ct).ConfigureAwait(false);
-                        var p = plans.FirstOrDefault() ?? throw new InvalidOperationException("پکیج ورزشی یافت نشد.");
+                        var requestedPlan = GetStr(obj, "planName", string.Empty);
+                        var existingFile = await reception.GetMemberFileAsync(memberId, ct).ConfigureAwait(false);
+                        var prevTitle = existingFile?.Subscriptions.FirstOrDefault()?.PlanTitle ?? string.Empty;
+                        var targetTitle = !string.IsNullOrWhiteSpace(requestedPlan) ? requestedPlan : prevTitle;
+                        var p = (!string.IsNullOrWhiteSpace(targetTitle)
+                                ? plans.FirstOrDefault(x => targetTitle.Contains("۳ روز") ? x.Title.Contains("۳ روز") : x.Title.Contains("هر روز"))
+                                : plans.FirstOrDefault(x => x.Title.Contains("هر روز")))
+                            ?? plans.FirstOrDefault()
+                            ?? throw new InvalidOperationException("پکیج ورزشی یافت نشد.");
                         await reception.AssignSubscriptionAsync(new AssignSubscriptionRequest(memberId, p.Id, p.PriceIrr, 0, PaymentMethod.CardPos), ct).ConfigureAwait(false);
-                        return (200, JsonSerializer.Serialize(new { ok = true, message = $"اشتراک {p.Title} تمدید و مهلت‌های قبلی تسویه شد." }, JsonOpts));
+                        return (200, JsonSerializer.Serialize(new { ok = true, message = $"اشتراک {p.Title} ({p.TotalSessions} جلسه) تمدید و مهلت‌های قبلی تسویه شد." }, JsonOpts));
 
                     case "reserve-locker":
                         var lnum = (int)GetLong(obj, "locker_number", GetLong(obj, "lockerNumber", 0));
@@ -288,7 +350,113 @@ public sealed class ClubOsWebApiRouter
                         if (lnum <= 0) return (400, """{"ok":false,"message":"کمد آزاد برای رزرو یافت نشد."}""");
                         await reception.AssignReservedLockerAsync(memberId, lnum, ct).ConfigureAwait(false);
                         return (200, JsonSerializer.Serialize(new { ok = true, message = $"کمد {lnum} به‌صورت اختصاصی (زرد) رزرو شد." }, JsonOpts));
+
+                    case "unreserve-locker":
+                        var cleared = await reception.ClearReservedLockerAsync(memberId, ct).ConfigureAwait(false);
+                        return (200, JsonSerializer.Serialize(new
+                        {
+                            ok = cleared,
+                            message = cleared ? "رزرو اختصاصی کمد لغو شد." : "این عضو کمد رزروی فعالی نداشت."
+                        }, JsonOpts));
+
+                    case "insurance":
+                        var enableIns = GetBool(obj, "hasInsurance", true);
+                        var updatedIns = await reception.UpdateMemberInsuranceAsync(
+                            memberId,
+                            enableIns,
+                            enableIns ? PersianDateHelper.TehranToday : null,
+                            ct).ConfigureAwait(false);
+                        return (200, JsonSerializer.Serialize(new
+                        {
+                            ok = updatedIns,
+                            message = updatedIns
+                                ? (enableIns ? "بیمه ورزشی ۱ ساله فعال شد." : "بیمه ورزشی غیرفعال شد.")
+                                : "عضو یافت نشد."
+                        }, JsonOpts));
                 }
+            }
+
+            // GET /api/reports?period=Last30Days|Last6Months|ThisYear|Last7Days|Today
+            if (method == "GET" && path == "/api/reports")
+            {
+                var periodStr = ParseQueryParam(queryString, "period") ?? "Last30Days";
+                var period = Enum.TryParse<ReportPeriod>(periodStr, true, out var parsedPeriod)
+                    ? parsedPeriod
+                    : ReportPeriod.Last30Days;
+
+                var rep = await reports.GetComprehensiveReportAsync(period, allowSampleFallback: false, ct).ConfigureAwait(false);
+                var hasData = rep.TotalRevenueIrr > 0 || rep.TotalAttendances > 0 ||
+                              rep.ActiveMembersCount > 0 || rep.TotalDebtIrr > 0 ||
+                              rep.ExpiredOrMissingInsuranceCount > 0;
+
+                return (200, JsonSerializer.Serialize(new
+                {
+                    period = rep.Period.ToString(),
+                    hasData,
+                    totalRevenueToman = rep.TotalRevenueIrr / 10,
+                    totalDiscountToman = rep.TotalDiscountIrr / 10,
+                    totalDebtToman = rep.TotalDebtIrr / 10,
+                    rep.TotalAttendances,
+                    rep.AverageDailyAttendances,
+                    rep.PeakHourLabel,
+                    rep.ActiveMembersCount,
+                    rep.ExpiringSoonCount,
+                    rep.UnsettledGraceCount,
+                    rep.ActiveInsuranceCount,
+                    rep.ExpiredOrMissingInsuranceCount,
+                    rep.ReservedLockersCount,
+                    rep.DisabledLockersCount,
+                    rep.LockerUtilizationPercent,
+                    revenueTrend = rep.RevenueTrend.Select(pt => new
+                    {
+                        label = pt.Label,
+                        revenueToman = Math.Round(pt.Value / 10.0),
+                        formattedValue = pt.FormattedValue
+                    }),
+                    hourlyTraffic = rep.HourlyTraffic.Select(pt => new
+                    {
+                        hour = pt.Label,
+                        visits = (int)pt.Value,
+                        subLabel = pt.SubLabel
+                    }),
+                    paymentMethodSlices = rep.PaymentMethodSlices.Select(s => new
+                    {
+                        name = s.Label,
+                        value = Math.Round(s.Value / 10.0),
+                        percent = s.Percent,
+                        color = s.ColorHex
+                    }),
+                    memberStatusSlices = rep.MemberStatusSlices.Select(s => new
+                    {
+                        name = s.Label,
+                        value = (int)s.Value,
+                        percent = s.Percent,
+                        color = s.ColorHex
+                    }),
+                    insuranceStatusSlices = (rep.InsuranceStatusSlices ?? Array.Empty<DonutSliceDto>()).Select(s => new
+                    {
+                        name = s.Label,
+                        value = (int)s.Value,
+                        percent = s.Percent,
+                        color = s.ColorHex
+                    }),
+                    sportPlanSlices = (rep.SportPlanSlices ?? Array.Empty<DonutSliceDto>()).Select(s => new
+                    {
+                        name = s.Label,
+                        value = (int)s.Value,
+                        percent = s.Percent,
+                        color = s.ColorHex
+                    }),
+                    attentionMembers = rep.AttentionMembers.Select(a => new
+                    {
+                        a.MemberId,
+                        a.FullName,
+                        a.MemberCode,
+                        a.IssueLabel,
+                        a.IssueDetail,
+                        a.IsCritical
+                    })
+                }, JsonOpts));
             }
 
             // POST /api/backups/create or /api/backups
@@ -378,14 +546,14 @@ public sealed class ClubOsWebApiRouter
             {
                 var updater = new GitHubUpdateService();
                 var res = await updater.CheckForUpdatesAsync(ct).ConfigureAwait(false);
-                return (res.Ok ? 200 : 502, JsonSerializer.Serialize(res, JsonOpts));
+                return (200, JsonSerializer.Serialize(res, JsonOpts));
             }
 
             if (method == "POST" && path == "/api/update/apply")
             {
                 var updater = new GitHubUpdateService();
                 var res = await updater.ApplyUpdateAsync(ct).ConfigureAwait(false);
-                return (res.Ok ? 200 : 400, JsonSerializer.Serialize(res, JsonOpts));
+                return (200, JsonSerializer.Serialize(res, JsonOpts));
             }
 
             // GET /api/mcp/info
@@ -436,5 +604,22 @@ public sealed class ClubOsWebApiRouter
         if (obj is null || !obj.TryGetPropertyValue(key, out var n) || n is null) return fallback;
         if (n.GetValueKind() == JsonValueKind.Number) return n.GetValue<long>();
         return long.TryParse(n.ToString(), out var v) ? v : fallback;
+    }
+
+    private static string? ParseQueryParam(string? queryString, string key)
+    {
+        if (string.IsNullOrWhiteSpace(queryString)) return null;
+        var trimmed = queryString.TrimStart('?');
+        foreach (var pair in trimmed.Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var idx = pair.IndexOf('=');
+            if (idx <= 0) continue;
+            var k = Uri.UnescapeDataString(pair[..idx]);
+            if (string.Equals(k, key, StringComparison.OrdinalIgnoreCase))
+            {
+                return Uri.UnescapeDataString(pair[(idx + 1)..]);
+            }
+        }
+        return null;
     }
 }

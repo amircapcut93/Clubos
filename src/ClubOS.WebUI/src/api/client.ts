@@ -47,8 +47,17 @@ export function getTehranClock(): string {
 
 export async function apiGet<T>(path: string): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
+  const text = await res.text();
+  let parsed: any = {};
+  try {
+    parsed = text ? JSON.parse(text) : {};
+  } catch {
+    parsed = { ok: res.ok, message: text };
+  }
+  if (!res.ok) {
+    throw new Error(parsed?.message || parsed?.error || `HTTP ${res.status}`);
+  }
+  return parsed as T;
 }
 
 export async function apiPost<T = { ok: boolean; message?: string }>(

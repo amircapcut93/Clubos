@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { X, ShieldCheck, ShieldX } from 'lucide-react';
 
@@ -10,13 +10,24 @@ interface CheckinModalProps {
 export const CheckinModal: React.FC<CheckinModalProps> = ({ mode, onClose }) => {
   const blocked = mode === 'blocked';
 
+  useEffect(() => {
+    if (!mode) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [mode, onClose]);
+
   return (
     <AnimatePresence>
       {mode && (
         <motion.div
+          data-checkin-modal
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
+          transition={{ duration: 0.12 }}
           className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
           onClick={onClose}
         >

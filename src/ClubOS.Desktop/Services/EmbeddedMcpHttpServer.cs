@@ -189,7 +189,7 @@ public sealed class EmbeddedMcpHttpServer : IDisposable
         var req = ctx.Request;
         var res = ctx.Response;
         res.ContentEncoding = Encoding.UTF8;
-        res.Headers["Access-Control-Allow-Origin"] = "http://127.0.0.1";
+        res.Headers["Access-Control-Allow-Origin"] = $"http://127.0.0.1:{_config.Port}";
         res.Headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization, X-MCP-Token";
         res.Headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS";
 
@@ -359,6 +359,8 @@ public sealed class EmbeddedMcpHttpServer : IDisposable
             ".svg" => "image/svg+xml",
             ".png" => "image/png",
             ".ico" => "image/x-icon",
+            ".woff2" => "font/woff2",
+            ".woff" => "font/woff",
             ".json" => "application/json; charset=utf-8",
             _ => "application/octet-stream"
         };

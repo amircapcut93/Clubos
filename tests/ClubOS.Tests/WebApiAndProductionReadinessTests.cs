@@ -1,0 +1,128 @@
+using ClubOS.Application.DTOs;
+using ClubOS.Core.Enums;
+using ClubOS.Hardware.Drivers;
+using ClubOS.Infrastructure.Persistence;
+using ClubOS.Infrastructure.Services;
+using Microsoft.EntityFrameworkCore;
+
+namespace ClubOS.Tests;
+
+public sealed class ProductionReadinessTests
+{
+    [Fact]
+    public async Task SearchMembers_PopulatesRealGenderPlanPaidAndFingerprints()
+    {
+        var dbName = $"ClubOS_Readiness_{Guid.NewGuid():N}";
+        var factory = new InMemoryFactory(dbName);
+        await DatabaseInitializer.EnsureInitializedAsync(factory);
+
+        using var controller = new ResilientWifiLockerController();
+        var reception = new ReceptionService(factory, controller);
+
+        var female = await reception.CreateMemberAsync(new CreateMemberRequest(
+            "مهسا", "اکبری", "09129998877", null, null, Gender.Female, null,
+            new[]
+            {
+                new FingerprintEnrollmentInput(1, "شست راست", 801, new byte[498]),
+                new FingerprintEnrollmentInput(2, "اشاره راست", 802, new byte[498]),
+                new FingerprintEnrollmentInput(3, "اشاره چپ", 803, new byte[498])
+            },
+            HasInsurance: true,
+            InsuranceStartDate: DateTime.Today));
+
+        var plans = await reception.GetMembershipPlansAsync();
+        var dailyPlan = plans.First(p => p.Title.Contains("هر روز"));
+        await reception.AssignSubscriptionAsync(new AssignSubscriptionRequest(
+            female.Id, dailyPlan.Id, 27_100_000, 0, PaymentMethod.CardPos, 2_100_000, "بیمه ورزشی"));
+
+        var results = await reception.SearchMembersAsync("مهسا");
+        var item = Assert.Single(results);
+        Assert.Equal(Gender.Female, item.Gender);
+        Assert.Equal("بدنسازی هر روز", item.ActivePlanTitle);
+        Assert.Equal(26, item.TotalSessions);
+        Assert.Equal(27_100_000, item.TotalPaidIrr);
+        Assert.Equal(3, item.FingerprintsCount);
+        Assert.True(item.HasInsurance);
+    }
+
+    [Fact]
+    public async Task ReportsService_EmptyStateAndRealState_NoSampleFallbackLeak()
+    {
+        var dbName = $"ClubOS_Reports_{Guid.NewGuid():N}";
+        var factory = new InMemoryFactory(dbName);
+        await DatabaseInitializer.EnsureInitializedAsync(factory);
+
+        var reports = new ReportsService(factory);
+        var empty = await reports.GetComprehensiveReportAsync(ReportPeriod.Last30Days, allowSampleFallback: false);
+        Assert.False(empty.IsSampleData);
+        Assert.Equal(0, empty.TotalRevenueIrr);
+        Assert.Equal(0, empty.TotalAttendances);
+        Assert.Equal(0, empty.ActiveMembersCount);
+
+        using var controller = new ResilientWifiLockerController();
+        var reception = new ReceptionService(factory, controller);
+        var m = await reception.CreateMemberAsync(new CreateMemberRequest("سارا", "نادری", "09121234567", null, null, Gender.Female, null));
+        var plan = (await reception.GetMembershipPlansAsync()).First(p => p.Title.Contains("۳ روز"));
+        await reception.AssignSubscriptionAsync(new AssignSubscriptionRequest(m.Id, plan.Id, 15_000_000, 5_000_000, PaymentMethod.CardPos));
+        await reception.CheckInMemberToLockerAsync(4, m.Id);
+
+        var populated = await reports.GetComprehensiveReportAsync(ReportPeriod.Last30Days, allowSampleFallback: false);
+        Assert.Equal(15_000_000, populated.TotalRevenueIrr);
+        Assert.Equal(5_000_000, populated.TotalDiscountIrr);
+        Assert.Equal(1, populated.TotalAttendances);
+        Assert.Equal(1, populated.ActiveMembersCount);
+    }
+
+    [Fact]
+    public async Task InMemoryDemoBackupService_CreatesVerifiedSnapshotWithSha256AndMirror()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"clubos_demo_bkp_{Guid.NewGuid():N}");
+        var primary = Path.Combine(tempRoot, "primary");
+        var mirror = Path.Combine(tempRoot, "mirror");
+        try
+        {
+            var svc = new InMemoryDemoBackupService();
+            var res = await svc.CreateVerifiedBackupAsync(primary, mirror);
+            Assert.True(res.Succeeded);
+            Assert.True(res.ChecksumVerified);
+            Assert.True(res.RestoreVerifyOnlyPassed);
+            Assert.False(string.IsNullOrWhiteSpace(res.Sha256Hash));
+            Assert.True(File.Exists(res.BackupFilePath));
+            Assert.True(File.Exists(res.SecondaryCopyPath));
+
+            var listed = await svc.ListBackupsAsync(primary);
+            Assert.Single(listed);
+            Assert.Equal(res.Sha256Hash![..12], listed[0].Sha256Short);
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, true);
+        }
+    }
+
+    [Fact]
+    public async Task DatabaseSafetyGuard_BlocksWrongInstanceAndUnreachableServer()
+    {
+        var options = new DatabaseSafetyOptions
+        {
+            AllowProductionInstance = false,
+            ExpectedIsolatedInstance = "BORNA_TEST"
+        };
+
+        await Assert.ThrowsAnyAsync<Exception>(() =>
+            DatabaseSafetyGuard.VerifyTargetInstanceAsync(
+                "Server=127.0.0.1,59999;Database=club;Trusted_Connection=True;Connect Timeout=1;",
+                options));
+    }
+
+    private sealed class InMemoryFactory(string dbName) : IDbContextFactory<ClubOsDbContext>
+    {
+        public ClubOsDbContext CreateDbContext()
+        {
+            var opts = new DbContextOptionsBuilder<ClubOsDbContext>()
+                .UseInMemoryDatabase(dbName)
+                .Options;
+            return new ClubOsDbContext(opts);
+        }
+    }
+}

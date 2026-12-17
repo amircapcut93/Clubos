@@ -8,6 +8,7 @@ interface LockerCardProps {
   locker: Locker;
   compact?: boolean;
   highlighted?: boolean;
+  busy?: boolean;
   onOpenRelay: (num: number) => void;
   onToggleCheckin: (locker: Locker) => void;
   onToggleEnable: (num: number) => void;
@@ -26,6 +27,7 @@ export const LockerCard: React.FC<LockerCardProps> = ({
   locker,
   compact,
   highlighted,
+  busy,
   onOpenRelay,
   onToggleCheckin,
   onToggleEnable,
@@ -106,7 +108,7 @@ export const LockerCard: React.FC<LockerCardProps> = ({
       <div className="flex items-center gap-1.5 relative z-10">
         <button
           type="button"
-          disabled={isDisabled}
+          disabled={isDisabled || busy}
           onClick={() => onOpenRelay(locker.number)}
           title="ارسال پالس باز کردن قفل"
           className="flex-1 h-[29px] px-2 rounded-[7px] border border-white/25 bg-white/15 hover:bg-white/25 active:scale-[0.97] text-[11px] font-extrabold whitespace-nowrap transition-all inline-flex items-center justify-center gap-1 disabled:opacity-35 disabled:cursor-not-allowed"
@@ -117,7 +119,7 @@ export const LockerCard: React.FC<LockerCardProps> = ({
 
         <button
           type="button"
-          disabled={isDisabled}
+          disabled={isDisabled || busy}
           onClick={handleActionClick}
           className="h-[29px] px-2.5 rounded-[7px] border border-white/15 bg-black/35 hover:bg-black/55 active:scale-[0.97] text-[11px] font-extrabold whitespace-nowrap transition-all disabled:opacity-35 disabled:cursor-not-allowed"
         >
@@ -127,6 +129,7 @@ export const LockerCard: React.FC<LockerCardProps> = ({
         <button
           type="button"
           data-power-toggle={locker.number}
+          disabled={busy}
           onClick={() => onToggleEnable(locker.number)}
           title={isDisabled ? 'فعال‌سازی مجدد' : 'غیرفعال‌سازی'}
           aria-label={isDisabled ? 'فعال‌سازی' : 'غیرفعال‌سازی'}

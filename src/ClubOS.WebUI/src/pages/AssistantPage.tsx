@@ -9,6 +9,8 @@ import {
   Save,
   Trash2,
   ShieldCheck,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import { apiGet, apiPost, callMcp, faNum } from '../api/client';
 import { cn } from '../utils/cn';
@@ -53,6 +55,7 @@ export const AssistantPage: React.FC = () => {
   const [mcpInfo, setMcpInfo] = useState<McpInfoDto | null>(null);
   const [toolOut, setToolOut] = useState('');
   const [activeToolName, setActiveToolName] = useState('');
+  const [revealToken, setRevealToken] = useState(false);
 
   useEffect(() => {
     callMcp('tools/list')
@@ -384,21 +387,36 @@ export const AssistantPage: React.FC = () => {
           <div className="lg:col-span-5 hw-panel p-4 flex flex-col gap-3">
             <div className="flex items-center justify-between">
               <span className="font-black text-[13.5px]">پیکربندی اتصال JSON-RPC (کلاینت‌های خارجی)</span>
-              <button
-                type="button"
-                onClick={copyConfig}
-                className="hw-btn-ghost px-2.5 py-1 text-[11px] inline-flex items-center gap-1"
-              >
-                <Copy className="w-3.5 h-3.5 text-club-primary" />
-                <span>کپی</span>
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setRevealToken((v) => !v)}
+                  className="hw-btn-ghost px-2.5 py-1 text-[11px] inline-flex items-center gap-1"
+                >
+                  {revealToken ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  <span>{revealToken ? 'مخفی' : 'نمایش توکن'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={copyConfig}
+                  className="hw-btn-ghost px-2.5 py-1 text-[11px] inline-flex items-center gap-1"
+                >
+                  <Copy className="w-3.5 h-3.5 text-club-primary" />
+                  <span>کپی</span>
+                </button>
+              </div>
             </div>
 
             <pre
               dir="ltr"
               className="p-3 rounded-xl hw-recessed text-[11px] font-mono overflow-x-auto text-left text-emerald-300"
             >
-              {mcpInfo?.configJson || '{\n  "url": "http://127.0.0.1:43880/mcp"\n}'}
+              {(() => {
+                const rawCfg = mcpInfo?.configJson || '{\n  "url": "http://127.0.0.1:43880/mcp"\n}';
+                return revealToken
+                  ? rawCfg
+                  : rawCfg.replace(/Bearer\s+[^\s"]+/g, 'Bearer ••••••••••••••••');
+              })()}
             </pre>
 
             {toolOut && (

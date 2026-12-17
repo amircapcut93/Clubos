@@ -10,9 +10,11 @@ import {
   ShieldCheck,
   Clock,
   Wallet,
+  XCircle,
+  ShieldPlus,
 } from 'lucide-react';
 import type { BootstrapData, Member, RouteKey } from '../types/clubos';
-import { callMcpTool, faNum, normFa } from '../api/client';
+import { apiGet, faNum, normFa } from '../api/client';
 import { cn } from '../utils/cn';
 
 interface Props {
@@ -22,23 +24,32 @@ interface Props {
   onNavigate: (r: RouteKey) => void;
   onRenew: (id: number) => Promise<void>;
   onReserveLocker: (id: number, lockerNumber: number) => Promise<void>;
+  onUnreserveLocker: (id: number) => Promise<void>;
+  onToggleInsurance: (id: number, hasInsurance: boolean) => Promise<void>;
   onSettleDebt: (id: number, amountToman?: number) => Promise<void>;
   onGrantGrace: (id: number, days: number) => Promise<void>;
   onExportCsv: () => void;
 }
 
 interface MemberFileDetails {
-  recentAttendancesCount?: number;
-  graceExtensionsCount?: number;
+  totalDebtToman?: number;
+  totalDiscountToman?: number;
   insuranceValid?: boolean;
   subscriptions?: {
+    id: number;
     planTitle: string;
     startJalali: string;
     endJalali: string;
+    totalSessions: number;
     remainingSessions: number;
     paidToman: number;
     discountToman: number;
     debtToman: number;
+  }[];
+  recentAttendances?: {
+    lockerNumber?: number | null;
+    enteredAt: string;
+    exitedAt: string;
   }[];
 }
 
@@ -49,6 +60,8 @@ export const MembersPage: React.FC<Props> = ({
   onNavigate,
   onRenew,
   onReserveLocker,
+  onUnreserveLocker,
+  onToggleInsurance,
   onSettleDebt,
   onGrantGrace,
   onExportCsv,
@@ -103,15 +116,17 @@ export const MembersPage: React.FC<Props> = ({
     }
     setCustomPayToman(activeMember.debtAmount > 0 ? String(activeMember.debtAmount) : '');
     let cancelled = false;
-    callMcpTool<MemberFileDetails>('clubos_get_member_file', { memberId: activeMember.id }).then(
-      (res) => {
+    apiGet<MemberFileDetails>(`/api/members/${activeMember.id}/file`)
+      .then((res) => {
         if (!cancelled && res) setMemberFile(res);
-      }
-    );
+      })
+      .catch(() => {
+        if (!cancelled) setMemberFile(null);
+      });
     return () => {
       cancelled = true;
     };
-  }, [activeMember?.id, activeMember?.debtAmount]);
+  }, [activeMember?.id, activeMember?.debtAmount, activeMember?.sessionsRemaining, activeMember?.hasInsurance]);
 
   const debtCount = data.members.filter((m) => m.debtAmount > 0).length;
   const expiringCount = data.members.filter((m) => m.status === 'ExpiringSoon').length;
@@ -242,6 +257,7 @@ export const MembersPage: React.FC<Props> = ({
                     return (
                       <tr
                         key={m.id}
+                        data-member-row={m.id}
                         onClick={() => onSelectMember(m.id)}
                         className={cn(
                           'cursor-pointer transition-colors',
@@ -251,11 +267,16 @@ export const MembersPage: React.FC<Props> = ({
                         <td className="py-2.5 px-3 font-mono font-bold tnum text-club-muted">
                           {faNum(m.id)}
                         </td>
-                        <td className="py-2.5 px-3">
-                          <div className="font-extrabold text-club-text flex items-center gap-1.5">
-                            <span>{m.fullName}</span>
+                        <td className="py-2.5 px-3 max-w-[230px]">
+                          <div className="font-extrabold text-club-text flex items-center gap-1.5 min-w-0">
+                            <span className="truncate" title={m.fullName}>
+                              {m.fullName}
+                            </span>
+                            <span className="px-1.5 py-0.5 rounded bg-club-surface2 text-club-muted text-[9.5px] font-bold shrink-0">
+                              {m.gender || 'آقا'}
+                            </span>
                             {m.reservedLocker && (
-                              <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/35 text-amber-400 text-[10px] font-black tnum">
+                              <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/35 text-amber-400 text-[10px] font-black tnum shrink-0">
                                 رزرو {faNum(m.reservedLocker)}
                               </span>
                             )}
@@ -270,7 +291,7 @@ export const MembersPage: React.FC<Props> = ({
                         </td>
                         <td className="py-2.5 px-3 min-w-[140px]">
                           <div className="flex items-center justify-between text-[11px] font-bold">
-                            <span className="truncate max-w-[115px]">{m.planName}</span>
+                            <span className="truncate max-w-[125px]">{m.planName}</span>
                             <span className="text-club-primary tnum">
                               {faNum(m.sessionsRemaining)}/{faNum(m.sessionsTotal)}
                             </span>
@@ -346,11 +367,13 @@ export const MembersPage: React.FC<Props> = ({
           ) : (
             <>
               <div className="flex items-start justify-between gap-2 pb-3 border-b border-club-border">
-                <div>
+                <div className="min-w-0">
                   <div className="text-[10.5px] font-mono text-club-primary font-bold">
-                    MEMBER DOSSIER • #{faNum(activeMember.id)}
+                    MEMBER DOSSIER • #{faNum(activeMember.id)} • {activeMember.gender || 'آقا'}
                   </div>
-                  <h2 className="text-[16px] font-black mt-0.5">{activeMember.fullName}</h2>
+                  <h2 className="text-[16px] font-black mt-0.5 truncate" title={activeMember.fullName}>
+                    {activeMember.fullName}
+                  </h2>
                   <div className="text-[11px] text-club-muted mt-1 tnum flex flex-wrap items-center gap-2">
                     <span>پایان اشتراک: {activeMember.expiryShamsi}</span>
                     <span>•</span>
@@ -380,7 +403,7 @@ export const MembersPage: React.FC<Props> = ({
                 <div className="rounded-xl bg-club-recessed border border-club-border p-2.5">
                   <div className="text-[10px] text-club-muted font-bold">پرداختی کل</div>
                   <div className="text-[12.5px] font-black text-emerald-400 mt-1 tnum">
-                    {faNum(memberFile?.subscriptions?.[0]?.paidToman ?? activeMember.paidAmount)}
+                    {faNum(activeMember.paidAmount)}
                   </div>
                 </div>
                 <div className="rounded-xl bg-club-recessed border border-club-border p-2.5">
@@ -405,8 +428,23 @@ export const MembersPage: React.FC<Props> = ({
                 className="hw-btn-primary w-full py-2.5 px-3 text-[12.5px] inline-flex items-center justify-center gap-2"
               >
                 <RefreshCw className={cn('w-4 h-4', busyAction === 'renew' && 'animate-spin')} />
-                <span>تمدید فوری اشتراک (+{faNum(activeMember.sessionsTotal)} جلسه)</span>
+                <span>
+                  تمدید سریع ({activeMember.planName} • +{faNum(activeMember.sessionsTotal)} جلسه)
+                </span>
               </button>
+
+              {/* 1-Year Insurance Activation if missing */}
+              {!activeMember.hasInsurance && (
+                <button
+                  type="button"
+                  disabled={busyAction !== null}
+                  onClick={() => runAction('ins', () => onToggleInsurance(activeMember.id, true))}
+                  className="w-full py-2 px-3 rounded-xl bg-sky-500/12 border border-sky-500/35 hover:bg-sky-500/20 text-sky-300 text-[12px] font-extrabold inline-flex items-center justify-center gap-2"
+                >
+                  <ShieldPlus className="w-4 h-4" />
+                  <span>ثبت و فعال‌سازی بیمه ورزشی ۱ ساله</span>
+                </button>
+              )}
 
               {/* Settle Debt */}
               {activeMember.debtAmount > 0 && (
@@ -471,7 +509,7 @@ export const MembersPage: React.FC<Props> = ({
                 </div>
               </div>
 
-              {/* Reserved Locker Allocation */}
+              {/* Reserved Locker Allocation & Unreserve */}
               <div className="rounded-xl bg-club-recessed border border-club-border p-3 flex flex-col gap-2">
                 <div className="flex items-center justify-between text-[12px] font-extrabold">
                   <span className="flex items-center gap-1.5">
@@ -479,9 +517,20 @@ export const MembersPage: React.FC<Props> = ({
                     <span>تخصیص شماره رزروی دائمی</span>
                   </span>
                   {activeMember.reservedLocker && (
-                    <span className="text-amber-400 tnum">
-                      فعلی: {faNum(activeMember.reservedLocker)}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="text-amber-400 tnum">
+                        فعلی: {faNum(activeMember.reservedLocker)}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={busyAction !== null}
+                        onClick={() => runAction('unreserve', () => onUnreserveLocker(activeMember.id))}
+                        className="text-[10.5px] text-rose-400 hover:underline inline-flex items-center gap-0.5"
+                      >
+                        <XCircle className="w-3 h-3" />
+                        <span>لغو رزرو</span>
+                      </button>
+                    </div>
                   )}
                 </div>
                 <div className="flex items-center gap-2">
@@ -508,6 +557,20 @@ export const MembersPage: React.FC<Props> = ({
                   </button>
                 </div>
               </div>
+
+              {/* Recent Attendances Preview */}
+              {memberFile?.recentAttendances && memberFile.recentAttendances.length > 0 && (
+                <div className="rounded-xl bg-club-recessed border border-club-border p-3 flex flex-col gap-1.5">
+                  <div className="text-[11px] font-extrabold text-club-muted">آخرین ترددهای ثبت‌شده</div>
+                  {memberFile.recentAttendances.slice(0, 3).map((att, idx) => (
+                    <div key={idx} className="flex items-center justify-between text-[11px] tnum">
+                      <span className="font-bold">شماره {att.lockerNumber ? faNum(att.lockerNumber) : '—'}</span>
+                      <span className="text-club-muted">{att.enteredAt}</span>
+                      <span className="text-emerald-400 font-bold">{att.exitedAt}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </>
           )}
         </div>

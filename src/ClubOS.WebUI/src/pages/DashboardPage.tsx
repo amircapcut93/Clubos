@@ -19,6 +19,7 @@ import { cn } from '../utils/cn';
 interface Props {
   data: BootstrapData;
   highlightLocker: number | null;
+  busyLocker?: number | null;
   onRefresh: () => void;
   onNavigate: (r: RouteKey) => void;
   onOpenRelay: (num: number) => Promise<void>;
@@ -32,6 +33,7 @@ type StatusFilter = 'all' | LockerStatus;
 export const DashboardPage: React.FC<Props> = ({
   data,
   highlightLocker,
+  busyLocker,
   onRefresh,
   onOpenRelay,
   onToggleCheckin,
@@ -304,6 +306,7 @@ export const DashboardPage: React.FC<Props> = ({
               locker={locker}
               compact={compact}
               highlighted={highlightLocker === locker.number}
+              busy={busyLocker === locker.number}
               onOpenRelay={onOpenRelay}
               onToggleCheckin={(lk) => onToggleCheckin(lk)}
               onToggleEnable={onToggleEnable}

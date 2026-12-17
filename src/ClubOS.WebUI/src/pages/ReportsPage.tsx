@@ -22,10 +22,11 @@ import {
   Activity,
   Clock,
   Layers,
+  Info,
 } from 'lucide-react';
 import type { BootstrapData } from '../types/clubos';
 import { REAL_BOARDS } from '../types/clubos';
-import { callMcpTool, faNum } from '../api/client';
+import { apiGet, faNum } from '../api/client';
 import { cn } from '../utils/cn';
 
 interface Props {
@@ -33,63 +34,38 @@ interface Props {
   onExportCsv: () => void;
 }
 
-interface ClubMcpReport {
-  totalRevenueToman?: number;
-  totalDiscountToman?: number;
-  totalDebtToman?: number;
-  totalAttendances?: number;
-  averageDailyAttendances?: number;
-  peakHourLabel?: string;
-  activeMembersCount?: number;
-  expiringSoonCount?: number;
-  unsettledGraceCount?: number;
-  activeInsuranceCount?: number;
-  expiredOrMissingInsuranceCount?: number;
-  reservedLockersCount?: number;
-  lockerUtilizationPercent?: number;
+interface LiveReportPayload {
+  period: string;
+  hasData: boolean;
+  totalRevenueToman: number;
+  totalDiscountToman: number;
+  totalDebtToman: number;
+  totalAttendances: number;
+  averageDailyAttendances: number;
+  peakHourLabel: string;
+  activeMembersCount: number;
+  expiringSoonCount: number;
+  unsettledGraceCount: number;
+  activeInsuranceCount: number;
+  expiredOrMissingInsuranceCount: number;
+  reservedLockersCount: number;
+  disabledLockersCount: number;
+  lockerUtilizationPercent: number;
+  revenueTrend: { label: string; revenueToman: number; formattedValue: string }[];
+  hourlyTraffic: { hour: string; visits: number; subLabel?: string }[];
+  paymentMethodSlices: { name: string; value: number; percent: number; color: string }[];
+  memberStatusSlices: { name: string; value: number; percent: number; color: string }[];
+  insuranceStatusSlices: { name: string; value: number; percent: number; color: string }[];
+  sportPlanSlices: { name: string; value: number; percent: number; color: string }[];
+  attentionMembers: {
+    memberId: number;
+    fullName: string;
+    memberCode: string;
+    issueLabel: string;
+    issueDetail: string;
+    isCritical: boolean;
+  }[];
 }
-
-const REVENUE_SERIES: Record<string, { label: string; revenue: number; target: number }[]> = {
-  Last30Days: [
-    { label: 'هفته ۱', revenue: 112, target: 100 },
-    { label: 'هفته ۲', revenue: 126, target: 115 },
-    { label: 'هفته ۳', revenue: 138, target: 125 },
-    { label: 'هفته ۴', revenue: 154, target: 135 },
-  ],
-  Last6Months: [
-    { label: 'تیر', revenue: 315, target: 290 },
-    { label: 'مرداد', revenue: 358, target: 320 },
-    { label: 'شهریور', revenue: 382, target: 350 },
-    { label: 'مهر', revenue: 418, target: 380 },
-    { label: 'آبان', revenue: 452, target: 410 },
-    { label: 'آذر', revenue: 495, target: 450 },
-  ],
-  ThisYear: [
-    { label: 'فروردین', revenue: 265, target: 240 },
-    { label: 'اردیبهشت', revenue: 288, target: 265 },
-    { label: 'خرداد', revenue: 306, target: 285 },
-    { label: 'تیر', revenue: 315, target: 290 },
-    { label: 'مرداد', revenue: 358, target: 320 },
-    { label: 'شهریور', revenue: 382, target: 350 },
-    { label: 'مهر', revenue: 418, target: 380 },
-    { label: 'آبان', revenue: 452, target: 410 },
-    { label: 'آذر', revenue: 495, target: 450 },
-  ],
-};
-
-const PEAK_HOURS = [
-  { hour: '۰۷', visits: 18 },
-  { hour: '۰۹', visits: 34 },
-  { hour: '۱۱', visits: 28 },
-  { hour: '۱۳', visits: 22 },
-  { hour: '۱۵', visits: 46 },
-  { hour: '۱۷', visits: 82 },
-  { hour: '۱۸', visits: 98 },
-  { hour: '۱۹', visits: 94 },
-  { hour: '۲۰', visits: 76 },
-  { hour: '۲۱', visits: 49 },
-  { hour: '۲۲', visits: 25 },
-];
 
 const ChartTooltip = ({ active, payload, label, unit }: any) => {
   if (!active || !payload || payload.length === 0) return null;
@@ -109,45 +85,72 @@ const ChartTooltip = ({ active, payload, label, unit }: any) => {
 };
 
 export const ReportsPage: React.FC<Props> = ({ data, onExportCsv }) => {
-  const [period, setPeriod] = useState<'Last30Days' | 'Last6Months' | 'ThisYear'>('Last6Months');
-  const [mcpReport, setMcpReport] = useState<ClubMcpReport | null>(null);
+  const [period, setPeriod] = useState<'Last30Days' | 'Last6Months' | 'ThisYear'>('Last30Days');
+  const [liveReport, setLiveReport] = useState<LiveReportPayload | null>(null);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     let cancelled = false;
-    callMcpTool<ClubMcpReport>('clubos_club_report', { period }).then((res) => {
-      if (!cancelled && res) setMcpReport(res);
-    });
+    setLoading(true);
+    apiGet<LiveReportPayload>(`/api/reports?period=${period}`)
+      .then((res) => {
+        if (!cancelled) setLiveReport(res);
+      })
+      .catch(() => {
+        if (!cancelled) setLiveReport(null);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
     return () => {
       cancelled = true;
     };
-  }, [period]);
+  }, [period, data.members.length, data.todayCheckins]);
 
-  const totalDebt =
-    mcpReport?.totalDebtToman ?? data.members.reduce((a, m) => a + m.debtAmount, 0);
+  const totalDebt = liveReport?.totalDebtToman ?? data.members.reduce((a, m) => a + m.debtAmount, 0);
   const totalDiscount =
-    mcpReport?.totalDiscountToman ?? data.members.reduce((a, m) => a + m.discountAmount, 0);
+    liveReport?.totalDiscountToman ?? data.members.reduce((a, m) => a + m.discountAmount, 0);
   const totalRevenue =
-    mcpReport?.totalRevenueToman ||
-    data.summary.todayRevenueToman ||
-    data.members.reduce((a, m) => a + m.paidAmount, 0);
+    liveReport?.totalRevenueToman ?? data.members.reduce((a, m) => a + m.paidAmount, 0);
+  const totalAttendances = liveReport?.totalAttendances ?? data.todayCheckins;
 
   const activeCount =
-    mcpReport?.activeMembersCount ?? data.members.filter((m) => m.status === 'Active').length;
+    liveReport?.activeMembersCount ?? data.members.filter((m) => m.status === 'Active').length;
   const expiringCount =
-    mcpReport?.expiringSoonCount ??
+    liveReport?.expiringSoonCount ??
     data.members.filter((m) => m.status === 'ExpiringSoon').length;
   const expiredCount = data.members.filter((m) => m.status === 'Expired').length;
 
   const insuredCount =
-    mcpReport?.activeInsuranceCount ?? data.members.filter((m) => m.hasInsurance).length;
+    liveReport?.activeInsuranceCount ?? data.members.filter((m) => m.hasInsurance).length;
   const missingInsCount =
-    mcpReport?.expiredOrMissingInsuranceCount ??
+    liveReport?.expiredOrMissingInsuranceCount ??
     Math.max(0, data.members.length - insuredCount);
+
+  const hasAnyData = Boolean(liveReport?.hasData || data.members.length > 0 || data.todayCheckins > 0);
+
+  const revenueSeries = useMemo(() => {
+    if (liveReport?.revenueTrend && liveReport.revenueTrend.length > 0) {
+      return liveReport.revenueTrend.map((pt) => ({
+        label: pt.label,
+        revenue: Math.round(pt.revenueToman / 1000) / 1000, // Million Toman
+        rawToman: pt.revenueToman,
+      }));
+    }
+    return [{ label: 'دوره جاری', revenue: 0, rawToman: 0 }];
+  }, [liveReport]);
+
+  const hourlySeries = useMemo(() => {
+    if (liveReport?.hourlyTraffic && liveReport.hourlyTraffic.length > 0) {
+      return liveReport.hourlyTraffic;
+    }
+    return ['۰۸', '۱۰', '۱۲', '۱۴', '۱۶', '۱۸', '۲۰', '۲۲'].map((h) => ({ hour: h, visits: 0 }));
+  }, [liveReport]);
 
   const subscriptionPie = useMemo(() => {
     const items = [
       { name: 'اشتراک فعال', value: activeCount, color: '#10b981' },
-      { name: 'رو به اتمام', value: expiringCount, color: '#f59e0b' },
+      { name: 'رو به اتمام / مهلت', value: expiringCount, color: '#f59e0b' },
       { name: 'منقضی‌شده', value: expiredCount, color: '#f43f5e' },
     ].filter((x) => x.value > 0);
     return items.length > 0 ? items : [{ name: 'بدون داده', value: 1, color: '#3f3f46' }];
@@ -168,30 +171,20 @@ export const ReportsPage: React.FC<Props> = ({ data, onExportCsv }) => {
         (l) => l.status === 'Occupied' || l.status === 'Overdue'
       ).length;
       const reserved = slice.filter((l) => l.status === 'Reserved').length;
-      const pct = Math.round(((occupied + reserved) / b.count) * 100);
       return {
         name: `${b.name} (${b.shortIp})`,
         occupied,
         reserved,
         available: Math.max(0, b.count - occupied - reserved),
-        capacity: b.count,
-        pct,
       };
     });
   }, [data.lockers]);
 
-  const attentionMembers = useMemo(
-    () =>
-      data.members
-        .filter((m) => m.debtAmount > 0 || m.status !== 'Active' || !m.hasInsurance)
-        .slice(0, 6),
-    [data.members]
-  );
-
-  const revenueSeries = REVENUE_SERIES[period];
   const insuredPct = data.members.length
     ? Math.round((insuredCount / data.members.length) * 100)
     : 0;
+
+  const maxVisits = Math.max(...hourlySeries.map((x) => x.visits), 1);
 
   return (
     <div className="flex flex-col gap-4 max-w-[1800px] mx-auto">
@@ -203,7 +196,7 @@ export const ReportsPage: React.FC<Props> = ({ data, onExportCsv }) => {
             <span>گزارش‌ها و تحلیل‌های گرافیکی باشگاه</span>
           </h1>
           <p className="text-[11.5px] text-club-muted mt-0.5">
-            پایش زنده درآمد، ساعات پیک تردد، نرخ اشغال ۶ برد و وضعیت اشتراک و مطالبات
+            داده واقعی مستقیم از هسته .NET 8: درآمد، تردد ساعتی، نرخ اشغال ۶ برد، بیمه و مطالبات
           </p>
         </div>
 
@@ -243,6 +236,19 @@ export const ReportsPage: React.FC<Props> = ({ data, onExportCsv }) => {
         </div>
       </div>
 
+      {/* Empty State Notice when database has no activity yet */}
+      {!loading && !hasAnyData && (
+        <div
+          data-reports-empty
+          className="rounded-xl bg-sky-500/10 border border-sky-500/35 px-4 py-3 flex items-center gap-2.5 text-[12px] font-bold text-sky-300"
+        >
+          <Info className="w-4 h-4 shrink-0 text-sky-400" />
+          <span>
+            هنوز تراکنش مالی یا ترددی در این بازه ثبت نشده است؛ نمودارها به‌محض ثبت عضو و ورود روی کمدها به‌صورت زنده پر می‌شوند.
+          </span>
+        </div>
+      )}
+
       {/* 4 KPI Modules */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="hw-panel p-4 flex items-center justify-between gap-3">
@@ -277,13 +283,12 @@ export const ReportsPage: React.FC<Props> = ({ data, onExportCsv }) => {
 
         <div className="hw-panel p-4 flex items-center justify-between gap-3">
           <div>
-            <div className="text-[11.5px] font-bold text-club-muted">ساعت شلوغی و تردد</div>
+            <div className="text-[11.5px] font-bold text-club-muted">تردد ثبت‌شده دوره</div>
             <div className="text-[22px] font-black text-sky-400 mt-1 tnum">
-              {faNum(mcpReport?.totalAttendances ?? data.todayCheckins)}{' '}
-              <span className="text-[11.5px] text-club-muted">تردد</span>
+              {faNum(totalAttendances)} <span className="text-[11.5px] text-club-muted">ورود</span>
             </div>
             <div className="text-[11px] text-sky-400/85 font-bold mt-0.5 tnum">
-              پیک: {mcpReport?.peakHourLabel || '۱۸:۰۰ تا ۲۰:۰۰'}
+              پیک: {liveReport?.peakHourLabel || '—'}
             </div>
           </div>
           <div className="w-10 h-10 rounded-xl bg-sky-500/15 border border-sky-500/30 text-sky-400 flex items-center justify-center shrink-0">
@@ -307,16 +312,16 @@ export const ReportsPage: React.FC<Props> = ({ data, onExportCsv }) => {
         </div>
       </div>
 
-      {/* Row 1: Revenue Trend AreaChart + Peak Hours BarChart */}
+      {/* Row 1: Revenue Trend AreaChart + Hourly Traffic BarChart */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         <div className="lg:col-span-7 hw-panel p-5 flex flex-col gap-3">
           <div className="flex items-center justify-between">
             <div>
-              <h2 className="text-[15px] font-black">روند درآمد و بودجه باشگاه</h2>
-              <p className="text-[11.5px] text-club-muted">بر حسب میلیون تومان (تحقق‌یافته در برابر هدف)</p>
+              <h2 className="text-[15px] font-black">روند دریافتی و درآمد واقعی</h2>
+              <p className="text-[11.5px] text-club-muted">بر حسب میلیون تومان در بازه انتخابی</p>
             </div>
             <span className="px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 tnum">
-              رشد +۱۴٪
+              جمع: {faNum(totalRevenue)} ت
             </span>
           </div>
 
@@ -345,16 +350,6 @@ export const ReportsPage: React.FC<Props> = ({ data, onExportCsv }) => {
                 <Tooltip content={<ChartTooltip unit="میلیون ت" />} />
                 <Area
                   type="monotone"
-                  dataKey="target"
-                  name="هدف دوره"
-                  stroke="#38bdf8"
-                  strokeWidth={2}
-                  strokeDasharray="4 4"
-                  fill="none"
-                  isAnimationActive={false}
-                />
-                <Area
-                  type="monotone"
                   dataKey="revenue"
                   name="درآمد واقعی"
                   stroke="#10b981"
@@ -372,15 +367,15 @@ export const ReportsPage: React.FC<Props> = ({ data, onExportCsv }) => {
             <div className="flex items-center gap-2">
               <Clock className="w-4 h-4 text-sky-400" />
               <div>
-                <h2 className="text-[15px] font-black">توزیع ساعتی تردد و ساعات شلوغی</h2>
-                <p className="text-[11.5px] text-club-muted">اوج حضور ورزشکاران در بازه عصر</p>
+                <h2 className="text-[15px] font-black">توزیع ساعتی تردد واقعی</h2>
+                <p className="text-[11.5px] text-club-muted">ساعت ورود ورزشکاران (تهران)</p>
               </div>
             </div>
           </div>
 
           <div className="h-[245px] w-full" dir="ltr">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={PEAK_HOURS} margin={{ top: 10, right: 8, left: -18, bottom: 0 }}>
+              <BarChart data={hourlySeries} margin={{ top: 10, right: 8, left: -18, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.14)" vertical={false} />
                 <XAxis
                   dataKey="hour"
@@ -389,6 +384,7 @@ export const ReportsPage: React.FC<Props> = ({ data, onExportCsv }) => {
                   tickLine={false}
                 />
                 <YAxis
+                  allowDecimals={false}
                   tickFormatter={(v) => faNum(v)}
                   tick={{ fill: 'var(--club-muted)', fontSize: 11 }}
                   axisLine={false}
@@ -396,11 +392,11 @@ export const ReportsPage: React.FC<Props> = ({ data, onExportCsv }) => {
                 />
                 <Tooltip content={<ChartTooltip unit="تردد" />} />
                 <Bar dataKey="visits" name="ورود ساعتی" radius={[6, 6, 0, 0]} isAnimationActive={false}>
-                  {PEAK_HOURS.map((entry, idx) => (
+                  {hourlySeries.map((entry, idx) => (
                     <Cell
                       key={idx}
-                      fill={entry.visits >= 75 ? '#f97316' : '#38bdf8'}
-                      fillOpacity={entry.visits >= 75 ? 0.95 : 0.65}
+                      fill={entry.visits > 0 && entry.visits >= maxVisits * 0.75 ? '#f97316' : '#38bdf8'}
+                      fillOpacity={entry.visits > 0 ? 0.9 : 0.25}
                     />
                   ))}
                 </Bar>
@@ -413,13 +409,11 @@ export const ReportsPage: React.FC<Props> = ({ data, onExportCsv }) => {
       {/* Row 2: 6-Board Capacity Chart + Subscriptions & Insurance Donuts */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         <div className="lg:col-span-6 hw-panel p-5 flex flex-col gap-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Layers className="w-4 h-4 text-club-primary" />
-              <div>
-                <h2 className="text-[15px] font-black">نرخ اشغال ۶ برد سخت‌افزاری کمدها</h2>
-                <p className="text-[11.5px] text-club-muted">تفکیک اشغال، رزروی و آزاد روی بردهای .۲۰۱ تا .۲۰۶</p>
-              </div>
+          <div className="flex items-center gap-2">
+            <Layers className="w-4 h-4 text-club-primary" />
+            <div>
+              <h2 className="text-[15px] font-black">نرخ اشغال ۶ برد سخت‌افزاری کمدها</h2>
+              <p className="text-[11.5px] text-club-muted">تفکیک اشغال، رزروی و آزاد روی بردهای .۲۰۱ تا .۲۰۶</p>
             </div>
           </div>
 
@@ -434,14 +428,15 @@ export const ReportsPage: React.FC<Props> = ({ data, onExportCsv }) => {
                   tickLine={false}
                 />
                 <YAxis
+                  allowDecimals={false}
                   tickFormatter={(v) => faNum(v)}
                   tick={{ fill: 'var(--club-muted)', fontSize: 11 }}
                   axisLine={false}
                   tickLine={false}
                 />
                 <Tooltip content={<ChartTooltip unit="کمد" />} />
-                <Bar dataKey="occupied" stackId="a" name="اشغال" fill="#f43f5e" radius={[0, 0, 0, 0]} isAnimationActive={false} />
-                <Bar dataKey="reserved" stackId="a" name="رزروی" fill="#f59e0b" radius={[0, 0, 0, 0]} isAnimationActive={false} />
+                <Bar dataKey="occupied" stackId="a" name="اشغال" fill="#f43f5e" isAnimationActive={false} />
+                <Bar dataKey="reserved" stackId="a" name="رزروی" fill="#f59e0b" isAnimationActive={false} />
                 <Bar dataKey="available" stackId="a" name="آزاد" fill="#10b981" radius={[6, 6, 0, 0]} isAnimationActive={false} />
               </BarChart>
             </ResponsiveContainer>
@@ -543,36 +538,35 @@ export const ReportsPage: React.FC<Props> = ({ data, onExportCsv }) => {
         </div>
       </div>
 
-      {/* Visual Attention Cards for Receivables & Expiring Members */}
-      {attentionMembers.length > 0 && (
+      {/* Attention Members */}
+      {liveReport?.attentionMembers && liveReport.attentionMembers.length > 0 && (
         <div className="hw-panel p-5 flex flex-col gap-3">
           <div className="flex items-center justify-between">
             <h2 className="text-[14.5px] font-black">پرونده‌های نیازمند پیگیری (بدهی، بیمه یا انقضای نزدیک)</h2>
             <span className="text-[11px] font-bold text-club-muted tnum">
-              {faNum(attentionMembers.length)} مورد فعال
+              {faNum(liveReport.attentionMembers.length)} مورد فعال
             </span>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-            {attentionMembers.map((m) => (
+            {liveReport.attentionMembers.slice(0, 6).map((m, idx) => (
               <div
-                key={m.id}
+                key={`${m.memberId}-${idx}`}
                 className="rounded-xl bg-club-recessed border border-club-border p-3 flex items-center justify-between gap-2"
               >
                 <div className="min-w-0">
                   <div className="font-extrabold text-[12.5px] truncate">{m.fullName}</div>
-                  <div className="text-[11px] text-club-muted tnum mt-0.5">
-                    {faNum(m.sessionsRemaining)} جلسه • {!m.hasInsurance ? 'بدون بیمه' : 'بیمه معتبر'}
-                  </div>
+                  <div className="text-[11px] text-club-muted tnum mt-0.5">{m.issueDetail}</div>
                 </div>
-                {m.debtAmount > 0 ? (
-                  <span className="px-2.5 py-1 rounded-lg bg-rose-500/15 border border-rose-500/35 text-rose-400 text-[11px] font-black tnum shrink-0">
-                    {faNum(m.debtAmount)} ت
-                  </span>
-                ) : (
-                  <span className="px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-500/35 text-amber-400 text-[11px] font-black shrink-0">
-                    نیاز به تمدید
-                  </span>
-                )}
+                <span
+                  className={cn(
+                    'px-2.5 py-1 rounded-lg border text-[11px] font-black shrink-0',
+                    m.isCritical
+                      ? 'bg-rose-500/15 border-rose-500/35 text-rose-400'
+                      : 'bg-amber-500/15 border-amber-500/35 text-amber-400'
+                  )}
+                >
+                  {m.issueLabel}
+                </span>
               </div>
             ))}
           </div>

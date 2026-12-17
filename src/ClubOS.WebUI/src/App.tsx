@@ -45,6 +45,8 @@ export const App: React.FC = () => {
   const [highlightLocker, setHighlightLocker] = useState<number | null>(null);
   const [popupMode, setPopupMode] = useState<'allowed' | 'blocked' | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [busyLocker, setBusyLocker] = useState<number | null>(null);
+  const [connLost, setConnLost] = useState(false);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -56,11 +58,13 @@ export const App: React.FC = () => {
       const boot = await fetchBootstrap();
       setData(boot);
       setLoadError(null);
+      setConnLost(false);
       const skin = boot.settings.activeSkin || 'alpha-dark';
       document.documentElement.setAttribute('data-skin', skin);
     } catch (e: any) {
       console.error('Bootstrap error:', e);
       setLoadError(e?.message || 'خطا در اتصال به هسته محلی ClubOS');
+      setConnLost(true);
     }
   }, []);
 
@@ -117,42 +121,49 @@ export const App: React.FC = () => {
     setSkin(activeSkinMeta.dark ? 'alabaster-studio' : 'alpha-dark');
 
   const openRelay = async (num: number) => {
+    if (busyLocker === num) return;
+    setBusyLocker(num);
     try {
       const r = await apiPost(`/api/lockers/${num}/open`);
       showToast(r.message || `فرمان باز کردن شماره ${num} ارسال شد`);
     } catch (e: any) {
       showToast(e?.message || `خطا در ارسال فرمان شماره ${num}`);
+    } finally {
+      setBusyLocker(null);
     }
     refresh();
   };
 
   const toggleCheckin = async (l: Locker, memberId?: number) => {
+    if (busyLocker === l.number) return;
+    setBusyLocker(l.number);
     try {
       const isOcc = l.status === 'Occupied' || l.status === 'Overdue';
       if (isOcc) {
         const r = await apiPost(`/api/lockers/${l.number}/checkout`);
         showToast(r.message || `خروج ثبت و شماره ${l.number} آزاد شد`);
       } else {
-        if (memberId && l.status === 'Available') {
-          await apiPost(`/api/members/${memberId}/reserve-locker`, {
-            locker_number: l.number,
-          }).catch(() => {});
-        }
-        const r = await apiPost(`/api/lockers/${l.number}/checkin`);
+        const r = await apiPost(`/api/lockers/${l.number}/checkin`, memberId ? { memberId } : {});
         showToast(r.message || `ورود روی شماره ${l.number} ثبت شد`);
       }
     } catch (e: any) {
       showToast(e?.message || 'خطا در ثبت تردد');
+    } finally {
+      setBusyLocker(null);
     }
     refresh();
   };
 
   const toggleEnable = async (num: number) => {
+    if (busyLocker === num) return;
+    setBusyLocker(num);
     try {
       const r = await apiPost(`/api/lockers/${num}/toggle`);
       showToast(r.message || `وضعیت شماره ${num} تغییر کرد`);
     } catch (e: any) {
       showToast(e?.message || 'خطا در تغییر وضعیت');
+    } finally {
+      setBusyLocker(null);
     }
     refresh();
   };
@@ -213,18 +224,25 @@ export const App: React.FC = () => {
 
       {/* 100% Width Workspace */}
       <main className="flex-1 p-4 md:p-5 overflow-y-auto">
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={route}
-            initial={{ opacity: 0, y: 5 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -3 }}
-            transition={{ duration: 0.14, ease: 'easeOut' }}
-          >
+        {connLost && (
+          <div className="max-w-[1800px] mx-auto mb-3 rounded-xl bg-rose-500/15 border border-rose-500/40 px-4 py-2.5 flex items-center justify-between gap-3 text-[12px] font-bold text-rose-300">
+            <span>ارتباط با هسته محلی ClubOS (127.0.0.1:43880) موقتاً قطع شد.</span>
+            <button type="button" onClick={refresh} className="px-3 py-1 rounded-lg bg-rose-500 text-white text-[11.5px] font-extrabold">
+              اتصال مجدد
+            </button>
+          </div>
+        )}
+        <motion.div
+          key={route}
+          initial={{ opacity: 0, y: 4 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.12, ease: 'easeOut' }}
+        >
             {route === 'dashboard' && (
               <DashboardPage
                 data={data}
                 highlightLocker={highlightLocker}
+                busyLocker={busyLocker}
                 onRefresh={refresh}
                 onNavigate={setRoute}
                 onOpenRelay={openRelay}
@@ -240,27 +258,61 @@ export const App: React.FC = () => {
                 onSelectMember={setSelectedMemberId}
                 onNavigate={setRoute}
                 onRenew={async (id) => {
-                  const r = await apiPost(`/api/members/${id}/renew`);
-                  showToast(r.message || 'اشتراک تمدید شد');
+                  try {
+                    const r = await apiPost(`/api/members/${id}/renew`);
+                    showToast(r.message || 'اشتراک تمدید شد');
+                  } catch (e: any) {
+                    showToast(e?.message || 'خطا در تمدید اشتراک');
+                  }
                   await refresh();
                 }}
                 onReserveLocker={async (id, lockerNumber) => {
-                  const r = await apiPost(`/api/members/${id}/reserve-locker`, {
-                    locker_number: lockerNumber,
-                  });
-                  showToast(r.message || 'رزرو ثبت شد');
+                  try {
+                    const r = await apiPost(`/api/members/${id}/reserve-locker`, {
+                      locker_number: lockerNumber,
+                    });
+                    showToast(r.message || 'رزرو ثبت شد');
+                  } catch (e: any) {
+                    showToast(e?.message || 'خطا در ثبت رزرو');
+                  }
+                  await refresh();
+                }}
+                onUnreserveLocker={async (id) => {
+                  try {
+                    const r = await apiPost(`/api/members/${id}/unreserve-locker`);
+                    showToast(r.message || 'رزرو اختصاصی لغو شد');
+                  } catch (e: any) {
+                    showToast(e?.message || 'خطا در لغو رزرو');
+                  }
+                  await refresh();
+                }}
+                onToggleInsurance={async (id, hasInsurance) => {
+                  try {
+                    const r = await apiPost(`/api/members/${id}/insurance`, { hasInsurance });
+                    showToast(r.message || 'وضعیت بیمه بروزرسانی شد');
+                  } catch (e: any) {
+                    showToast(e?.message || 'خطا در بروزرسانی بیمه');
+                  }
                   await refresh();
                 }}
                 onSettleDebt={async (id, amountToman) => {
-                  const r = await apiPost(`/api/members/${id}/settle-debt`, {
-                    amountToman: amountToman || 0,
-                  });
-                  showToast(r.message || 'بدهی تسویه شد');
+                  try {
+                    const r = await apiPost(`/api/members/${id}/settle-debt`, {
+                      amountToman: amountToman || 0,
+                    });
+                    showToast(r.message || 'بدهی تسویه شد');
+                  } catch (e: any) {
+                    showToast(e?.message || 'خطا در تسویه بدهی');
+                  }
                   await refresh();
                 }}
                 onGrantGrace={async (id, days) => {
-                  const r = await apiPost(`/api/members/${id}/grace`, { days });
-                  showToast(r.message || `${days} روز مهلت ثبت شد`);
+                  try {
+                    const r = await apiPost(`/api/members/${id}/grace`, { days });
+                    showToast(r.message || `${days} روز مهلت ثبت شد`);
+                  } catch (e: any) {
+                    showToast(e?.message || 'خطا در ثبت مهلت موقت');
+                  }
                   await refresh();
                 }}
                 onExportCsv={exportCsv}
@@ -283,8 +335,12 @@ export const App: React.FC = () => {
               <MigrationPage
                 data={data}
                 onCreateBackup={async () => {
-                  const r = await apiPost('/api/backups/create');
-                  showToast(r.message || 'بکاپ جدید ایجاد و تایید شد');
+                  try {
+                    const r = await apiPost('/api/backups/create');
+                    showToast(r.message || 'بکاپ جدید ایجاد و تایید شد');
+                  } catch (e: any) {
+                    showToast(e?.message || 'خطا در ایجاد بکاپ');
+                  }
                   await refresh();
                 }}
               />
@@ -297,8 +353,7 @@ export const App: React.FC = () => {
                 onChangeDensity={saveDensity}
               />
             )}
-          </motion.div>
-        </AnimatePresence>
+        </motion.div>
       </main>
 
       <CheckinModal mode={popupMode} onClose={() => setPopupMode(null)} />
