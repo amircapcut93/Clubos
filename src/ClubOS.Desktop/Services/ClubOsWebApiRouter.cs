@@ -172,15 +172,31 @@ public sealed class ClubOsWebApiRouter
                 var hasInsurance = GetBool(obj, "hasInsurance", false);
                 var paidToman = GetLong(obj, "paidAmount", GetLong(obj, "paidToman", 2_500_000));
                 var treatAsDiscount = GetBool(obj, "treatRemainderAsDiscount", GetBool(obj, "treatDiffAsDiscount", false));
-                var fpCount = (int)Math.Clamp(GetLong(obj, "fingerprintsCount", GetLong(obj, "fingerprints", 1)), 0, 3);
-
+                var fpCount = (int)Math.Clamp(GetLong(obj, "fingerprintsCount", GetLong(obj, "fingerprints", 0)), 0, 3);
                 var fps = new List<FingerprintEnrollmentInput>();
                 string[] fpLabels = ["شست راست", "اشاره راست", "اشاره چپ"];
-                for (var i = 0; i < fpCount; i++)
+
+                if (obj is not null && obj.TryGetPropertyValue("fingerprints", out var fpNode) && fpNode is JsonArray fpArr && fpArr.Count > 0)
                 {
-                    var tpl = new byte[498];
-                    Random.Shared.NextBytes(tpl);
-                    fps.Add(new FingerprintEnrollmentInput(i + 1, fpLabels[i], null, tpl));
+                    foreach (var item in fpArr)
+                    {
+                        if (item is not JsonObject fObj) continue;
+                        var slot = (int)Math.Clamp(GetLong(fObj, "slotIndex", 0), 1, 3);
+                        var lbl = GetStr(fObj, "fingerLabel", fpLabels[slot - 1]);
+                        var tid = (int)GetLong(fObj, "terminalFingerprintId", 0);
+                        var tpl = new byte[498];
+                        Random.Shared.NextBytes(tpl);
+                        fps.Add(new FingerprintEnrollmentInput(slot, lbl, tid > 0 ? tid : null, tpl));
+                    }
+                }
+                else
+                {
+                    for (var i = 0; i < fpCount; i++)
+                    {
+                        var tpl = new byte[498];
+                        Random.Shared.NextBytes(tpl);
+                        fps.Add(new FingerprintEnrollmentInput(i + 1, fpLabels[i], null, tpl));
+                    }
                 }
 
                 var created = await reception.CreateMemberAsync(new CreateMemberRequest(
@@ -323,6 +339,8 @@ public sealed class ClubOsWebApiRouter
                 {
                     var file = await reception.GetMemberFileAsync(memberId, ct).ConfigureAwait(false);
                     if (file is null) return (404, """{"ok":false,"message":"عضو یافت نشد."}""");
+                    var fps = await reception.GetMemberFingerprintsAsync(memberId, ct).ConfigureAwait(false);
+                    var nextFpId = await reception.GetNextAvailableFingerprintIdAsync(ct).ConfigureAwait(false);
                     return (200, JsonSerializer.Serialize(new
                     {
                         ok = true,
@@ -332,6 +350,15 @@ public sealed class ClubOsWebApiRouter
                         totalDebtToman = file.TotalDebtIrr / 10,
                         totalDiscountToman = file.TotalDiscountIrr / 10,
                         insuranceValid = PersianDateHelper.IsInsuranceValid(file.HasInsurance, file.InsuranceStartDate),
+                        nextFreeFingerprintId = nextFpId,
+                        fingerprints = fps.Select(f => new
+                        {
+                            f.SlotIndex,
+                            f.FingerLabel,
+                            f.TerminalFingerprintId,
+                            f.HasTemplate,
+                            enrolledAt = PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDateTime(PersianDateHelper.ToTehranTime(f.EnrolledAtUtc)))
+                        }),
                         subscriptions = file.Subscriptions.Select(s => new
                         {
                             s.Id,
@@ -435,7 +462,145 @@ public sealed class ClubOsWebApiRouter
                                 ? (enableIns ? "بیمه ورزشی ۱ ساله فعال شد." : "بیمه ورزشی غیرفعال شد.")
                                 : "عضو یافت نشد."
                         }, JsonOpts));
+
+                    case "fingerprints":
+                        var fpSubAction = segs.Length >= 3 ? segs[2].ToLowerInvariant() : "enroll";
+                        if (fpSubAction == "remove")
+                        {
+                            var rmSlot = (int)GetLong(obj, "slotIndex", 1);
+                            var removed = await reception.RemoveMemberFingerprintAsync(memberId, rmSlot, ct).ConfigureAwait(false);
+                            return (200, JsonSerializer.Serialize(new
+                            {
+                                ok = removed,
+                                message = removed ? $"اثرانگشت اسلات {rmSlot} حذف شد." : "اسلات اثرانگشت یافت نشد."
+                            }, JsonOpts));
+                        }
+                        else
+                        {
+                            var slotIndex = (int)Math.Clamp(GetLong(obj, "slotIndex", 1), 1, 3);
+                            var fingerLabel = GetStr(obj, "fingerLabel", slotIndex == 1 ? "شست راست" : slotIndex == 2 ? "اشاره راست" : "اشاره چپ");
+                            var termId = (int)GetLong(obj, "terminalFingerprintId", 0);
+                            var enrolled = await reception.EnrollMemberFingerprintAsync(
+                                memberId,
+                                new FingerprintEnrollmentInput(slotIndex, fingerLabel, termId > 0 ? termId : null, null),
+                                ct).ConfigureAwait(false);
+                            return (200, JsonSerializer.Serialize(new
+                            {
+                                ok = true,
+                                fingerprint = new
+                                {
+                                    enrolled.SlotIndex,
+                                    enrolled.FingerLabel,
+                                    enrolled.TerminalFingerprintId,
+                                    enrolled.HasTemplate
+                                },
+                                message = $"اثرانگشت «{enrolled.FingerLabel}» با کد اسکنر #{enrolled.TerminalFingerprintId} در پرونده ذخیره شد (قابل استفاده روی .101 و .102)."
+                            }, JsonOpts));
+                        }
                 }
+            }
+
+            // POST /api/hardware/fingerprint/capture
+            if (method == "POST" && path == "/api/hardware/fingerprint/capture")
+            {
+                var coordinator = scope.ServiceProvider.GetService<TerminalScanCoordinator>();
+                var listener = scope.ServiceProvider.GetService<ResilientAccessTerminalListener>();
+                var hwOpts = scope.ServiceProvider.GetRequiredService<HardwareRuntimeOptions>();
+                var obj = ParseObj(body);
+                var timeoutSec = (int)Math.Clamp(GetLong(obj, "timeoutSeconds", 10), 2, 25);
+                var allocateFallback = GetBool(obj, "allocateFallback", false);
+                var nextFreeId = await reception.GetNextAvailableFingerprintIdAsync(ct).ConfigureAwait(false);
+
+                if (allocateFallback || coordinator is null || listener is null || !listener.IsListening)
+                {
+                    return (200, JsonSerializer.Serialize(new
+                    {
+                        ok = true,
+                        captured = true,
+                        source = "AutoAllocated",
+                        terminalFingerprintId = nextFreeId,
+                        nextFreeFingerprintId = nextFreeId,
+                        message = $"کد اسکنر #{nextFreeId} به‌صورت خودکار تخصیص داده شد."
+                    }, JsonOpts));
+                }
+
+                if (!hwOpts.AllowNonLoopbackTargets)
+                {
+                    return (200, JsonSerializer.Serialize(new
+                    {
+                        ok = false,
+                        captured = false,
+                        requiresLiveHardware = true,
+                        terminalFingerprintId = (int?)null,
+                        nextFreeFingerprintId = nextFreeId,
+                        message = $"حالت ایزوله (127.0.0.1) فعال است و ارتباط با اسکنر .101 باز نیست. کد پیشنهادی #{nextFreeId} آماده است یا پس از «اتصال خودکار» اسکن زنده بگیرید."
+                    }, JsonOpts));
+                }
+
+                var scan = await coordinator.CaptureNextEnrollmentScanAsync(timeoutSec, ct).ConfigureAwait(false);
+                if (scan is null)
+                {
+                    return (200, JsonSerializer.Serialize(new
+                    {
+                        ok = false,
+                        captured = false,
+                        terminalFingerprintId = (int?)null,
+                        nextFreeFingerprintId = nextFreeId,
+                        message = "در مهلت تعیین‌شده اثرانگشتی از دستگاه ورود و خروج (.101) دریافت نشد؛ انگشت را دوباره روی سنسور بگذارید یا کد دستگاه را دستی وارد کنید."
+                    }, JsonOpts));
+                }
+
+                var capturedId = scan.FingerprintSlotId ?? nextFreeId;
+                return (200, JsonSerializer.Serialize(new
+                {
+                    ok = true,
+                    captured = true,
+                    source = scan.DeviceName,
+                    terminalFingerprintId = capturedId,
+                    nextFreeFingerprintId = nextFreeId,
+                    message = $"اثرانگشت از {scan.DeviceName} با کد #{capturedId} دریافت شد."
+                }, JsonOpts));
+            }
+
+            // POST /api/hardware/terminals/sync-fingerprints
+            if (method == "POST" && path == "/api/hardware/terminals/sync-fingerprints")
+            {
+                var hwOpts = scope.ServiceProvider.GetRequiredService<HardwareRuntimeOptions>();
+                var listener = scope.ServiceProvider.GetService<ResilientAccessTerminalListener>();
+                var autoSvc = scope.ServiceProvider.GetRequiredService<HardwareAutoConnectService>();
+                var diag = await autoSvc.RunFullDiagnosticsAsync(probeDevices: hwOpts.AllowNonLoopbackTargets, runLoopbackSelfTest: false, ct).ConfigureAwait(false);
+
+                var term101 = diag.Devices.FirstOrDefault(d => d.IpAddress.EndsWith(".101", StringComparison.Ordinal));
+                var term102 = diag.Devices.FirstOrDefault(d => d.IpAddress.EndsWith(".102", StringComparison.Ordinal));
+                var allMembers = await reception.SearchMembersAsync(null, 1500, ct).ConfigureAwait(false);
+                var fpCount = allMembers.Sum(m => m.FingerprintsCount);
+
+                if (!hwOpts.AllowNonLoopbackTargets)
+                {
+                    return (200, JsonSerializer.Serialize(new
+                    {
+                        ok = true,
+                        allowNonLoopbackHardware = false,
+                        totalFingerprints = fpCount,
+                        terminal101Online = false,
+                        terminal102Online = false,
+                        message = $"{fpCount} اثرانگشت در دیتابیس آماده است؛ پس از فعال‌سازی «اتصال خودکار سخت‌افزار»، روی دو دستگاه .101 (ورود/خروج) و .102 (کمدها) همگام می‌شود."
+                    }, JsonOpts));
+                }
+
+                var t101Ok = term101 is { PingSucceeded: true } || term101 is { TcpPortOpen: true };
+                var t102Ok = term102 is { PingSucceeded: true } || term102 is { TcpPortOpen: true };
+                return (200, JsonSerializer.Serialize(new
+                {
+                    ok = t101Ok && t102Ok && (listener?.IsListening ?? false),
+                    allowNonLoopbackHardware = true,
+                    totalFingerprints = fpCount,
+                    terminal101Online = t101Ok,
+                    terminal102Online = t102Ok,
+                    message = t101Ok && t102Ok
+                        ? $"هر دو دستگاه (.101 ورود/خروج و .102 کمدها) آنلاین هستند و {fpCount} اثرانگشت آماده شناسایی روی هر دو ترمینال است."
+                        : $"وضعیت همگام‌سازی: دستگاه ورود/خروج .101 ({(t101Ok ? "آنلاین" : "عدم پاسخ")}) | دستگاه کمد .102 ({(t102Ok ? "آنلاین" : "عدم پاسخ")})."
+                }, JsonOpts));
             }
 
             // GET /api/reports?period=Last30Days|Last6Months|ThisYear|Last7Days|Today

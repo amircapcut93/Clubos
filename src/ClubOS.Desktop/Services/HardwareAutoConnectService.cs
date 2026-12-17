@@ -559,8 +559,8 @@ public sealed class HardwareAutoConnectService
                 ("برد کمد ۴ (.204)", "192.168.1.204", _hwOptions.DefaultLockerBoardPort, false),
                 ("برد کمد ۵ (.205)", "192.168.1.205", _hwOptions.DefaultLockerBoardPort, false),
                 ("برد کمد ۶ (.206)", "192.168.1.206", _hwOptions.DefaultLockerBoardPort, false),
-                ("ترمینال ورودی و گیت (.101)", "192.168.1.101", 80, true),
-                ("ترمینال سمت کمد (.102)", "192.168.1.102", 80, true)
+                ("دستگاه اثرانگشت ورود و خروج (.101)", "192.168.1.101", 80, true),
+                ("دستگاه اثرانگشت کمدها (.102)", "192.168.1.102", 80, true)
             ];
         }
 

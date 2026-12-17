@@ -306,8 +306,8 @@ public sealed class ResilientAccessTerminalListener : IAccessReader, IDisposable
             var ct = _cts.Token;
             var ports = new (string Name, int Port)[]
             {
-                ("ترمینال ورودی و گیت (.101)", _options.AccessTerminal101Port),
-                ("ترمینال کمد (.102)", _options.AccessTerminal102Port)
+                ("دستگاه اثرانگشت ورود و خروج (.101)", _options.AccessTerminal101Port),
+                ("دستگاه اثرانگشت کمدها (.102)", _options.AccessTerminal102Port)
             };
 
             var startedPorts = new List<int>();

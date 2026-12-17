@@ -12,9 +12,11 @@ import {
   Wallet,
   XCircle,
   ShieldPlus,
+  Radio,
+  Trash2,
 } from 'lucide-react';
 import type { BootstrapData, Member, RouteKey } from '../types/clubos';
-import { apiGet, faNum, normFa } from '../api/client';
+import { apiGet, apiPost, faNum, normFa } from '../api/client';
 import { cn } from '../utils/cn';
 
 interface Props {
@@ -28,6 +30,8 @@ interface Props {
   onToggleInsurance: (id: number, hasInsurance: boolean) => Promise<void>;
   onSettleDebt: (id: number, amountToman?: number) => Promise<void>;
   onGrantGrace: (id: number, days: number) => Promise<void>;
+  onRefreshMemberData?: () => Promise<void>;
+  onNotify?: (msg: string, kind?: 'ok' | 'err') => void;
   onExportCsv: () => void;
 }
 
@@ -35,6 +39,14 @@ interface MemberFileDetails {
   totalDebtToman?: number;
   totalDiscountToman?: number;
   insuranceValid?: boolean;
+  nextFreeFingerprintId?: number;
+  fingerprints?: {
+    slotIndex: number;
+    fingerLabel: string;
+    terminalFingerprintId?: number | null;
+    hasTemplate: boolean;
+    enrolledAt?: string;
+  }[];
   subscriptions?: {
     id: number;
     planTitle: string;
@@ -64,6 +76,8 @@ export const MembersPage: React.FC<Props> = ({
   onToggleInsurance,
   onSettleDebt,
   onGrantGrace,
+  onRefreshMemberData,
+  onNotify,
   onExportCsv,
 }) => {
   const [filter, setFilter] = useState<'all' | 'debt' | 'expiring' | 'noins' | 'expired' | 'reserved'>('all');
@@ -72,6 +86,7 @@ export const MembersPage: React.FC<Props> = ({
   const [reserveNum, setReserveNum] = useState<number>(77);
   const [memberFile, setMemberFile] = useState<MemberFileDetails | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [manualFpId, setManualFpId] = useState('');
 
   const filtered = useMemo(() => {
     const q = normFa(search);
@@ -141,6 +156,74 @@ export const MembersPage: React.FC<Props> = ({
       setBusyAction(null);
     }
   };
+
+  const reloadMemberFile = async (memberId: number) => {
+    try {
+      const res = await apiGet<MemberFileDetails>(`/api/members/${memberId}/file`);
+      setMemberFile(res);
+    } catch {
+      setMemberFile(null);
+    }
+  };
+
+  const enrollFinger = async (slotIndex: number, fingerLabel: string, useLiveScan: boolean, explicitId?: number) => {
+    if (!activeMember) return;
+    await runAction(`fp-enroll-${slotIndex}`, async () => {
+      let termId = explicitId;
+      if (useLiveScan) {
+        const cap = await apiPost<{
+          ok: boolean;
+          captured: boolean;
+          terminalFingerprintId?: number | null;
+          nextFreeFingerprintId?: number;
+          message: string;
+        }>('/api/hardware/fingerprint/capture', { timeoutSeconds: 10, allocateFallback: false });
+
+        if (!cap.captured || !cap.terminalFingerprintId) {
+          if (cap.nextFreeFingerprintId) {
+            setManualFpId(String(cap.nextFreeFingerprintId));
+          }
+          onNotify?.(cap.message, 'err');
+          return;
+        }
+        termId = cap.terminalFingerprintId;
+      }
+
+      const res = await apiPost<{ ok: boolean; message: string }>(
+        `/api/members/${activeMember.id}/fingerprints/enroll`,
+        {
+          slotIndex,
+          fingerLabel,
+          terminalFingerprintId: termId || 0,
+        }
+      );
+      onNotify?.(res.message, 'ok');
+      setManualFpId('');
+      await reloadMemberFile(activeMember.id);
+      await onRefreshMemberData?.();
+    });
+  };
+
+  const removeFinger = async (slotIndex: number) => {
+    if (!activeMember) return;
+    await runAction(`fp-rm-${slotIndex}`, async () => {
+      const res = await apiPost<{ ok: boolean; message: string }>(
+        `/api/members/${activeMember.id}/fingerprints/remove`,
+        { slotIndex }
+      );
+      onNotify?.(res.message, res.ok ? 'ok' : 'err');
+      await reloadMemberFile(activeMember.id);
+      await onRefreshMemberData?.();
+    });
+  };
+
+  const syncTerminals = () =>
+    runAction('fp-sync-terminals', async () => {
+      const res = await apiPost<{ ok: boolean; allowNonLoopbackHardware?: boolean; message: string }>(
+        '/api/hardware/terminals/sync-fingerprints'
+      );
+      onNotify?.(res.message, res.allowNonLoopbackHardware && !res.ok ? 'err' : 'ok');
+    });
 
   return (
     <div className="flex flex-col gap-4 max-w-[1800px] mx-auto">
@@ -555,6 +638,104 @@ export const MembersPage: React.FC<Props> = ({
                   >
                     ثبت رزرو
                   </button>
+                </div>
+              </div>
+
+              {/* 3-Finger Biometric Registration & Terminal Sync (.101 / .102) */}
+              <div className="rounded-xl bg-club-recessed border border-club-border p-3 flex flex-col gap-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[12px] font-extrabold flex items-center gap-1.5">
+                    <Fingerprint className="w-3.5 h-3.5 text-club-primary" />
+                    <span>اثرانگشت (.۱۰۱ ورود و .۱۰۲ کمد)</span>
+                  </span>
+                  <button
+                    type="button"
+                    data-sync-terminals
+                    disabled={busyAction !== null}
+                    onClick={syncTerminals}
+                    className="text-[10.5px] font-extrabold text-club-secondary hover:underline inline-flex items-center gap-1"
+                  >
+                    <Radio className="w-3 h-3" />
+                    <span>همگام‌سازی .۱۰۱ ⇄ .۱۰۲</span>
+                  </button>
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  {[
+                    { slotIndex: 1, label: 'شست راست' },
+                    { slotIndex: 2, label: 'اشاره راست' },
+                    { slotIndex: 3, label: 'اشاره چپ' },
+                  ].map((s) => {
+                    const existing = memberFile?.fingerprints?.find((f) => f.slotIndex === s.slotIndex);
+                    const isCapturing = busyAction === `fp-enroll-${s.slotIndex}`;
+                    return (
+                      <div
+                        key={s.slotIndex}
+                        className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-club-surface2 border border-club-border text-[11px]"
+                      >
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="font-extrabold tnum">{s.label}</span>
+                          {existing ? (
+                            <span dir="ltr" className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-club-ok font-bold">
+                              #{existing.terminalFingerprintId ?? '—'}{existing.hasTemplate ? ' • 498B' : ''}
+                            </span>
+                          ) : (
+                            <span className="text-[10px] text-club-muted">خالی</span>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            data-member-fp-scan={s.slotIndex}
+                            disabled={busyAction !== null}
+                            onClick={() => enrollFinger(s.slotIndex, s.label, true)}
+                            className="px-2 py-1 rounded bg-club-primary/15 border border-club-primary/35 text-club-primary text-[10.5px] font-extrabold hover:bg-club-primary/25 disabled:opacity-50"
+                          >
+                            {isCapturing ? 'در حال اسکن...' : 'اسکن .۱۰۱'}
+                          </button>
+                          <button
+                            type="button"
+                            data-member-fp-auto={s.slotIndex}
+                            disabled={busyAction !== null}
+                            onClick={() =>
+                              enrollFinger(
+                                s.slotIndex,
+                                s.label,
+                                false,
+                                Number(manualFpId) > 0 ? Number(manualFpId) : undefined
+                              )
+                            }
+                            className="px-2 py-1 rounded bg-club-recessed border border-club-border text-[10.5px] font-bold hover:border-club-borderStrong disabled:opacity-50"
+                          >
+                            ثبت کد
+                          </button>
+                          {existing && (
+                            <button
+                              type="button"
+                              disabled={busyAction !== null}
+                              onClick={() => removeFinger(s.slotIndex)}
+                              title="حذف اثرانگشت"
+                              className="p-1 rounded text-club-danger hover:bg-rose-500/15"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="flex items-center gap-2 pt-0.5">
+                  <input
+                    type="number"
+                    dir="ltr"
+                    value={manualFpId}
+                    onChange={(e) => setManualFpId(e.target.value)}
+                    placeholder={`کد دلخواه دستگاه (پیشنهاد: ${memberFile?.nextFreeFingerprintId ?? 1001})`}
+                    className="flex-1 min-w-0 px-2.5 py-1 rounded-lg bg-club-surface2 border border-club-border text-[11px] font-mono outline-none"
+                  />
                 </div>
               </div>
 

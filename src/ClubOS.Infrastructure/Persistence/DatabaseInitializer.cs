@@ -245,7 +245,7 @@ public static class DatabaseInitializer
             db.HardwareDevices.AddRange(
                 new HardwareDevice
                 {
-                    Name = "ترمینال ورودی و گیت (.101)",
+                    Name = "دستگاه اثرانگشت ورود و خروج (.101)",
                     Kind = DeviceKind.AccessTerminal,
                     Protocol = DeviceProtocol.TcpListenerWithPort80Control,
                     Address = "192.168.1.101",
@@ -257,7 +257,7 @@ public static class DatabaseInitializer
                 },
                 new HardwareDevice
                 {
-                    Name = "ترمینال سمت کمد (.102)",
+                    Name = "دستگاه اثرانگشت کمدها (.102)",
                     Kind = DeviceKind.LockerOnlyTerminal,
                     Protocol = DeviceProtocol.TcpListenerWithPort80Control,
                     Address = "192.168.1.102",

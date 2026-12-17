@@ -209,6 +209,42 @@ public sealed class ProductionReadinessTests
         Assert.Equal("009911", card2);
     }
 
+    [Fact]
+    public async Task EnrollMemberFingerprintAsync_Supports3Slots_EnforcesUniqueness_AndPromotesPrimary()
+    {
+        var dbName = $"ClubOS_FpEnroll_{Guid.NewGuid():N}";
+        var factory = new InMemoryFactory(dbName);
+        await DatabaseInitializer.EnsureInitializedAsync(factory);
+
+        using var controller = new ResilientWifiLockerController();
+        var reception = new ReceptionService(factory, controller);
+
+        var m1 = await reception.CreateMemberAsync(new CreateMemberRequest("امیر", "احمدی", "09121111111", null, null, Gender.Male, null));
+        var m2 = await reception.CreateMemberAsync(new CreateMemberRequest("رضا", "صادقی", "09122222222", null, null, Gender.Male, null));
+
+        var fp1 = await reception.EnrollMemberFingerprintAsync(m1.Id, new FingerprintEnrollmentInput(1, "شست راست", 1201, null));
+        Assert.Equal(1201, fp1.TerminalFingerprintId);
+        Assert.True(fp1.HasTemplate);
+
+        var fp2 = await reception.EnrollMemberFingerprintAsync(m1.Id, new FingerprintEnrollmentInput(2, "اشاره راست", null, null));
+        Assert.True(fp2.TerminalFingerprintId > 1201);
+
+        // Duplicate terminal ID on a different member must be rejected clearly.
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            reception.EnrollMemberFingerprintAsync(m2.Id, new FingerprintEnrollmentInput(1, "شست راست", 1201, null)));
+
+        // Lookup by enrolled finger resolves to m1 cleanly.
+        var found = await reception.FindMemberByFingerprintIdAsync(fp2.TerminalFingerprintId!.Value);
+        Assert.NotNull(found);
+        Assert.Equal(m1.Id, found!.Id);
+
+        // Removing slot 1 leaves slot 2 active.
+        Assert.True(await reception.RemoveMemberFingerprintAsync(m1.Id, 1));
+        var remaining = await reception.GetMemberFingerprintsAsync(m1.Id);
+        Assert.Single(remaining);
+        Assert.Equal(2, remaining[0].SlotIndex);
+    }
+
     private sealed class InMemoryFactory(string dbName) : IDbContextFactory<ClubOsDbContext>
     {
         public ClubOsDbContext CreateDbContext()

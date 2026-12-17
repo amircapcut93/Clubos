@@ -440,10 +440,12 @@ export const App: React.FC = () => {
                     const r = await apiPost(`/api/members/${id}/grace`, { days });
                     showToast(r.message || `${days} روز مهلت ثبت شد`);
                   } catch (e: any) {
-                    showToast(e?.message || 'خطا در ثبت مهلت موقت');
+                    showToast(e?.message || 'خطا در ثبت مهلت موقت', 'err');
                   }
                   await refresh();
                 }}
+                onRefreshMemberData={refresh}
+                onNotify={showToast}
                 onExportCsv={exportCsv}
               />
             )}
@@ -546,8 +548,8 @@ export const App: React.FC = () => {
             initial={{ opacity: 0, y: 14, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 10, scale: 0.96 }}
-            className={`fixed bottom-5 left-5 z-50 px-4 py-2.5 rounded-xl bg-club-surface border text-[12.5px] font-extrabold shadow-2xl ${
-              toast.kind === 'err' ? 'border-rose-500/70 text-club-danger' : 'border-club-primary/50 text-club-text'
+            className={`fixed bottom-5 left-5 z-50 max-w-md px-4 py-3 rounded-xl bg-club-recessed/95 backdrop-blur-md border-2 text-[12.5px] font-extrabold shadow-[0_18px_40px_rgba(0,0,0,0.65)] leading-relaxed ${
+              toast.kind === 'err' ? 'border-rose-500 text-club-danger' : 'border-club-primary text-club-text'
             }`}
           >
             {toast.text}

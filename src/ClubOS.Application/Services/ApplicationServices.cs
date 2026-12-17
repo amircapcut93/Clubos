@@ -15,6 +15,10 @@ public interface IReceptionService
     Task<bool> UpdateMemberInsuranceAsync(int memberId, bool hasInsurance, DateTime? insuranceStartDate, CancellationToken cancellationToken = default);
     Task<Member?> FindMemberByFingerprintIdAsync(int terminalFingerprintId, CancellationToken cancellationToken = default);
     Task<Member?> FindMemberByCardNumberAsync(string cardNumber, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<MemberFingerprintDto>> GetMemberFingerprintsAsync(int memberId, CancellationToken cancellationToken = default);
+    Task<MemberFingerprintDto> EnrollMemberFingerprintAsync(int memberId, FingerprintEnrollmentInput input, CancellationToken cancellationToken = default);
+    Task<bool> RemoveMemberFingerprintAsync(int memberId, int slotIndex, CancellationToken cancellationToken = default);
+    Task<int> GetNextAvailableFingerprintIdAsync(CancellationToken cancellationToken = default);
     Task<AccessScanOutcomeDto> ProcessAccessScanAsync(AccessScanEvent scan, int lockerTerminalPort = 43102, CancellationToken cancellationToken = default);
     Task<MemberSubscription> AssignSubscriptionAsync(AssignSubscriptionRequest request, CancellationToken cancellationToken = default);
     Task<DebtSettlementResult> SettleMemberDebtAsync(SettleDebtRequest request, CancellationToken cancellationToken = default);

@@ -274,16 +274,18 @@ export const DevicesPage: React.FC<Props> = ({ data, onTestBoardRelay, onOpenAut
 
           <div className="grid grid-cols-2 gap-2.5 text-[12px] tnum">
             <div className="rounded-xl hw-recessed p-3">
-              <div className="text-[10.5px] text-club-muted font-bold">ترمینال گیت و ثبت (.101)</div>
+              <div className="text-[10.5px] text-club-muted font-bold">دستگاه ۱: ورود و خروج (.101)</div>
               <div dir="ltr" className="font-mono font-black text-club-text mt-1 text-left">
                 192.168.1.101:{diag?.terminalListener.port101 ?? 43101}
               </div>
+              <div className="text-[10px] text-club-secondary font-bold mt-1">ثبت اثرانگشت + تردد ورود/خروج</div>
             </div>
             <div className="rounded-xl hw-recessed p-3">
-              <div className="text-[10.5px] text-club-muted font-bold">ترمینال کمد (.102)</div>
+              <div className="text-[10.5px] text-club-muted font-bold">دستگاه ۲: کمدها (.102)</div>
               <div dir="ltr" className="font-mono font-black text-club-primary mt-1 text-left">
                 192.168.1.102:{diag?.terminalListener.port102 ?? 43102}
               </div>
+              <div className="text-[10px] text-club-ok font-bold mt-1">باز کردن کمد فعلی بدون کسر جلسه</div>
             </div>
             <div className="rounded-xl hw-recessed p-3 col-span-2">
               <div className="text-[10.5px] text-club-muted font-bold flex items-center gap-1.5">

@@ -1,9 +1,17 @@
 import React, { useState } from 'react';
-import { Fingerprint, Check, Shield, UserPlus, Sparkles } from 'lucide-react';
+import { Fingerprint, Check, Shield, UserPlus, Sparkles, Radio, Trash2, KeyRound, Loader2 } from 'lucide-react';
 import type { RuntimeModulesConfig } from '../types/clubos';
 import { DEFAULT_MODULES_CONFIG } from '../types/clubos';
-import { faNum } from '../api/client';
+import { apiPost, faNum } from '../api/client';
 import { cn } from '../utils/cn';
+
+interface FingerSlotDraft {
+  slotIndex: number;
+  fingerLabel: string;
+  enrolled: boolean;
+  terminalFingerprintId: number | null;
+  manualIdText: string;
+}
 
 interface Props {
   plansConfig?: RuntimeModulesConfig['plans'];
@@ -17,6 +25,7 @@ interface Props {
     paidAmount: number;
     treatRemainderAsDiscount: boolean;
     fingerprintsCount: number;
+    fingerprints?: { slotIndex: number; fingerLabel: string; terminalFingerprintId: number | null }[];
   }) => Promise<void>;
 }
 
@@ -30,7 +39,13 @@ export const NewMemberPage: React.FC<Props> = ({ plansConfig, onCreateMember }) 
   const [hasInsurance, setHasInsurance] = useState(false);
   const [paidAmount, setPaidAmount] = useState(cfg.dailyPriceToman);
   const [asDiscount, setAsDiscount] = useState(false);
-  const [fingers, setFingers] = useState([true, false, false]);
+  const [slots, setSlots] = useState<FingerSlotDraft[]>([
+    { slotIndex: 1, fingerLabel: 'شست راست', enrolled: false, terminalFingerprintId: null, manualIdText: '' },
+    { slotIndex: 2, fingerLabel: 'اشاره راست', enrolled: false, terminalFingerprintId: null, manualIdText: '' },
+    { slotIndex: 3, fingerLabel: 'اشاره چپ', enrolled: false, terminalFingerprintId: null, manualIdText: '' },
+  ]);
+  const [capturingSlot, setCapturingSlot] = useState<number | null>(null);
+  const [fpNotice, setFpNotice] = useState<{ kind: 'ok' | 'warn'; text: string; suggestedId?: number | null; targetSlot?: number } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -38,7 +53,7 @@ export const NewMemberPage: React.FC<Props> = ({ plansConfig, onCreateMember }) 
   const planName = plan === 'daily' ? cfg.dailyTitle : cfg.threeDaysTitle;
   const total = planPrice + (hasInsurance ? cfg.insurancePriceToman : 0);
   const diff = Math.max(0, total - paidAmount);
-  const enrolledCount = fingers.filter(Boolean).length;
+  const enrolledCount = slots.filter((s) => s.enrolled).length;
   const initials = fullName.trim().slice(0, 2) || 'آلفا';
 
   const selectPlan = (nextPlan: 'daily' | '3days') => {
@@ -81,6 +96,71 @@ export const NewMemberPage: React.FC<Props> = ({ plansConfig, onCreateMember }) 
     return normalized ? Math.min(999_999_999, Number(normalized)) : 0;
   };
 
+  const captureFingerSlot = async (slotIndex: number, allocateFallback = false) => {
+    if (capturingSlot !== null) return;
+    setCapturingSlot(slotIndex);
+    setFpNotice(null);
+    try {
+      const res = await apiPost<{
+        ok: boolean;
+        captured: boolean;
+        terminalFingerprintId?: number | null;
+        nextFreeFingerprintId?: number;
+        message: string;
+      }>('/api/hardware/fingerprint/capture', { timeoutSeconds: 10, allocateFallback });
+
+      if (res.captured && res.terminalFingerprintId) {
+        const usedByOther = slots.some(
+          (s) => s.slotIndex !== slotIndex && s.enrolled && s.terminalFingerprintId === res.terminalFingerprintId
+        );
+        const finalId = usedByOther ? (res.nextFreeFingerprintId ?? res.terminalFingerprintId + 1) : res.terminalFingerprintId;
+        setSlots((prev) =>
+          prev.map((s) =>
+            s.slotIndex === slotIndex
+              ? { ...s, enrolled: true, terminalFingerprintId: finalId, manualIdText: String(finalId) }
+              : s
+          )
+        );
+        setFpNotice({ kind: 'ok', text: `انگشت ${faNum(slotIndex)} با کد اسکنر #${faNum(String(finalId))} آماده ثبت شد.` });
+      } else {
+        setFpNotice({
+          kind: 'warn',
+          text: res.message,
+          suggestedId: res.nextFreeFingerprintId,
+          targetSlot: slotIndex,
+        });
+      }
+    } catch (e: any) {
+      setFpNotice({ kind: 'warn', text: e?.message || 'خطا در ارتباط با اسکنر اثرانگشت .101' });
+    } finally {
+      setCapturingSlot(null);
+    }
+  };
+
+  const applyManualFingerId = (slotIndex: number, rawId: string) => {
+    const num = Number(rawId.replace(/[^0-9]/g, ''));
+    if (!num || num <= 0) {
+      setFpNotice({ kind: 'warn', text: 'لطفاً یک کد عددی معتبر برای دستگاه اثرانگشت وارد کنید.' });
+      return;
+    }
+    setSlots((prev) =>
+      prev.map((s) =>
+        s.slotIndex === slotIndex
+          ? { ...s, enrolled: true, terminalFingerprintId: num, manualIdText: String(num) }
+          : s
+      )
+    );
+    setFpNotice({ kind: 'ok', text: `کد اسکنر #${faNum(String(num))} روی انگشت ${faNum(slotIndex)} تنظیم شد.` });
+  };
+
+  const clearFingerSlot = (slotIndex: number) => {
+    setSlots((prev) =>
+      prev.map((s) =>
+        s.slotIndex === slotIndex ? { ...s, enrolled: false, terminalFingerprintId: null, manualIdText: '' } : s
+      )
+    );
+  };
+
   const submit = async () => {
     if (!fullName.trim()) {
       setErrorMsg('لطفاً نام و نام خانوادگی عضو را وارد کنید.');
@@ -93,6 +173,13 @@ export const NewMemberPage: React.FC<Props> = ({ plansConfig, onCreateMember }) 
     setErrorMsg('');
     setSubmitting(true);
     try {
+      const enrolledFingers = slots
+        .filter((s) => s.enrolled)
+        .map((s) => ({
+          slotIndex: s.slotIndex,
+          fingerLabel: s.fingerLabel,
+          terminalFingerprintId: s.terminalFingerprintId,
+        }));
       await onCreateMember({
         fullName: fullName.trim(),
         phone: phone.trim(),
@@ -102,7 +189,8 @@ export const NewMemberPage: React.FC<Props> = ({ plansConfig, onCreateMember }) 
         hasInsurance,
         paidAmount,
         treatRemainderAsDiscount: asDiscount,
-        fingerprintsCount: enrolledCount,
+        fingerprintsCount: enrolledFingers.length,
+        fingerprints: enrolledFingers,
       });
     } catch (e: any) {
       setErrorMsg(e?.message || 'خطا در ثبت عضو جدید.');
@@ -353,46 +441,147 @@ export const NewMemberPage: React.FC<Props> = ({ plansConfig, onCreateMember }) 
 
           {/* Step 3: 3-Fingerprint Enrollment Hardware Deck */}
           <div className="hw-panel p-4 flex flex-col gap-3">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 font-black text-[13.5px]">
                 <span className="w-6 h-6 rounded-lg bg-club-primary/15 border border-club-primary/35 text-club-primary flex items-center justify-center text-[11.5px] tnum">
                   ۳
                 </span>
-                <span>ثبت تا ۳ اثر انگشت پشتیبان</span>
+                <span>ثبت تا ۳ اثر انگشت (اسکنر ورود/خروج .۱۰۱ ⇄ دستگاه کمدها .۱۰۲)</span>
               </div>
               <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-club-primary/15 border border-club-primary/30 text-club-primary font-extrabold tnum">
                 {faNum(enrolledCount)} از ۳ ثبت‌شده
               </span>
             </div>
 
-            <div className="grid grid-cols-3 gap-2.5">
-              {['شست راست', 'اشاره راست', 'اشاره چپ'].map((lbl, idx) => {
-                const active = fingers[idx];
-                return (
+            {fpNotice && (
+              <div
+                className={cn(
+                  'rounded-xl border px-3.5 py-2.5 text-[11.5px] font-bold flex flex-wrap items-center justify-between gap-2',
+                  fpNotice.kind === 'ok'
+                    ? 'border-emerald-500/35 bg-emerald-500/10 text-club-ok'
+                    : 'border-amber-500/40 bg-amber-500/10 text-club-warning'
+                )}
+              >
+                <span>{fpNotice.text}</span>
+                {fpNotice.kind === 'warn' && fpNotice.suggestedId && fpNotice.targetSlot && (
                   <button
-                    key={lbl}
                     type="button"
-                    onClick={() => setFingers((prev) => prev.map((v, i) => (i === idx ? !v : v)))}
+                    onClick={() => captureFingerSlot(fpNotice.targetSlot!, true)}
+                    className="px-2.5 py-1 rounded-lg bg-amber-500/20 border border-amber-500/40 text-[11px] font-extrabold hover:bg-amber-500/30"
+                  >
+                    تخصیص کد پیشنهادی #{faNum(String(fpNotice.suggestedId))}
+                  </button>
+                )}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+              {slots.map((slot) => {
+                const isCapturing = capturingSlot === slot.slotIndex;
+                return (
+                  <div
+                    key={slot.slotIndex}
+                    data-finger-slot={slot.slotIndex}
                     className={cn(
-                      'p-3 rounded-xl border flex flex-col items-center gap-1.5 transition-all',
-                      active
-                        ? 'bg-club-primary/12 border-club-primary/60 text-club-primary'
-                        : 'bg-club-recessed border-club-border text-club-muted hover:text-club-text'
+                      'p-3 rounded-xl border flex flex-col justify-between gap-2.5 transition-all',
+                      slot.enrolled
+                        ? 'bg-club-primary/10 border-club-primary/55'
+                        : 'bg-club-recessed border-club-border'
                     )}
                   >
-                    <div
-                      className={cn(
-                        'w-9 h-9 rounded-full flex items-center justify-center border',
-                        active
-                          ? 'bg-club-primary/20 border-club-primary/50'
-                          : 'bg-club-surface2 border-club-border'
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <div
+                          className={cn(
+                            'w-8 h-8 rounded-full flex items-center justify-center border shrink-0',
+                            slot.enrolled
+                              ? 'bg-club-primary/20 border-club-primary/50 text-club-primary'
+                              : 'bg-club-surface2 border-club-border text-club-muted'
+                          )}
+                        >
+                          {isCapturing ? (
+                            <Loader2 className="w-4 h-4 animate-spin text-club-secondary" />
+                          ) : slot.enrolled ? (
+                            <Check className="w-4 h-4" />
+                          ) : (
+                            <Fingerprint className="w-4 h-4" />
+                          )}
+                        </div>
+                        <div>
+                          <div className="text-[12px] font-black tnum">انگشت {faNum(slot.slotIndex)}</div>
+                          <div className="text-[10.5px] text-club-muted">{slot.fingerLabel}</div>
+                        </div>
+                      </div>
+
+                      {slot.enrolled && slot.terminalFingerprintId && (
+                        <span dir="ltr" className="px-2 py-0.5 rounded bg-club-surface2 border border-club-border font-mono text-[10.5px] font-black text-club-ok">
+                          #{slot.terminalFingerprintId}
+                        </span>
                       )}
-                    >
-                      {active ? <Check className="w-4 h-4" /> : <Fingerprint className="w-4 h-4" />}
                     </div>
-                    <span className="text-[12px] font-extrabold tnum">انگشت {faNum(idx + 1)}</span>
-                    <span className="text-[10.5px] opacity-80">{lbl}</span>
-                  </button>
+
+                    <div className="flex flex-col gap-1.5">
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          data-enroll-scan={slot.slotIndex}
+                          disabled={capturingSlot !== null}
+                          onClick={() => captureFingerSlot(slot.slotIndex, false)}
+                          className="hw-btn-primary flex-1 h-8 px-2.5 text-[11px] inline-flex items-center justify-center gap-1 disabled:opacity-50"
+                        >
+                          <Radio className={cn('w-3 h-3', isCapturing && 'animate-pulse')} />
+                          <span>{isCapturing ? 'در حال اسکن...' : 'اسکن از دستگاه (.۱۰۱)'}</span>
+                        </button>
+
+                        {slot.enrolled ? (
+                          <button
+                            type="button"
+                            onClick={() => clearFingerSlot(slot.slotIndex)}
+                            title="حذف این انگشت"
+                            className="h-8 px-2 rounded-lg border border-rose-500/35 bg-rose-500/10 text-club-danger hover:bg-rose-500/20"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            data-enroll-auto={slot.slotIndex}
+                            disabled={capturingSlot !== null}
+                            onClick={() => captureFingerSlot(slot.slotIndex, true)}
+                            title="تخصیص خودکار شناسه اسکنر"
+                            className="hw-btn-ghost h-8 px-2.5 text-[10.5px]"
+                          >
+                            کد خودکار
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-1">
+                        <input
+                          type="number"
+                          dir="ltr"
+                          placeholder="کد دستی دستگاه..."
+                          value={slot.manualIdText}
+                          onChange={(e) =>
+                            setSlots((prev) =>
+                              prev.map((s) =>
+                                s.slotIndex === slot.slotIndex ? { ...s, manualIdText: e.target.value } : s
+                              )
+                            )
+                          }
+                          className="hw-recessed flex-1 min-w-0 h-7 px-2 rounded-lg text-[11px] font-mono border border-club-border outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => applyManualFingerId(slot.slotIndex, slot.manualIdText)}
+                          className="hw-btn-ghost h-7 px-2 text-[10.5px] inline-flex items-center gap-1 shrink-0"
+                        >
+                          <KeyRound className="w-3 h-3" />
+                          <span>ثبت</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
                 );
               })}
             </div>

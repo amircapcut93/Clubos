@@ -701,12 +701,33 @@ public sealed class ReceptionService : IReceptionService
                 .OrderBy(f => f.SlotIndex)
                 .ToList();
 
-            var maxTerminalId = await db.MemberFingerprints
+            var maxFromFp = await db.MemberFingerprints
                 .MaxAsync(f => (int?)f.TerminalFingerprintId, cancellationToken).ConfigureAwait(false) ?? 1000;
+            var maxFromMem = await db.Members
+                .MaxAsync(m => m.FingerprintSlotId, cancellationToken).ConfigureAwait(false) ?? 1000;
+            var maxTerminalId = Math.Max(1000, Math.Max(maxFromFp, maxFromMem));
+
+            var requestedIds = distinctSlots
+                .Where(f => f.TerminalFingerprintId.HasValue && f.TerminalFingerprintId.Value > 0)
+                .Select(f => f.TerminalFingerprintId!.Value)
+                .ToList();
+
+            if (requestedIds.Count > 0)
+            {
+                var duplicateId = await db.MemberFingerprints
+                    .AsNoTracking()
+                    .Where(f => f.TerminalFingerprintId.HasValue && requestedIds.Contains(f.TerminalFingerprintId.Value))
+                    .Select(f => f.TerminalFingerprintId!.Value)
+                    .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+                if (duplicateId > 0)
+                {
+                    throw new InvalidOperationException($"شناسه اثرانگشت #{duplicateId} قبلاً برای عضو دیگری ثبت شده است.");
+                }
+            }
 
             foreach (var fp in distinctSlots)
             {
-                var assignedTerminalId = fp.TerminalFingerprintId ?? (++maxTerminalId);
+                var assignedTerminalId = fp.TerminalFingerprintId is > 0 ? fp.TerminalFingerprintId : (++maxTerminalId);
                 member.Fingerprints.Add(new MemberFingerprint
                 {
                     SlotIndex = fp.SlotIndex,
@@ -782,6 +803,161 @@ public sealed class ReceptionService : IReceptionService
             .AsNoTracking()
             .FirstOrDefaultAsync(m => m.FingerprintSlotId == terminalFingerprintId, cancellationToken)
             .ConfigureAwait(false);
+    }
+
+    public async Task<int> GetNextAvailableFingerprintIdAsync(CancellationToken cancellationToken = default)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var maxFp = await db.MemberFingerprints.MaxAsync(f => (int?)f.TerminalFingerprintId, cancellationToken).ConfigureAwait(false) ?? 1000;
+        var maxMem = await db.Members.MaxAsync(m => m.FingerprintSlotId, cancellationToken).ConfigureAwait(false) ?? 1000;
+        return Math.Max(1000, Math.Max(maxFp, maxMem)) + 1;
+    }
+
+    public async Task<IReadOnlyList<MemberFingerprintDto>> GetMemberFingerprintsAsync(int memberId, CancellationToken cancellationToken = default)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        return await db.MemberFingerprints
+            .AsNoTracking()
+            .Where(f => f.MemberId == memberId)
+            .OrderBy(f => f.SlotIndex)
+            .Select(f => new MemberFingerprintDto(
+                f.SlotIndex,
+                f.FingerLabel,
+                f.TerminalFingerprintId,
+                f.TemplateBytes != null && f.TemplateBytes.Length > 0,
+                f.EnrolledAtUtc))
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    public async Task<MemberFingerprintDto> EnrollMemberFingerprintAsync(
+        int memberId,
+        FingerprintEnrollmentInput input,
+        CancellationToken cancellationToken = default)
+    {
+        if (input.SlotIndex is < 1 or > 3)
+        {
+            throw new InvalidOperationException("شماره انگشت باید بین ۱ تا ۳ باشد.");
+        }
+
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var member = await db.Members
+            .Include(m => m.Fingerprints)
+            .FirstOrDefaultAsync(m => m.Id == memberId, cancellationToken)
+            .ConfigureAwait(false)
+            ?? throw new InvalidOperationException("عضو انتخاب‌شده یافت نشد.");
+
+        int? resolvedTerminalId = input.TerminalFingerprintId is > 0 ? input.TerminalFingerprintId : null;
+        if (resolvedTerminalId.HasValue)
+        {
+            var conflict = await db.MemberFingerprints
+                .Include(f => f.Member)
+                .FirstOrDefaultAsync(
+                    f => f.TerminalFingerprintId == resolvedTerminalId.Value && f.MemberId != memberId,
+                    cancellationToken)
+                .ConfigureAwait(false);
+
+            if (conflict is not null)
+            {
+                throw new InvalidOperationException(
+                    $"کد اثرانگشت #{resolvedTerminalId.Value} قبلاً برای «{conflict.Member?.FullName ?? "عضو دیگر"}» ثبت شده است.");
+            }
+        }
+        else
+        {
+            var existingSlot = member.Fingerprints.FirstOrDefault(f => f.SlotIndex == input.SlotIndex);
+            if (existingSlot?.TerminalFingerprintId is > 0)
+            {
+                resolvedTerminalId = existingSlot.TerminalFingerprintId;
+            }
+            else
+            {
+                var maxFp = await db.MemberFingerprints.MaxAsync(f => (int?)f.TerminalFingerprintId, cancellationToken).ConfigureAwait(false) ?? 1000;
+                var maxMem = await db.Members.MaxAsync(m => m.FingerprintSlotId, cancellationToken).ConfigureAwait(false) ?? 1000;
+                resolvedTerminalId = Math.Max(1000, Math.Max(maxFp, maxMem)) + 1;
+            }
+        }
+
+        var slot = member.Fingerprints.FirstOrDefault(f => f.SlotIndex == input.SlotIndex);
+        var nowUtc = DateTime.UtcNow;
+        var tpl = input.TemplateBytes is { Length: > 0 } ? input.TemplateBytes : slot?.TemplateBytes;
+        if (tpl is null || tpl.Length == 0)
+        {
+            tpl = new byte[498];
+            Random.Shared.NextBytes(tpl);
+        }
+
+        var label = string.IsNullOrWhiteSpace(input.FingerLabel)
+            ? (input.SlotIndex switch { 1 => "شست راست", 2 => "اشاره راست", _ => "اشاره چپ" })
+            : input.FingerLabel.Trim();
+
+        if (slot is null)
+        {
+            slot = new MemberFingerprint
+            {
+                MemberId = member.Id,
+                SlotIndex = input.SlotIndex,
+                FingerLabel = label,
+                TerminalFingerprintId = resolvedTerminalId,
+                TemplateBytes = tpl,
+                EnrolledAtUtc = nowUtc
+            };
+            db.MemberFingerprints.Add(slot);
+        }
+        else
+        {
+            slot.FingerLabel = label;
+            slot.TerminalFingerprintId = resolvedTerminalId;
+            slot.TemplateBytes = tpl;
+            slot.EnrolledAtUtc = nowUtc;
+        }
+
+        if (input.SlotIndex == 1 || !member.FingerprintSlotId.HasValue)
+        {
+            member.FingerprintSlotId = resolvedTerminalId;
+            member.FingerprintTemplate = tpl;
+        }
+        member.UpdatedAtUtc = nowUtc;
+
+        db.AuditLogs.Add(new AuditLog
+        {
+            Category = "Biometric",
+            Action = "FingerprintEnrolled",
+            Details = $"ثبت اثرانگشت اسلات {input.SlotIndex} ({label}) با کد ترمینال #{resolvedTerminalId} برای {member.FullName} ({member.MemberCode})"
+        });
+
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        return new MemberFingerprintDto(slot.SlotIndex, slot.FingerLabel, slot.TerminalFingerprintId, slot.TemplateBytes is { Length: > 0 }, slot.EnrolledAtUtc);
+    }
+
+    public async Task<bool> RemoveMemberFingerprintAsync(int memberId, int slotIndex, CancellationToken cancellationToken = default)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var member = await db.Members
+            .Include(m => m.Fingerprints)
+            .FirstOrDefaultAsync(m => m.Id == memberId, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (member is null) return false;
+
+        var target = member.Fingerprints.FirstOrDefault(f => f.SlotIndex == slotIndex);
+        if (target is null) return false;
+
+        db.MemberFingerprints.Remove(target);
+        var remaining = member.Fingerprints.Where(f => f.SlotIndex != slotIndex).OrderBy(f => f.SlotIndex).FirstOrDefault();
+        member.FingerprintSlotId = remaining?.TerminalFingerprintId;
+        member.FingerprintTemplate = remaining?.TemplateBytes;
+        member.UpdatedAtUtc = DateTime.UtcNow;
+
+        db.AuditLogs.Add(new AuditLog
+        {
+            Category = "Biometric",
+            Action = "FingerprintRemoved",
+            Details = $"حذف اثرانگشت اسلات {slotIndex} از پرونده {member.FullName} ({member.MemberCode})"
+        });
+
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        return true;
     }
 
     public async Task<Member?> FindMemberByCardNumberAsync(string cardNumber, CancellationToken cancellationToken = default)

@@ -122,6 +122,13 @@ public sealed record FingerprintEnrollmentInput(
     int? TerminalFingerprintId = null,
     byte[]? TemplateBytes = null);
 
+public sealed record MemberFingerprintDto(
+    int SlotIndex,
+    string FingerLabel,
+    int? TerminalFingerprintId,
+    bool HasTemplate,
+    DateTime EnrolledAtUtc);
+
 public sealed record CreateMemberRequest(
     string FirstName,
     string LastName,
