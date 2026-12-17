@@ -42,6 +42,7 @@ export const MigrationPage: React.FC<Props> = ({ data, onCreateBackup, onMigrati
   const [creating, setCreating] = useState(false);
   const [policy, setPolicy] = useState<BackupPolicyInfo | null>(null);
   const [sourceName, setSourceName] = useState('club_compat160');
+  const [syncActiveLockers, setSyncActiveLockers] = useState(false);
   const [migrating, setMigrating] = useState(false);
   const [migResult, setMigResult] = useState<BornaMigrationResponse | null>(null);
 
@@ -69,6 +70,7 @@ export const MigrationPage: React.FC<Props> = ({ data, onCreateBackup, onMigrati
       const res = await apiPost<BornaMigrationResponse>('/api/migration/import-borna', {
         source: sourceName.trim() || 'club_compat160',
         dryRun,
+        syncActiveLockers,
       });
       setMigResult(res);
       if (res.ok && !dryRun && onMigrationComplete) {
@@ -159,6 +161,16 @@ export const MigrationPage: React.FC<Props> = ({ data, onCreateBackup, onMigrati
             <span>{migrating ? 'در حال انتقال...' : 'ورود کامل اطلاعات از برنا'}</span>
           </button>
         </div>
+
+        <label className="inline-flex items-center gap-2 text-[12px] font-bold text-club-muted cursor-pointer select-none">
+          <input
+            type="checkbox"
+            checked={syncActiveLockers}
+            onChange={(e) => setSyncActiveLockers(e.target.checked)}
+            className="w-4 h-4 accent-emerald-500 rounded"
+          />
+          <span>همگام‌سازی کمدهای اشغال/باز ثبت‌شده در جدول برنا (برای جابه‌جایی هم‌زمان در روز جاری)</span>
+        </label>
 
         {migResult && (
           <div

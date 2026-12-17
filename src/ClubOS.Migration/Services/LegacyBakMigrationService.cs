@@ -105,9 +105,16 @@ public sealed class LegacyBakMigrationService : ILegacyBakMigrator
         }
     }
 
+    public Task<MigrationSummaryReport> ImportFromStagingDatabaseAsync(
+        string stagingDbName,
+        bool dryRun,
+        CancellationToken cancellationToken = default)
+        => ImportFromStagingDatabaseAsync(stagingDbName, dryRun, syncActiveLockers: false, cancellationToken);
+
     public async Task<MigrationSummaryReport> ImportFromStagingDatabaseAsync(
         string stagingDbName,
         bool dryRun,
+        bool syncActiveLockers,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(stagingDbName) ||
@@ -373,9 +380,31 @@ public sealed class LegacyBakMigrationService : ILegacyBakMigrator
             var attendancesImported = await ImportEntrancesBatchedAsync(
                 src, db, memberByLegacyId, subByLegacyFeeId, existingEntranceIds, cancellationToken).ConfigureAwait(false);
 
-            // 6. Sync Lockers (tbl_Locker) — IsEnabled & ReservedForMemberId
+            // 6. Sync Lockers & Board Mapping (tbl_LockerMapping + tbl_Locker)
             var lockersUpdated = 0;
+            var activeSynced = 0;
+            var boardsBySuffix = (await db.LockerBoards.ToListAsync(cancellationToken).ConfigureAwait(false))
+                .ToDictionary(b => b.IpAddress.Split('.').LastOrDefault() ?? "", b => b, StringComparer.Ordinal);
+            var lockerMappings = await ReadLockerMappingsAsync(src, cancellationToken).ConfigureAwait(false);
+
             var targetLockers = await db.Lockers.ToDictionaryAsync(l => l.LockerNumber, l => l, cancellationToken).ConfigureAwait(false);
+            foreach (var map in lockerMappings)
+            {
+                if (!targetLockers.TryGetValue(map.LockerNumber, out var target)) continue;
+                if (boardsBySuffix.TryGetValue(map.ControllerSuffix.ToString(CultureInfo.InvariantCulture), out var matchedBoard))
+                {
+                    target.BoardId = matchedBoard.Id;
+                }
+                if (map.PortOneBased is >= 1 and <= 16)
+                {
+                    target.BoardPortZeroBased = map.PortOneBased - 1;
+                }
+            }
+
+            var activeLockerIds = syncActiveLockers
+                ? new HashSet<int>(await db.LockerAssignments.Where(a => a.IsActive).Select(a => a.LockerId).ToListAsync(cancellationToken).ConfigureAwait(false))
+                : new HashSet<int>();
+
             foreach (var lk in lockerRows)
             {
                 if (!targetLockers.TryGetValue(lk.LockerNumber, out var target)) continue;
@@ -385,14 +414,35 @@ public sealed class LegacyBakMigrationService : ILegacyBakMigrator
                 {
                     target.ReservedForMemberId = resMember.Id;
                 }
+
+                if (syncActiveLockers &&
+                    lk.IsActive &&
+                    lk.OccupiedLegacyMemberId.HasValue &&
+                    string.IsNullOrWhiteSpace(lk.ReleaseTime) &&
+                    !activeLockerIds.Contains(target.Id) &&
+                    memberByLegacyId.TryGetValue(lk.OccupiedLegacyMemberId.Value, out var occMember))
+                {
+                    var assignedUtc = CombineTehranDateAndTimeToUtc(lk.AllocateDate?.Date ?? PersianDateHelper.TehranToday, lk.AllocateTime);
+                    db.LockerAssignments.Add(new LockerAssignment
+                    {
+                        LockerId = target.Id,
+                        MemberId = occMember.Id,
+                        AssignedAtUtc = assignedUtc,
+                        IsActive = true
+                    });
+                    activeLockerIds.Add(target.Id);
+                    activeSynced++;
+                }
+
                 lockersUpdated++;
             }
 
+            var syncNote = syncActiveLockers ? $" ({activeSynced} کمد اشغال همگام شد)" : "";
             db.AuditLogs.Add(new AuditLog
             {
                 Category = "Migration",
                 Action = "BornaDataImported",
-                Details = $"انتقال از '{stagingDbName}': {membersImported} عضو، {subsImported} اشتراک، {attendancesImported} تردد، {paymentsImported} پرداخت، {lockersUpdated} کمد."
+                Details = $"انتقال از '{stagingDbName}': {membersImported} عضو، {subsImported} اشتراک، {attendancesImported} تردد، {paymentsImported} پرداخت، {lockersUpdated} کمد{syncNote}."
             });
             await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
@@ -573,11 +623,11 @@ public sealed class LegacyBakMigrationService : ILegacyBakMigrator
         return list;
     }
 
-    private static async Task<List<(int LockerNumber, bool IsActive, int? ReservedForLegacyMemberId)>> ReadLockersAsync(SqlConnection conn, CancellationToken ct)
+    private static async Task<List<(int LockerNumber, bool IsActive, int? ReservedForLegacyMemberId, int? OccupiedLegacyMemberId, DateTime? AllocateDate, string? AllocateTime, string? ReleaseTime)>> ReadLockersAsync(SqlConnection conn, CancellationToken ct)
     {
-        var list = new List<(int, bool, int?)>();
+        var list = new List<(int, bool, int?, int?, DateTime?, string?, string?)>();
         await using var cmd = conn.CreateCommand();
-        cmd.CommandText = "SELECT lockerId, isActive, ReservedFor FROM dbo.tbl_Locker ORDER BY lockerId";
+        cmd.CommandText = "SELECT lockerId, isActive, ReservedFor, memberId, allocateDate, allocateTime, releaseTime FROM dbo.tbl_Locker ORDER BY lockerId";
         await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await r.ReadAsync(ct).ConfigureAwait(false))
         {
@@ -585,7 +635,38 @@ public sealed class LegacyBakMigrationService : ILegacyBakMigrator
             var active = r.IsDBNull(1) || r.GetBoolean(1);
             var resFor = r.IsDBNull(2) ? (int?)null : r.GetInt32(2);
             if (resFor <= 0) resFor = null;
-            list.Add((num, active, resFor));
+            var occMem = r.IsDBNull(3) ? (int?)null : r.GetInt32(3);
+            if (occMem <= 0) occMem = null;
+            DateTime? allocDate = r.IsDBNull(4) ? null : r.GetDateTime(4);
+            var allocTime = r.IsDBNull(5) ? null : r.GetString(5);
+            var releaseTime = r.IsDBNull(6) ? null : r.GetString(6);
+            list.Add((num, active, resFor, occMem, allocDate, allocTime, releaseTime));
+        }
+        return list;
+    }
+
+    private static async Task<List<(int ControllerSuffix, int PortOneBased, int LockerNumber)>> ReadLockerMappingsAsync(SqlConnection conn, CancellationToken ct)
+    {
+        var list = new List<(int, int, int)>();
+        try
+        {
+            await using var cmd = conn.CreateCommand();
+            cmd.CommandText = "SELECT ControlerNumber, controlerPort, LockerNumber FROM dbo.tbl_LockerMapping WHERE LockerNumber IS NOT NULL";
+            await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            while (await r.ReadAsync(ct).ConfigureAwait(false))
+            {
+                var ctrl = r.IsDBNull(0) ? 0 : r.GetInt32(0);
+                var port = r.IsDBNull(1) ? 0 : r.GetInt32(1);
+                var lk = r.IsDBNull(2) ? 0 : r.GetInt32(2);
+                if (ctrl > 0 && port > 0 && lk > 0)
+                {
+                    list.Add((ctrl, port, lk));
+                }
+            }
+        }
+        catch
+        {
+            // Ignore when optional mapping table is absent.
         }
         return list;
     }

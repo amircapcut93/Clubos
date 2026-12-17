@@ -49,14 +49,15 @@ export const App: React.FC = () => {
   const [highlightLocker, setHighlightLocker] = useState<number | null>(null);
   const [popupMode, setPopupMode] = useState<'allowed' | 'blocked' | null>(null);
   const [liveSheet, setLiveSheet] = useState<LiveCheckInSheet | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ text: string; kind: 'ok' | 'err' } | null>(null);
   const [busyLocker, setBusyLocker] = useState<number | null>(null);
+  const [syncingLockers, setSyncingLockers] = useState(false);
   const [connLost, setConnLost] = useState(false);
   const [modulesConfig, setModulesConfig] = useState<RuntimeModulesConfig>(DEFAULT_MODULES_CONFIG);
 
-  const showToast = useCallback((msg: string) => {
-    setToast(msg);
-    setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 3000);
+  const showToast = useCallback((text: string, kind: 'ok' | 'err' = 'ok') => {
+    setToast({ text, kind });
+    setTimeout(() => setToast((cur) => (cur?.text === text ? null : cur)), kind === 'err' ? 4800 : 3000);
   }, []);
 
   const refresh = useCallback(async () => {
@@ -106,6 +107,16 @@ export const App: React.FC = () => {
     return () => clearInterval(timer);
   }, [refresh]);
 
+  // Keep the 84-locker state continuously synced every 4.5s while visible.
+  useEffect(() => {
+    const syncTimer = setInterval(() => {
+      if (document.visibilityState === 'visible' && busyLocker === null) {
+        refresh();
+      }
+    }, 4500);
+    return () => clearInterval(syncTimer);
+  }, [refresh, busyLocker]);
+
   if (!data) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center gap-3 text-club-muted text-sm font-bold bg-club-bg">
@@ -154,11 +165,31 @@ export const App: React.FC = () => {
     setBusyLocker(num);
     try {
       const r = await apiPost(`/api/lockers/${num}/open`);
-      showToast(r.message || `فرمان باز کردن شماره ${num} ارسال شد`);
+      showToast(
+        r.message || `فرمان باز کردن شماره ${num} ارسال شد`,
+        r.ok === false ? 'err' : 'ok'
+      );
     } catch (e: any) {
-      showToast(e?.message || `خطا در ارسال فرمان شماره ${num}`);
+      showToast(e?.message || `خطا در ارسال فرمان شماره ${num}`, 'err');
     } finally {
       setBusyLocker(null);
+    }
+    refresh();
+  };
+
+  const syncLockers = async () => {
+    if (syncingLockers) return;
+    setSyncingLockers(true);
+    try {
+      const r = await apiPost<{ ok: boolean; allowNonLoopbackHardware?: boolean; message?: string }>('/api/lockers/sync');
+      showToast(
+        r.message || 'وضعیت کمدها و بردها همگام‌سازی شد',
+        !r.allowNonLoopbackHardware || r.ok === false ? 'err' : 'ok'
+      );
+    } catch (e: any) {
+      showToast(e?.message || 'خطا در همگام‌سازی کمدها', 'err');
+    } finally {
+      setSyncingLockers(false);
     }
     refresh();
   };
@@ -277,7 +308,13 @@ export const App: React.FC = () => {
                 data={data}
                 highlightLocker={highlightLocker}
                 busyLocker={busyLocker}
+                syncing={syncingLockers}
                 onRefresh={refresh}
+                onSyncLockers={syncLockers}
+                onOpenHardwareSetup={() => {
+                  setSettingsTab('hardware');
+                  setRoute('settings');
+                }}
                 onNavigate={setRoute}
                 onOpenRelay={openRelay}
                 onToggleCheckin={toggleCheckin}
@@ -426,9 +463,11 @@ export const App: React.FC = () => {
             initial={{ opacity: 0, y: 14, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 10, scale: 0.96 }}
-            className="fixed bottom-5 left-5 z-50 px-4 py-2.5 rounded-xl bg-club-surface border border-club-primary/50 text-[12.5px] font-extrabold shadow-2xl"
+            className={`fixed bottom-5 left-5 z-50 px-4 py-2.5 rounded-xl bg-club-surface border text-[12.5px] font-extrabold shadow-2xl ${
+              toast.kind === 'err' ? 'border-rose-500/70 text-club-danger' : 'border-club-primary/50 text-club-text'
+            }`}
           >
-            {toast}
+            {toast.text}
           </motion.div>
         )}
       </AnimatePresence>

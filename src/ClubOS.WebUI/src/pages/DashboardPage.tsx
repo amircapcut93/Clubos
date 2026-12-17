@@ -8,6 +8,9 @@ import {
   Activity,
   Lock,
   Unlock,
+  Zap,
+  ShieldAlert,
+  Wifi,
 } from 'lucide-react';
 import type { BootstrapData, Locker, LockerStatus, RouteKey } from '../types/clubos';
 import { REAL_BOARDS } from '../types/clubos';
@@ -20,7 +23,10 @@ interface Props {
   data: BootstrapData;
   highlightLocker: number | null;
   busyLocker?: number | null;
+  syncing?: boolean;
   onRefresh: () => void;
+  onSyncLockers?: () => void;
+  onOpenHardwareSetup?: () => void;
   onNavigate: (r: RouteKey) => void;
   onOpenRelay: (num: number) => Promise<void>;
   onToggleCheckin: (l: Locker, memberId?: number) => Promise<void>;
@@ -34,7 +40,10 @@ export const DashboardPage: React.FC<Props> = ({
   data,
   highlightLocker,
   busyLocker,
+  syncing,
   onRefresh,
+  onSyncLockers,
+  onOpenHardwareSetup,
   onOpenRelay,
   onToggleCheckin,
   onToggleEnable,
@@ -66,6 +75,7 @@ export const DashboardPage: React.FC<Props> = ({
   const enabledCount = Math.max(1, counts.all - counts.Disabled);
   const occPct = Math.round((totalOccupied / enabledCount) * 100);
   const expiringMembers = data.members.filter((m) => m.status === 'ExpiringSoon').length;
+  const hwLive = data.hardwareStatus?.allowNonLoopbackHardware === true;
 
   const visibleLockers = useMemo(() => {
     const q = normFa(search);
@@ -236,16 +246,47 @@ export const DashboardPage: React.FC<Props> = ({
 
             <button
               type="button"
-              onClick={onRefresh}
-              title="بروزرسانی وضعیت زنده"
-              className="hw-btn-ghost h-8 w-8 flex items-center justify-center"
+              onClick={onSyncLockers || onRefresh}
+              disabled={syncing}
+              title="همگام‌سازی زنده کمدها و بردها"
+              className="hw-btn-ghost h-8 px-2.5 text-[11px] inline-flex items-center gap-1.5"
             >
-              <RefreshCw className="w-3.5 h-3.5" />
+              <RefreshCw className={cn('w-3.5 h-3.5', syncing && 'animate-spin')} />
+              <span>همگام‌سازی</span>
             </button>
           </div>
         </div>
 
-        {/* 6 Real Wi-Fi Boards Selector */}
+        {/* Hardware Live Sync Banner + 6 Real Wi-Fi Boards Selector */}
+        {data.hardwareStatus && (
+          <div
+            className={cn(
+              'flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl border text-[11.5px] font-bold',
+              hwLive
+                ? 'border-emerald-500/30 bg-emerald-500/8 text-club-ok'
+                : 'border-amber-500/35 bg-amber-500/8 text-club-warning'
+            )}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              {hwLive ? <Wifi className="w-4 h-4 shrink-0" /> : <ShieldAlert className="w-4 h-4 shrink-0" />}
+              <span className="truncate">
+                {hwLive
+                  ? `همگام‌سازی سخت‌افزاری فعال (${faNum(data.hardwareStatus.onlineBoardsCount)} از ${faNum(data.hardwareStatus.totalBoardsCount)} برد آنلاین • همگام‌سازی خودکار هر ۴٫۵ ثانیه)`
+                  : 'کمدها در حالت ایزوله (127.0.0.1) هستند و هنوز به بردهای واقعی باشگاه (.201 تا .206) متصل نشده‌اند'}
+              </span>
+            </div>
+            {!hwLive && onOpenHardwareSetup && (
+              <button
+                type="button"
+                onClick={onOpenHardwareSetup}
+                className="hw-btn-primary h-7 px-3 text-[11px] inline-flex items-center gap-1.5 shrink-0"
+              >
+                <Zap className="w-3.5 h-3.5" />
+                <span>اتصال خودکار کمدها به سخت‌افزار</span>
+              </button>
+            )}
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-club-border/70 text-[11px]">
           <span className="text-club-muted font-extrabold ml-1">فیلتر ۶ برد وای‌فای:</span>
           <button

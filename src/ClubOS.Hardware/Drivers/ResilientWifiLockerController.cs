@@ -243,11 +243,17 @@ public sealed class ResilientWifiLockerController : ILockerController, IDisposab
                 ioCts.CancelAfter(_options.ReceiveTimeoutMs);
                 await socket.SendAsync(frameBytes, SocketFlags.None, ioCts.Token).ConfigureAwait(false);
 
-                var ackBuffer = new byte[2];
+                var ackBuffer = new byte[64];
                 var read = await socket.ReceiveAsync(ackBuffer, SocketFlags.None, ioCts.Token).ConfigureAwait(false);
 
-                // Clean FIN (0 bytes) or ACK byte >= 1 both indicate the controller accepted the command.
                 if (read == 0 || ackBuffer[0] == 1 || ackBuffer[0] == (byte)'1')
+                {
+                    return (true, null);
+                }
+
+                var textAck = Encoding.ASCII.GetString(ackBuffer, 0, read).Trim();
+                if (textAck.StartsWith("OK", StringComparison.OrdinalIgnoreCase) ||
+                    textAck.StartsWith("HTTP/1.", StringComparison.OrdinalIgnoreCase) && textAck.Contains("200", StringComparison.Ordinal))
                 {
                     return (true, null);
                 }

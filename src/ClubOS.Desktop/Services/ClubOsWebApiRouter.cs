@@ -61,6 +61,8 @@ public sealed class ClubOsWebApiRouter
                 var backups = await backup.ListBackupsAsync(policy.PrimaryDirectory, ct).ConfigureAwait(false);
                 var brandProfile = await brand.GetBrandProfileAsync(ct).ConfigureAwait(false);
                 var layout = _layoutService.GetCurrent();
+                var hwOpts = scope.ServiceProvider.GetRequiredService<HardwareRuntimeOptions>();
+                var listener = scope.ServiceProvider.GetService<ResilientAccessTerminalListener>();
 
                 var payload = new
                 {
@@ -71,6 +73,14 @@ public sealed class ClubOsWebApiRouter
                         occupiedLockers = summary.OccupiedLockersCount,
                         overdueLockers = summary.OverdueLockersCount,
                         todayRevenueToman = summary.TodayRevenueIrr / 10
+                    },
+                    hardwareStatus = new
+                    {
+                        allowNonLoopbackHardware = hwOpts.AllowNonLoopbackTargets,
+                        localBindIp = hwOpts.LocalBindIp ?? string.Empty,
+                        listenerRunning = listener?.IsListening ?? false,
+                        onlineBoardsCount = summary.OnlineBoardsCount,
+                        totalBoardsCount = summary.TotalBoardsCount
                     },
                     settings = new
                     {
@@ -202,6 +212,31 @@ public sealed class ClubOsWebApiRouter
                     ok = true,
                     id = created.Id,
                     message = $"عضو {created.FullName} با موفقیت در SQL Server ثبت شد."
+                }, JsonOpts));
+            }
+
+            // POST /api/lockers/sync
+            if (method == "POST" && path == "/api/lockers/sync")
+            {
+                var hwOpts = scope.ServiceProvider.GetRequiredService<HardwareRuntimeOptions>();
+                var autoSvc = scope.ServiceProvider.GetRequiredService<HardwareAutoConnectService>();
+                var diag = await autoSvc.RunFullDiagnosticsAsync(
+                    probeDevices: hwOpts.AllowNonLoopbackTargets,
+                    runLoopbackSelfTest: false,
+                    ct).ConfigureAwait(false);
+
+                var boardCount = diag.Devices.Count(d => d.IpAddress.Contains(".20", StringComparison.Ordinal));
+                var onlineBoards = diag.Devices.Count(d => d.IpAddress.Contains(".20", StringComparison.Ordinal) && d.TcpPortOpen);
+
+                return (200, JsonSerializer.Serialize(new
+                {
+                    ok = hwOpts.AllowNonLoopbackTargets ? onlineBoards > 0 : true,
+                    allowNonLoopbackHardware = hwOpts.AllowNonLoopbackTargets,
+                    onlineBoards,
+                    totalBoards = boardCount,
+                    message = hwOpts.AllowNonLoopbackTargets
+                        ? $"همگام‌سازی انجام شد: {onlineBoards} از {boardCount} برد کمد در شبکه پاسخ‌گو هستند."
+                        : "دیتابیس کمدها بروزرسانی شد؛ اما حالت ایزوله (127.0.0.1) فعال است و اتصال واقعی به بردهای کمد هنوز فعال نشده است."
                 }, JsonOpts));
             }
 
@@ -641,11 +676,12 @@ public sealed class ClubOsWebApiRouter
                 var obj = ParseObj(body);
                 var source = GetStr(obj, "source", "club_compat160").Trim();
                 var dryRun = GetBool(obj, "dryRun", false);
+                var syncActiveLockers = GetBool(obj, "syncActiveLockers", false);
                 var migrator = scope.ServiceProvider.GetRequiredService<LegacyBakMigrationService>();
 
                 var report = source.EndsWith(".bak", StringComparison.OrdinalIgnoreCase)
                     ? await migrator.ImportFromBackupAsync(source, dryRun, ct).ConfigureAwait(false)
-                    : await migrator.ImportFromStagingDatabaseAsync(source, dryRun, ct).ConfigureAwait(false);
+                    : await migrator.ImportFromStagingDatabaseAsync(source, dryRun, syncActiveLockers, ct).ConfigureAwait(false);
 
                 return (report.Succeeded ? 200 : 400, JsonSerializer.Serialize(new
                 {

@@ -108,8 +108,17 @@ export interface DashboardSummaryMetrics {
   todayRevenueToman: number;
 }
 
+export interface HardwareStatusSummary {
+  allowNonLoopbackHardware: boolean;
+  localBindIp: string;
+  listenerRunning: boolean;
+  onlineBoardsCount: number;
+  totalBoardsCount: number;
+}
+
 export interface BootstrapData {
   summary: DashboardSummaryMetrics;
+  hardwareStatus?: HardwareStatusSummary;
   members: Member[];
   lockers: Locker[];
   backups: BackupItem[];

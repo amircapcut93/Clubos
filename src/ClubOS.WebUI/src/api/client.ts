@@ -175,6 +175,15 @@ export async function fetchBootstrap(): Promise<BootstrapData> {
       overdueLockers,
       todayRevenueToman,
     },
+    hardwareStatus: raw.hardwareStatus
+      ? {
+          allowNonLoopbackHardware: Boolean(raw.hardwareStatus.allowNonLoopbackHardware),
+          localBindIp: String(raw.hardwareStatus.localBindIp || ''),
+          listenerRunning: Boolean(raw.hardwareStatus.listenerRunning),
+          onlineBoardsCount: Number(raw.hardwareStatus.onlineBoardsCount ?? 0),
+          totalBoardsCount: Number(raw.hardwareStatus.totalBoardsCount ?? 6),
+        }
+      : undefined,
     members,
     lockers,
     backups,
