@@ -40,7 +40,7 @@ Name: "demoicon"; Description: "Create Demo Mode Desktop shortcut (--demo-inmemo
 
 [Files]
 ; Modular application binaries (excluding user-customizable config files handled below)
-Source: "..\publish\ClubOS-App\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "appsettings.json,wwwroot-react\custom\modules.json,wwwroot-react\custom\custom.css"
+Source: "..\publish\ClubOS-App\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "appsettings.json,appsettings.Local.json,wwwroot-react\custom\modules.json,wwwroot-react\custom\custom.css"
 
 ; Preserve user-editable configuration and UI customization files across upgrades
 Source: "..\publish\ClubOS-App\appsettings.json"; DestDir: "{app}"; Flags: onlyifdoesntexist

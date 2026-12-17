@@ -118,6 +118,95 @@ export interface BootstrapData {
   hardwareLogs: string[];
 }
 
+export interface LiveCheckInSheet {
+  isAllowed: boolean;
+  isGraceActive: boolean;
+  memberId?: number | null;
+  memberCode: string;
+  fullName: string;
+  phoneNumber: string;
+  fingerprintSlotId: number;
+  terminalName: string;
+  planTitle: string;
+  remainingSessions: number;
+  totalSessions: number;
+  subscriptionEndJalali: string;
+  debtToman: number;
+  assignedLockerNumber?: number | null;
+  scannedAt: string;
+  totalGraceDaysHistory: number;
+  statusHeadline: string;
+  autoDismissSeconds: number;
+}
+
+export interface HardwareAutoDiagnosticReport {
+  ok: boolean;
+  allowNonLoopbackHardware: boolean;
+  activeMode: 'live' | 'isolated';
+  localBindIp: string;
+  recommendedLocalBindIp: string;
+  port101: number;
+  port102: number;
+  lockerBoardPort: number;
+  openDurationSeconds: number;
+  hasDualNicConflict: boolean;
+  hasVpnWarning: boolean;
+  conflictWarning?: string | null;
+  vpnWarning?: string | null;
+  databaseSummary: string;
+  configFilePath: string;
+  firewall: {
+    port101RulePresent: boolean;
+    port102RulePresent: boolean;
+    port101: number;
+    port102: number;
+    elevationNeeded: boolean;
+    message: string;
+  };
+  nics: {
+    name: string;
+    interfaceType: string;
+    ipAddress: string;
+    subnetMask: string;
+    isClubSubnet: boolean;
+    isWiredEthernet: boolean;
+    isVirtualOrVpn: boolean;
+    isRecommendedBindIp: boolean;
+  }[];
+  devices: {
+    name: string;
+    ipAddress: string;
+    tcpPort: number;
+    blockedByLoopbackGuard: boolean;
+    pingSucceeded: boolean;
+    pingMs: number | null;
+    tcpPortOpen: boolean;
+    tcpMs: number | null;
+    statusSummary: string;
+    remediationHint?: string | null;
+  }[];
+  steps: {
+    id: string;
+    title: string;
+    status: 'ok' | 'warn' | 'err' | 'blocked';
+    detail: string;
+    actionHint?: string | null;
+  }[];
+  recentScans: {
+    atUtc: string;
+    deviceName: string;
+    listenPort: number;
+    remoteIp: string;
+    rawPayload: string;
+    allowed: boolean;
+    summary: string;
+  }[];
+  listenerRunning: boolean;
+  listenerBoundAddress: string;
+  listenerLastError: string;
+  overallMessage: string;
+}
+
 export interface BoardSpec {
   id: number;
   name: string;

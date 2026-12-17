@@ -56,7 +56,7 @@ public sealed class ClubOsWebApiRouter
             if (method == "GET" && path == "/api/bootstrap")
             {
                 var summary = await reception.GetDashboardSummaryAsync(ct).ConfigureAwait(false);
-                var members = await reception.SearchMembersAsync(null, 200, ct).ConfigureAwait(false);
+                var members = await reception.SearchMembersAsync(null, 1500, ct).ConfigureAwait(false);
                 var policy = await backup.GetPolicyAsync(ct).ConfigureAwait(false);
                 var backups = await backup.ListBackupsAsync(policy.PrimaryDirectory, ct).ConfigureAwait(false);
                 var brandProfile = await brand.GetBrandProfileAsync(ct).ConfigureAwait(false);
@@ -507,8 +507,11 @@ public sealed class ClubOsWebApiRouter
                     ok = true,
                     allowNonLoopbackHardware = netDiag.AllowNonLoopbackHardware,
                     configuredLocalBindIp = netDiag.ConfiguredLocalBindIp ?? string.Empty,
+                    recommendedLocalBindIp = netDiag.RecommendedLocalBindIp ?? string.Empty,
                     hasDualNicConflict = netDiag.HasDualNicConflict,
+                    hasVpnWarning = netDiag.HasVpnWarning,
                     conflictWarning = netDiag.ConflictWarning ?? string.Empty,
+                    vpnWarning = netDiag.VpnWarning ?? string.Empty,
                     nics = netDiag.ActiveNics,
                     terminalListener = new
                     {
@@ -516,10 +519,120 @@ public sealed class ClubOsWebApiRouter
                         boundAddress = listener?.BoundAddressLabel ?? "غیرفعال",
                         port101 = hwOpts.AccessTerminal101Port,
                         port102 = hwOpts.AccessTerminal102Port,
-                        lastError = listener?.LastError ?? string.Empty
+                        lastError = listener?.LastError ?? string.Empty,
+                        totalScansProcessed = listener?.TotalScansProcessed ?? 0
                     },
+                    recentScans = listener?.GetRecentScans() ?? Array.Empty<TerminalScanLogEntry>(),
                     boards = boardHealth
                 }, JsonOpts));
+            }
+
+            // GET /api/hardware/auto-setup/status
+            if (method == "GET" && path == "/api/hardware/auto-setup/status")
+            {
+                var autoSvc = scope.ServiceProvider.GetRequiredService<HardwareAutoConnectService>();
+                var rep = await autoSvc.RunFullDiagnosticsAsync(probeDevices: false, runLoopbackSelfTest: false, ct).ConfigureAwait(false);
+                return (200, JsonSerializer.Serialize(rep, JsonOpts));
+            }
+
+            // POST /api/hardware/auto-setup/diagnose
+            if (method == "POST" && path == "/api/hardware/auto-setup/diagnose")
+            {
+                var autoSvc = scope.ServiceProvider.GetRequiredService<HardwareAutoConnectService>();
+                var obj = ParseObj(body);
+                var probeDevices = GetBool(obj, "probeDevices", true);
+                var loopbackTest = GetBool(obj, "runLoopbackSelfTest", true);
+                var rep = await autoSvc.RunFullDiagnosticsAsync(probeDevices, loopbackTest, ct).ConfigureAwait(false);
+                return (200, JsonSerializer.Serialize(rep, JsonOpts));
+            }
+
+            // POST /api/hardware/auto-setup/apply
+            if (method == "POST" && path == "/api/hardware/auto-setup/apply")
+            {
+                var autoSvc = scope.ServiceProvider.GetRequiredService<HardwareAutoConnectService>();
+                var obj = ParseObj(body);
+                var req = new HardwareAutoSetupRequest(
+                    Mode: GetStr(obj, "mode", "live"),
+                    LocalBindIp: GetStr(obj, "localBindIp", "auto"),
+                    Port101: (int)GetLong(obj, "port101", 43101),
+                    Port102: (int)GetLong(obj, "port102", 43102),
+                    LockerBoardPort: (int)GetLong(obj, "lockerBoardPort", 80),
+                    OpenDurationSeconds: (int)GetLong(obj, "openDurationSeconds", 30),
+                    ConfigureFirewall: GetBool(obj, "configureFirewall", true),
+                    ElevateFirewall: GetBool(obj, "elevateFirewall", false),
+                    PersistConfig: GetBool(obj, "persistConfig", true),
+                    ProbeDevices: GetBool(obj, "probeDevices", true),
+                    RunLoopbackSelfTest: GetBool(obj, "runLoopbackSelfTest", true));
+                var rep = await autoSvc.ApplyAutoConnectAsync(req, ct).ConfigureAwait(false);
+                return (200, JsonSerializer.Serialize(rep, JsonOpts));
+            }
+
+            // POST /api/hardware/auto-setup/firewall
+            if (method == "POST" && path == "/api/hardware/auto-setup/firewall")
+            {
+                var autoSvc = scope.ServiceProvider.GetRequiredService<HardwareAutoConnectService>();
+                var hwOpts = scope.ServiceProvider.GetRequiredService<HardwareRuntimeOptions>();
+                var obj = ParseObj(body);
+                var p101 = (int)GetLong(obj, "port101", hwOpts.AccessTerminal101Port);
+                var p102 = (int)GetLong(obj, "port102", hwOpts.AccessTerminal102Port);
+                var elevate = GetBool(obj, "allowElevation", true);
+                var fwRes = await autoSvc.ConfigureFirewallAsync(p101, p102, elevate, ct).ConfigureAwait(false);
+                return (200, JsonSerializer.Serialize(fwRes, JsonOpts));
+            }
+
+            // POST /api/hardware/auto-setup/selftest
+            if (method == "POST" && path == "/api/hardware/auto-setup/selftest")
+            {
+                var listener = scope.ServiceProvider.GetRequiredService<ResilientAccessTerminalListener>();
+                var hwOpts = scope.ServiceProvider.GetRequiredService<HardwareRuntimeOptions>();
+                var obj = ParseObj(body);
+                var port = (int)GetLong(obj, "port", hwOpts.AccessTerminal101Port);
+                var res = await listener.RunLoopbackSelfTestAsync(port, ct).ConfigureAwait(false);
+                return (200, JsonSerializer.Serialize(new
+                {
+                    ok = res.Ok,
+                    elapsedMs = res.ElapsedMs,
+                    message = res.Message
+                }, JsonOpts));
+            }
+
+            // GET /api/checkin/live & POST /api/checkin/dismiss
+            if (method == "GET" && path == "/api/checkin/live")
+            {
+                var checkIn = scope.ServiceProvider.GetRequiredService<LiveCheckInState>();
+                var sheet = checkIn.CurrentSheet;
+                return (200, JsonSerializer.Serialize(new
+                {
+                    hasActive = sheet is not null,
+                    sheet = sheet is null ? null : new
+                    {
+                        sheet.IsAllowed,
+                        sheet.IsGraceActive,
+                        sheet.MemberId,
+                        sheet.MemberCode,
+                        sheet.FullName,
+                        sheet.PhoneNumber,
+                        sheet.FingerprintSlotId,
+                        sheet.TerminalName,
+                        sheet.PlanTitle,
+                        sheet.RemainingSessions,
+                        sheet.TotalSessions,
+                        subscriptionEndJalali = PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDate(sheet.SubscriptionEndDate)),
+                        debtToman = sheet.DebtAmountIrr / 10,
+                        sheet.AssignedLockerNumber,
+                        scannedAt = PersianDateHelper.ToPersianDigits(sheet.ScannedAtLocal.ToString("HH:mm:ss")),
+                        sheet.TotalGraceDaysHistory,
+                        sheet.StatusHeadline,
+                        sheet.AutoDismissSeconds
+                    }
+                }, JsonOpts));
+            }
+
+            if (method == "POST" && path == "/api/checkin/dismiss")
+            {
+                var checkIn = scope.ServiceProvider.GetRequiredService<LiveCheckInState>();
+                checkIn.Dismiss();
+                return (200, """{"ok":true}""");
             }
 
             // POST /api/migration/import-borna

@@ -26,4 +26,21 @@ public sealed class HardwareRuntimeOptions
     public int AccessTerminal101Port { get; set; } = 43101;
     public int AccessTerminal102Port { get; set; } = 43102;
     public bool EnableBackgroundTerminalListeners { get; set; } = true;
+
+    public void ApplyFrom(HardwareRuntimeOptions source)
+    {
+        AllowNonLoopbackTargets = source.AllowNonLoopbackTargets;
+        LocalBindIp = string.IsNullOrWhiteSpace(source.LocalBindIp) ? null : source.LocalBindIp.Trim();
+        ConnectTimeoutMs = Math.Clamp(source.ConnectTimeoutMs, 300, 10000);
+        ReceiveTimeoutMs = Math.Clamp(source.ReceiveTimeoutMs, 300, 10000);
+        PerBoardPacingDelayMs = Math.Clamp(source.PerBoardPacingDelayMs, 0, 2000);
+        DuplicateDebounceMs = Math.Clamp(source.DuplicateDebounceMs, 0, 10000);
+        MaxAttemptsOnFailure = Math.Clamp(source.MaxAttemptsOnFailure, 1, 5);
+        RetryBackoffMs = Math.Clamp(source.RetryBackoffMs, 0, 2000);
+        DefaultLockerBoardPort = Math.Clamp(source.DefaultLockerBoardPort, 1, 65535);
+        DefaultLockerOpenDurationMs = Math.Clamp(source.DefaultLockerOpenDurationMs, 1000, 120000);
+        AccessTerminal101Port = Math.Clamp(source.AccessTerminal101Port, 1024, 65535);
+        AccessTerminal102Port = Math.Clamp(source.AccessTerminal102Port, 1024, 65535);
+        EnableBackgroundTerminalListeners = source.EnableBackgroundTerminalListeners;
+    }
 }

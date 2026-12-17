@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import type { BootstrapData, Locker, RouteKey, RuntimeModulesConfig } from './types/clubos';
+import type { BootstrapData, LiveCheckInSheet, Locker, RouteKey, RuntimeModulesConfig } from './types/clubos';
 import { DEFAULT_MODULES_CONFIG, SKINS } from './types/clubos';
-import { apiPost, fetchBootstrap, fetchRuntimeConfig } from './api/client';
+import { apiGet, apiPost, fetchBootstrap, fetchRuntimeConfig } from './api/client';
 import { SidebarDrawer } from './components/SidebarDrawer';
 import { TopBar } from './components/TopBar';
 import { CheckinModal } from './components/CheckinModal';
@@ -13,7 +13,7 @@ import { ReportsPage } from './pages/ReportsPage';
 import { AssistantPage } from './pages/AssistantPage';
 import { DevicesPage } from './pages/DevicesPage';
 import { MigrationPage } from './pages/MigrationPage';
-import { SettingsPage } from './pages/SettingsPage';
+import { SettingsPage, type SettingsTabKey } from './pages/SettingsPage';
 
 declare global {
   interface Window {
@@ -40,10 +40,15 @@ export const App: React.FC = () => {
     ];
     return valid.includes(r) ? r : 'dashboard';
   });
+  const [settingsTab, setSettingsTab] = useState<SettingsTabKey>(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('tab') === 'hardware' ? 'hardware' : 'appearance';
+  });
   const [menuOpen, setMenuOpen] = useState(false);
   const [selectedMemberId, setSelectedMemberId] = useState<number | null>(null);
   const [highlightLocker, setHighlightLocker] = useState<number | null>(null);
   const [popupMode, setPopupMode] = useState<'allowed' | 'blocked' | null>(null);
+  const [liveSheet, setLiveSheet] = useState<LiveCheckInSheet | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [busyLocker, setBusyLocker] = useState<number | null>(null);
   const [connLost, setConnLost] = useState(false);
@@ -77,6 +82,28 @@ export const App: React.FC = () => {
       setMenuOpen(false);
     };
     window.__CLUBOS_SET_MENU__ = (o) => setMenuOpen(o);
+  }, [refresh]);
+
+  // Poll live hardware terminal scan notifications (.101 / .102) without affecting offline/demo stability.
+  useEffect(() => {
+    let lastStamp = '';
+    const timer = setInterval(async () => {
+      if (document.visibilityState !== 'visible') return;
+      try {
+        const res = await apiGet<{ hasActive: boolean; sheet: LiveCheckInSheet | null }>('/api/checkin/live');
+        if (res.hasActive && res.sheet) {
+          const stamp = `${res.sheet.memberCode}|${res.sheet.scannedAt}|${res.sheet.statusHeadline}`;
+          if (stamp !== lastStamp) {
+            lastStamp = stamp;
+            setLiveSheet(res.sheet);
+            refresh();
+          }
+        }
+      } catch {
+        // Ignore transient poll errors cleanly.
+      }
+    }, 2500);
+    return () => clearInterval(timer);
   }, [refresh]);
 
   if (!data) {
@@ -338,7 +365,16 @@ export const App: React.FC = () => {
             )}
             {route === 'reports' && <ReportsPage data={data} onExportCsv={exportCsv} />}
             {route === 'assistant' && <AssistantPage />}
-            {route === 'devices' && <DevicesPage data={data} onTestBoardRelay={openRelay} />}
+            {route === 'devices' && (
+              <DevicesPage
+                data={data}
+                onTestBoardRelay={openRelay}
+                onOpenAutoConnect={() => {
+                  setSettingsTab('hardware');
+                  setRoute('settings');
+                }}
+              />
+            )}
             {route === 'migration' && (
               <MigrationPage
                 data={data}
@@ -361,14 +397,28 @@ export const App: React.FC = () => {
               <SettingsPage
                 activeSkin={data.settings.activeSkin}
                 lockerSize={data.settings.lockerSize}
+                activeTab={settingsTab}
+                onChangeTab={setSettingsTab}
                 onSelectSkin={setSkin}
                 onChangeDensity={saveDensity}
+                onTestBoardRelay={openRelay}
+                onNotify={showToast}
               />
             )}
         </motion.div>
       </main>
 
-      <CheckinModal mode={popupMode} onClose={() => setPopupMode(null)} />
+      <CheckinModal
+        mode={popupMode}
+        liveSheet={liveSheet}
+        onClose={() => {
+          setPopupMode(null);
+          if (liveSheet) {
+            setLiveSheet(null);
+            apiPost('/api/checkin/dismiss').catch(() => {});
+          }
+        }}
+      />
 
       <AnimatePresence>
         {toast && (

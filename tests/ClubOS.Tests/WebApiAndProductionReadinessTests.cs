@@ -139,6 +139,76 @@ public sealed class ProductionReadinessTests
         Assert.Contains("club", blocked.ErrorMessage);
     }
 
+    [Fact]
+    public async Task ProcessAccessScanAsync_EntryAndLockerTerminal_EnforceCooldownAndSessionRules()
+    {
+        var dbName = $"ClubOS_AccessScan_{Guid.NewGuid():N}";
+        var factory = new InMemoryFactory(dbName);
+        await DatabaseInitializer.EnsureInitializedAsync(factory);
+
+        using var controller = new ResilientWifiLockerController();
+        var reception = new ReceptionService(factory, controller);
+
+        var member = await reception.CreateMemberAsync(new CreateMemberRequest(
+            "کیانوش", "بهرامی", "09120001122", null, "CARD-9001", Gender.Male, null,
+            [new FingerprintEnrollmentInput(1, "شست راست", 670, new byte[498])]));
+
+        var plan = (await reception.GetMembershipPlansAsync()).First(p => p.Title.Contains("هر روز"));
+        await reception.AssignSubscriptionAsync(new AssignSubscriptionRequest(member.Id, plan.Id, 25_000_000, 0, PaymentMethod.CardPos));
+
+        // 1. Entry on .101 assigns locker and deducts 1 session (26 -> 25).
+        var entry = await reception.ProcessAccessScanAsync(
+            new ClubOS.Core.Interfaces.AccessScanEvent("ترمینال ورودی (.101)", 43101, null, 670, DateTime.UtcNow));
+        Assert.True(entry.Decision.Allowed);
+        Assert.True(entry.Decision.LockerNumber > 0);
+        Assert.Equal(25, entry.RemainingSessions);
+
+        // 2. Duplicate scan within cooldown re-opens same locker without double deduction or checkout.
+        var dup = await reception.ProcessAccessScanAsync(
+            new ClubOS.Core.Interfaces.AccessScanEvent("ترمینال ورودی (.101)", 43101, null, 670, DateTime.UtcNow));
+        Assert.True(dup.Decision.Allowed);
+        Assert.Equal(entry.Decision.LockerNumber, dup.Decision.LockerNumber);
+        Assert.Equal(25, dup.RemainingSessions);
+
+        // 3. Scan on .102 (locker-only terminal) re-opens active locker by card without deducting session.
+        var lockerScan = await reception.ProcessAccessScanAsync(
+            new ClubOS.Core.Interfaces.AccessScanEvent("ترمینال کمد (.102)", 43102, "CARD-9001", null, DateTime.UtcNow));
+        Assert.True(lockerScan.Decision.Allowed);
+        Assert.Equal(entry.Decision.LockerNumber, lockerScan.Decision.LockerNumber);
+        Assert.Equal(25, lockerScan.RemainingSessions);
+    }
+
+    [Fact]
+    public async Task TerminalListener_LoopbackSelfTest_AndProbeGuard_WorkSafely()
+    {
+        var hwOpts = new HardwareRuntimeOptions
+        {
+            AllowNonLoopbackTargets = false,
+            AccessTerminal101Port = 43901,
+            AccessTerminal102Port = 43902,
+            EnableBackgroundTerminalListeners = true
+        };
+
+        using var listener = new ResilientAccessTerminalListener(hwOpts);
+        await listener.StartListeningAsync();
+        Assert.True(listener.IsListening);
+
+        var selfTest = await listener.RunLoopbackSelfTestAsync(43901);
+        Assert.True(selfTest.Ok);
+
+        var blockedProbe = await NetworkDiagnosticsHelper.ProbeDeviceAsync("برد ۱", "192.168.1.201", 80, hwOpts);
+        Assert.True(blockedProbe.BlockedByLoopbackGuard);
+        Assert.False(blockedProbe.TcpPortOpen);
+
+        var (fp, card) = ResilientAccessTerminalListener.ParseTerminalPayload("fp=670");
+        Assert.Equal(670, fp);
+        Assert.Null(card);
+
+        var (fp2, card2) = ResilientAccessTerminalListener.ParseTerminalPayload("card=009911");
+        Assert.Null(fp2);
+        Assert.Equal("009911", card2);
+    }
+
     private sealed class InMemoryFactory(string dbName) : IDbContextFactory<ClubOsDbContext>
     {
         public ClubOsDbContext CreateDbContext()

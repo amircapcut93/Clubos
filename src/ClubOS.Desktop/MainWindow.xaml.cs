@@ -51,6 +51,8 @@ public partial class MainWindow : Window
             server.TryStart();
 
             var hwOpts = provider.GetRequiredService<HardwareRuntimeOptions>();
+            var coordinator = provider.GetRequiredService<TerminalScanCoordinator>();
+            coordinator.Attach();
             if (hwOpts.EnableBackgroundTerminalListeners)
             {
                 var reader = provider.GetRequiredService<ResilientAccessTerminalListener>();
@@ -74,6 +76,7 @@ public partial class MainWindow : Window
         };
         Closed += (_, _) =>
         {
+            provider.GetRequiredService<TerminalScanCoordinator>().Dispose();
             provider.GetRequiredService<ResilientAccessTerminalListener>().Dispose();
             provider.GetRequiredService<EmbeddedMcpHttpServer>().Dispose();
         };
@@ -173,6 +176,8 @@ public partial class MainWindow : Window
         services.AddSingleton<ILockerController, ResilientWifiLockerController>();
         services.AddSingleton<ResilientAccessTerminalListener>();
         services.AddSingleton<IAccessReader>(sp => sp.GetRequiredService<ResilientAccessTerminalListener>());
+        services.AddSingleton<TerminalScanCoordinator>();
+        services.AddSingleton<HardwareAutoConnectService>();
         services.AddSingleton<IWebcamService, PlaceholderWebcamService>();
         if (useDemoInMemory)
         {

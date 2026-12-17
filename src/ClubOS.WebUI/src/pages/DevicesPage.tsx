@@ -8,6 +8,7 @@ import {
   Network,
   AlertTriangle,
   RefreshCw,
+  Zap,
 } from 'lucide-react';
 import type { BootstrapData } from '../types/clubos';
 import { REAL_BOARDS } from '../types/clubos';
@@ -17,6 +18,7 @@ import { cn } from '../utils/cn';
 interface Props {
   data: BootstrapData;
   onTestBoardRelay: (lockerNum: number) => void;
+  onOpenAutoConnect?: () => void;
 }
 
 interface HardwareDiagnosticsDto {
@@ -46,7 +48,7 @@ interface HardwareDiagnosticsDto {
   }[];
 }
 
-export const DevicesPage: React.FC<Props> = ({ data, onTestBoardRelay }) => {
+export const DevicesPage: React.FC<Props> = ({ data, onTestBoardRelay, onOpenAutoConnect }) => {
   const [diag, setDiag] = useState<HardwareDiagnosticsDto | null>(null);
   const [loadingDiag, setLoadingDiag] = useState(false);
 
@@ -79,6 +81,16 @@ export const DevicesPage: React.FC<Props> = ({ data, onTestBoardRelay }) => {
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-extrabold">
+          {onOpenAutoConnect && (
+            <button
+              type="button"
+              onClick={onOpenAutoConnect}
+              className="hw-btn-primary px-3.5 py-1.5 text-[11.5px] inline-flex items-center gap-1.5 ml-1"
+            >
+              <Zap className="w-3.5 h-3.5" />
+              <span>اتصال خودکار و عیب‌یابی در تنظیمات</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={loadDiagnostics}
@@ -108,8 +120,8 @@ export const DevicesPage: React.FC<Props> = ({ data, onTestBoardRelay }) => {
         className={cn(
           'rounded-xl border px-4 py-3 flex flex-wrap items-center justify-between gap-3',
           isLive
-            ? 'bg-amber-500/10 border-amber-500/40 text-amber-200'
-            : 'bg-emerald-500/10 border-emerald-500/35 text-emerald-300'
+            ? 'bg-amber-500/10 border-amber-500/40 text-club-warning'
+            : 'bg-emerald-500/10 border-emerald-500/35 text-club-ok'
         )}
       >
         <div className="flex items-center gap-2.5 text-[12px] font-extrabold">
@@ -117,12 +129,12 @@ export const DevicesPage: React.FC<Props> = ({ data, onTestBoardRelay }) => {
           <span>
             {isLive
               ? 'حالت سخت‌افزار زنده باشگاه (Live Hardware) فعال است: بسته‌ها به بردهای واقعی 192.168.1.* ارسال می‌شوند.'
-              : 'حالت ایزوله ایمنی (Loopback-Only Guard) فعال است: هیچ بسته شبکه‌ای به تجهیزات زنده باشگاه (192.168.1.*) ارسال نمی‌شود. برای اتصال واقعی در باشگاه، فایل appsettings.LiveClub.sample.json را جایگزین appsettings.json کنید.'}
+              : 'حالت ایزوله ایمنی (Loopback-Only Guard) فعال است: هیچ بسته شبکه‌ای به تجهیزات زنده باشگاه (192.168.1.*) ارسال نمی‌شود. برای اتصال واقعی، دکمه «اتصال خودکار و عیب‌یابی در تنظیمات» را بزنید.'}
           </span>
         </div>
         <span
           dir="ltr"
-          className="px-2.5 py-1 rounded-lg bg-black/35 border border-current/30 font-mono text-[11px] font-bold"
+          className="px-2.5 py-1 rounded-lg bg-club-recessed border border-current/30 font-mono text-[11px] font-bold"
         >
           {isLive ? 'LIVE: 192.168.1.*' : 'SAFE TARGET: 127.0.0.1 ONLY'}
         </span>

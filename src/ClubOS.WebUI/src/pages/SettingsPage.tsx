@@ -9,16 +9,24 @@ import {
   CheckCircle2,
   Palette,
   SlidersHorizontal,
+  Cpu,
 } from 'lucide-react';
 import { SKINS } from '../types/clubos';
 import { apiGet, apiPost, faNum } from '../api/client';
 import { cn } from '../utils/cn';
+import { HardwareAutoConnectPanel } from '../components/HardwareAutoConnectPanel';
+
+export type SettingsTabKey = 'appearance' | 'hardware';
 
 interface Props {
   activeSkin: string;
   lockerSize: 'compact' | 'standard' | 'large';
+  activeTab?: SettingsTabKey;
+  onChangeTab?: (tab: SettingsTabKey) => void;
   onSelectSkin: (key: string) => void;
   onChangeDensity: (compact: boolean) => void;
+  onTestBoardRelay: (lockerNum: number) => Promise<void> | void;
+  onNotify?: (msg: string) => void;
 }
 
 interface UpdateCheckState {
@@ -39,9 +47,19 @@ interface UpdateCheckState {
 export const SettingsPage: React.FC<Props> = ({
   activeSkin,
   lockerSize,
+  activeTab: controlledTab,
+  onChangeTab,
   onSelectSkin,
   onChangeDensity,
+  onTestBoardRelay,
+  onNotify,
 }) => {
+  const [localTab, setLocalTab] = useState<SettingsTabKey>('appearance');
+  const activeTab = controlledTab ?? localTab;
+  const setTab = (t: SettingsTabKey) => {
+    setLocalTab(t);
+    onChangeTab?.(t);
+  };
   const [checking, setChecking] = useState(false);
   const [updating, setUpdating] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckState | null>(null);
@@ -111,6 +129,51 @@ export const SettingsPage: React.FC<Props> = ({
 
   return (
     <div className="flex flex-col gap-4 max-w-[1800px] mx-auto">
+      {/* Settings Section Sub-Navigation */}
+      <div className="hw-panel p-2.5 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            data-settings-tab="hardware"
+            onClick={() => setTab('hardware')}
+            className={cn(
+              'h-9 px-4 rounded-xl text-[12.5px] font-black inline-flex items-center gap-2 transition-all border',
+              activeTab === 'hardware'
+                ? 'hw-btn-primary border-transparent'
+                : 'bg-club-recessed border-club-border text-club-text hover:border-club-borderStrong'
+            )}
+          >
+            <Cpu className="w-4 h-4" />
+            <span>اتصال خودکار و عیب‌یابی سخت‌افزار</span>
+          </button>
+
+          <button
+            type="button"
+            data-settings-tab="appearance"
+            onClick={() => setTab('appearance')}
+            className={cn(
+              'h-9 px-4 rounded-xl text-[12.5px] font-black inline-flex items-center gap-2 transition-all border',
+              activeTab === 'appearance'
+                ? 'bg-club-text text-club-surface border-club-text shadow-sm'
+                : 'bg-club-recessed border-club-border text-club-text hover:border-club-borderStrong'
+            )}
+          >
+            <Palette className="w-4 h-4" />
+            <span>پوسته‌ها، برندینگ و بروزرسانی گیت‌هاب</span>
+          </button>
+        </div>
+
+        <div className="text-[11px] font-bold text-club-muted px-2">
+          {activeTab === 'hardware'
+            ? 'راه‌اندازی خودکار بردهای .۲۰۱–.۲۰۶، ترمینال‌های .۱۰۱/.۱۰۲، فایروال و Dual-NIC'
+            : 'تنظیمات ظاهری میز پذیرش و آپدیت یک‌کلیکه'}
+        </div>
+      </div>
+
+      {activeTab === 'hardware' ? (
+        <HardwareAutoConnectPanel onTestBoardRelay={onTestBoardRelay} onNotify={onNotify} />
+      ) : (
+        <>
       {/* Brand Identity Header */}
       <div className="hw-panel p-5 flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-4">
@@ -331,6 +394,8 @@ export const SettingsPage: React.FC<Props> = ({
           </div>
         )}
       </div>
+        </>
+      )}
     </div>
   );
 };

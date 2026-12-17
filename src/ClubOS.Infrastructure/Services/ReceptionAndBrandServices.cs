@@ -236,9 +236,14 @@ public sealed class ReceptionService : IReceptionService
                 (m.CardNumber != null && m.CardNumber.Contains(normalizedTerm)));
         }
 
+        if (db.Database.IsSqlServer())
+        {
+            membersQuery = membersQuery.AsSplitQuery();
+        }
+
         var members = await membersQuery
             .OrderByDescending(m => m.Id)
-            .Take(Math.Clamp(maxRows, 1, 200))
+            .Take(Math.Clamp(maxRows, 1, 2000))
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
         var memberIds = members.Select(m => m.Id).ToList();
@@ -777,6 +782,308 @@ public sealed class ReceptionService : IReceptionService
             .AsNoTracking()
             .FirstOrDefaultAsync(m => m.FingerprintSlotId == terminalFingerprintId, cancellationToken)
             .ConfigureAwait(false);
+    }
+
+    public async Task<Member?> FindMemberByCardNumberAsync(string cardNumber, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(cardNumber))
+        {
+            return null;
+        }
+
+        var clean = PersianDateHelper.NormalizePersianText(cardNumber.Trim());
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        return await db.Members
+            .AsNoTracking()
+            .FirstOrDefaultAsync(m => m.CardNumber != null && m.CardNumber == clean, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    public async Task<AccessScanOutcomeDto> ProcessAccessScanAsync(
+        AccessScanEvent scan,
+        int lockerTerminalPort = 43102,
+        CancellationToken cancellationToken = default)
+    {
+        Member? member = null;
+        if (scan.FingerprintSlotId.HasValue && scan.FingerprintSlotId.Value > 0)
+        {
+            member = await FindMemberByFingerprintIdAsync(scan.FingerprintSlotId.Value, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (member is null && !string.IsNullOrWhiteSpace(scan.CardNumber))
+        {
+            member = await FindMemberByCardNumberAsync(scan.CardNumber, cancellationToken).ConfigureAwait(false);
+        }
+
+        var fpId = scan.FingerprintSlotId ?? 0;
+        var isLockerOnlyTerminal = scan.ListenPort == lockerTerminalPort ||
+                                   scan.DeviceName.Contains(".102", StringComparison.OrdinalIgnoreCase);
+
+        if (member is null)
+        {
+            await using var logDb = await _dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+            logDb.AuditLogs.Add(new AuditLog
+            {
+                Category = "Access",
+                Action = "UnknownScan",
+                Details = $"اسکن ناشناس روی {scan.DeviceName} (پورت {scan.ListenPort}) | FP={scan.FingerprintSlotId?.ToString() ?? "-"} | Card={scan.CardNumber ?? "-"}"
+            });
+            await logDb.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+            return new AccessScanOutcomeDto(
+                Decision: new AccessDecisionResponse(false, 0, 0, 0, 0),
+                MemberId: null,
+                MemberCode: "-",
+                FullName: "ناشناس",
+                PhoneNumber: null,
+                PlanTitle: "نامشخص",
+                RemainingSessions: 0,
+                TotalSessions: 0,
+                SubscriptionEndDate: PersianDateHelper.TehranToday,
+                DebtAmountIrr: 0,
+                TotalGraceDaysHistory: 0,
+                IsGraceActive: false,
+                StatusHeadline: "اثرانگشت یا کارت عضویت در سیستم ثبت نشده است",
+                TerminalName: scan.DeviceName,
+                FingerprintSlotId: fpId);
+        }
+
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var loaded = await db.Members
+            .AsNoTracking()
+            .Include(m => m.Subscriptions).ThenInclude(s => s.Plan)
+            .Include(m => m.GraceExtensions)
+            .FirstOrDefaultAsync(m => m.Id == member.Id, cancellationToken)
+            .ConfigureAwait(false) ?? member;
+
+        var brand = await db.BrandProfiles.AsNoTracking().FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        var cooldownSeconds = brand?.DoubleScanCooldownSeconds ?? 120;
+        var today = PersianDateHelper.TehranToday;
+        var nowUtc = DateTime.UtcNow;
+
+        var orderedSubs = loaded.Subscriptions
+            .OrderByDescending(s => s.Id)
+            .ThenByDescending(s => s.EndDate)
+            .ToList();
+        var latestSub = orderedSubs.FirstOrDefault();
+        var remaining = latestSub?.RemainingSessions ?? 0;
+        var totalSessions = latestSub?.TotalSessions ?? 0;
+        var subEndDate = latestSub?.EndDate ?? today;
+        var planTitle = latestSub?.Plan?.Title ?? (latestSub is not null ? "اشتراک" : "بدون اشتراک");
+        var totalDebt = orderedSubs.Sum(s => s.DebtAmountIrr);
+        var totalGraceDays = loaded.GraceExtensions.Sum(g => g.DaysAdded);
+        var isGraceActive = loaded.GraceExtensions.Any(g => !g.IsSettled && g.NewEndDate.Date >= today);
+        var isExpired = latestSub is null
+            || latestSub.EndDate.Date < today
+            || remaining <= 0
+            || latestSub.Status is SubscriptionStatus.Expired or SubscriptionStatus.Completed or SubscriptionStatus.Cancelled;
+
+        var activeAssignment = await db.LockerAssignments
+            .AsNoTracking()
+            .Include(a => a.Locker)
+            .Where(a => a.MemberId == loaded.Id && a.IsActive)
+            .OrderByDescending(a => a.AssignedAtUtc)
+            .FirstOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        int.TryParse(new string(loaded.MemberCode.Where(char.IsDigit).ToArray()), out var memberNumber);
+
+        // Terminal .102 operates in locker-only mode (opens current locker without consuming a session).
+        if (isLockerOnlyTerminal)
+        {
+            if (activeAssignment?.Locker is not null)
+            {
+                var lockerNum = activeAssignment.Locker.LockerNumber;
+                await OpenLockerByNumberAsync(lockerNum, cancellationToken).ConfigureAwait(false);
+                return new AccessScanOutcomeDto(
+                    Decision: new AccessDecisionResponse(true, memberNumber, lockerNum, 0, remaining),
+                    MemberId: loaded.Id,
+                    MemberCode: loaded.MemberCode,
+                    FullName: loaded.FullName,
+                    PhoneNumber: loaded.PhoneNumber,
+                    PlanTitle: planTitle,
+                    RemainingSessions: remaining,
+                    TotalSessions: totalSessions,
+                    SubscriptionEndDate: subEndDate,
+                    DebtAmountIrr: totalDebt,
+                    TotalGraceDaysHistory: totalGraceDays,
+                    IsGraceActive: isGraceActive,
+                    StatusHeadline: $"کمد {lockerNum} دوباره باز شد (ترمینال کمد)",
+                    TerminalName: scan.DeviceName,
+                    FingerprintSlotId: fpId);
+            }
+
+            return new AccessScanOutcomeDto(
+                Decision: new AccessDecisionResponse(false, memberNumber, 0, 0, remaining),
+                MemberId: loaded.Id,
+                MemberCode: loaded.MemberCode,
+                FullName: loaded.FullName,
+                PhoneNumber: loaded.PhoneNumber,
+                PlanTitle: planTitle,
+                RemainingSessions: remaining,
+                TotalSessions: totalSessions,
+                SubscriptionEndDate: subEndDate,
+                DebtAmountIrr: totalDebt,
+                TotalGraceDaysHistory: totalGraceDays,
+                IsGraceActive: isGraceActive,
+                StatusHeadline: "ابتدا روی ترمینال ورودی (.۱۰۱) تردد ثبت کنید",
+                TerminalName: scan.DeviceName,
+                FingerprintSlotId: fpId);
+        }
+
+        // Terminal .101 (Gate & Entry): inspect double-scan cooldown or exit if active locker already held.
+        if (activeAssignment?.Locker is not null)
+        {
+            var heldLocker = activeAssignment.Locker.LockerNumber;
+            var secondsSinceCheckIn = (nowUtc - activeAssignment.AssignedAtUtc).TotalSeconds;
+            if (secondsSinceCheckIn < cooldownSeconds)
+            {
+                await OpenLockerByNumberAsync(heldLocker, cancellationToken).ConfigureAwait(false);
+                return new AccessScanOutcomeDto(
+                    Decision: new AccessDecisionResponse(true, memberNumber, heldLocker, 1, remaining),
+                    MemberId: loaded.Id,
+                    MemberCode: loaded.MemberCode,
+                    FullName: loaded.FullName,
+                    PhoneNumber: loaded.PhoneNumber,
+                    PlanTitle: planTitle,
+                    RemainingSessions: remaining,
+                    TotalSessions: totalSessions,
+                    SubscriptionEndDate: subEndDate,
+                    DebtAmountIrr: totalDebt,
+                    TotalGraceDaysHistory: totalGraceDays,
+                    IsGraceActive: isGraceActive,
+                    StatusHeadline: $"تردد اخیر ثبت شده • کمد {heldLocker} باز شد",
+                    TerminalName: scan.DeviceName,
+                    FingerprintSlotId: fpId);
+            }
+
+            await CheckOutLockerAsync(heldLocker, cancellationToken).ConfigureAwait(false);
+            return new AccessScanOutcomeDto(
+                Decision: new AccessDecisionResponse(true, memberNumber, heldLocker, 2, remaining),
+                MemberId: loaded.Id,
+                MemberCode: loaded.MemberCode,
+                FullName: loaded.FullName,
+                PhoneNumber: loaded.PhoneNumber,
+                PlanTitle: planTitle,
+                RemainingSessions: remaining,
+                TotalSessions: totalSessions,
+                SubscriptionEndDate: subEndDate,
+                DebtAmountIrr: totalDebt,
+                TotalGraceDaysHistory: totalGraceDays,
+                IsGraceActive: isGraceActive,
+                StatusHeadline: $"خروج ثبت شد • کمد {heldLocker} آزاد گردید",
+                TerminalName: scan.DeviceName,
+                FingerprintSlotId: fpId);
+        }
+
+        if (loaded.Status != MemberStatus.Active || (isExpired && !isGraceActive))
+        {
+            var blockReason = loaded.Status != MemberStatus.Active
+                ? "حساب عضویت غیرفعال یا بایگانی است"
+                : (remaining <= 0 ? "جلسات اشتراک به پایان رسیده است" : "تاریخ اشتراک منقضی شده است");
+
+            db.AttendanceRecords.Add(new AttendanceRecord
+            {
+                MemberId = loaded.Id,
+                SubscriptionId = latestSub?.Id,
+                EnteredAtUtc = nowUtc,
+                Direction = AttendanceDirection.Entry,
+                IsBlocked = true,
+                BlockReason = blockReason,
+                RemainingSessionsSnapshot = remaining
+            });
+            db.AuditLogs.Add(new AuditLog
+            {
+                Category = "Access",
+                Action = "EntryBlocked",
+                Details = $"ورود مسدود برای {loaded.FullName} ({loaded.MemberCode}): {blockReason}"
+            });
+            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+            return new AccessScanOutcomeDto(
+                Decision: new AccessDecisionResponse(false, memberNumber, 0, 0, remaining),
+                MemberId: loaded.Id,
+                MemberCode: loaded.MemberCode,
+                FullName: loaded.FullName,
+                PhoneNumber: loaded.PhoneNumber,
+                PlanTitle: planTitle,
+                RemainingSessions: remaining,
+                TotalSessions: totalSessions,
+                SubscriptionEndDate: subEndDate,
+                DebtAmountIrr: totalDebt,
+                TotalGraceDaysHistory: totalGraceDays,
+                IsGraceActive: isGraceActive,
+                StatusHeadline: blockReason,
+                TerminalName: scan.DeviceName,
+                FingerprintSlotId: fpId);
+        }
+
+        // Valid entry: choose reserved locker if available, otherwise lowest free enabled locker.
+        var occupiedIds = await db.LockerAssignments
+            .AsNoTracking()
+            .Where(a => a.IsActive)
+            .Select(a => a.LockerId)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        var targetLocker = await db.Lockers
+            .AsNoTracking()
+            .Where(l => l.IsEnabled && !l.IsMaintenance && !occupiedIds.Contains(l.Id) && l.ReservedForMemberId == loaded.Id)
+            .OrderBy(l => l.LockerNumber)
+            .Select(l => (int?)l.LockerNumber)
+            .FirstOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        targetLocker ??= await db.Lockers
+            .AsNoTracking()
+            .Where(l => l.IsEnabled && !l.IsMaintenance && !occupiedIds.Contains(l.Id) && l.ReservedForMemberId == null)
+            .OrderBy(l => l.LockerNumber)
+            .Select(l => (int?)l.LockerNumber)
+            .FirstOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        if (!targetLocker.HasValue)
+        {
+            return new AccessScanOutcomeDto(
+                Decision: new AccessDecisionResponse(false, memberNumber, 0, 0, remaining),
+                MemberId: loaded.Id,
+                MemberCode: loaded.MemberCode,
+                FullName: loaded.FullName,
+                PhoneNumber: loaded.PhoneNumber,
+                PlanTitle: planTitle,
+                RemainingSessions: remaining,
+                TotalSessions: totalSessions,
+                SubscriptionEndDate: subEndDate,
+                DebtAmountIrr: totalDebt,
+                TotalGraceDaysHistory: totalGraceDays,
+                IsGraceActive: isGraceActive,
+                StatusHeadline: "هیچ کمد آزادی موجود نیست",
+                TerminalName: scan.DeviceName,
+                FingerprintSlotId: fpId);
+        }
+
+        var att = await CheckInMemberToLockerAsync(targetLocker.Value, loaded.Id, cancellationToken).ConfigureAwait(false);
+        await OpenLockerByNumberAsync(targetLocker.Value, cancellationToken).ConfigureAwait(false);
+
+        var afterRemaining = att.RemainingSessionsSnapshot ?? Math.Max(0, remaining - 1);
+        var graceTag = isGraceActive ? " (مهلت موقت)" : "";
+
+        return new AccessScanOutcomeDto(
+            Decision: new AccessDecisionResponse(true, memberNumber, targetLocker.Value, 1, afterRemaining),
+            MemberId: loaded.Id,
+            MemberCode: loaded.MemberCode,
+            FullName: loaded.FullName,
+            PhoneNumber: loaded.PhoneNumber,
+            PlanTitle: planTitle,
+            RemainingSessions: afterRemaining,
+            TotalSessions: totalSessions,
+            SubscriptionEndDate: subEndDate,
+            DebtAmountIrr: totalDebt,
+            TotalGraceDaysHistory: totalGraceDays,
+            IsGraceActive: isGraceActive,
+            StatusHeadline: $"ورود مجاز{graceTag} • کمد {targetLocker.Value} باز شد",
+            TerminalName: scan.DeviceName,
+            FingerprintSlotId: fpId);
     }
 
     public async Task<LockerCommandResult> OpenLockerByNumberAsync(int lockerNumber, CancellationToken cancellationToken = default)

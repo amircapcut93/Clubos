@@ -41,7 +41,7 @@ export const NAV_ITEMS: {
   { key: 'assistant', label: 'دستیار هوشمند و MCP', sub: 'چت زنده و ۱۲ ابزار MCP', icon: Sparkles },
   { key: 'devices', label: 'دستگاه‌ها و سخت‌افزار', sub: '۶ برد رله و ترمینال ۱۰۱', icon: Cpu },
   { key: 'migration', label: 'پشتیبان‌گیری و بازیابی', sub: 'CHECKSUM + VERIFYONLY', icon: HardDrive },
-  { key: 'settings', label: 'تنظیمات و بروزرسانی', sub: '۴ پوسته و آپدیت گیت‌هاب', icon: Palette },
+  { key: 'settings', label: 'تنظیمات و اتصال سخت‌افزار', sub: 'اتصال خودکار، پوسته و آپدیت', icon: Palette },
 ];
 
 export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({

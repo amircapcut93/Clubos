@@ -173,3 +173,20 @@ public sealed record BrandProfileUpdateRequest(
     int DoubleScanCooldownSeconds,
     string? LogoFilePath = null,
     string? ActiveSkinKey = null);
+
+public sealed record AccessScanOutcomeDto(
+    ClubOS.Core.Interfaces.AccessDecisionResponse Decision,
+    int? MemberId,
+    string MemberCode,
+    string FullName,
+    string? PhoneNumber,
+    string PlanTitle,
+    int RemainingSessions,
+    int TotalSessions,
+    DateTime SubscriptionEndDate,
+    long DebtAmountIrr,
+    int TotalGraceDaysHistory,
+    bool IsGraceActive,
+    string StatusHeadline,
+    string TerminalName,
+    int FingerprintSlotId);
