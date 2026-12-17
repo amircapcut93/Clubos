@@ -19,7 +19,9 @@ public sealed class EmbeddedMcpHttpServer : IDisposable
     private static readonly JsonSerializerOptions JsonOpts = new() { WriteIndented = true };
 
     private readonly ClubOsMcpEngine _engine;
+    private readonly ClubOsWebApiRouter _apiRouter;
     private readonly string _configPath;
+    private readonly string _reactWwwRoot;
     private readonly object _sync = new();
 
     private HttpListener? _listener;
@@ -28,14 +30,16 @@ public sealed class EmbeddedMcpHttpServer : IDisposable
 
     public event Action? StateChanged;
 
-    public EmbeddedMcpHttpServer(ClubOsMcpEngine engine)
+    public EmbeddedMcpHttpServer(ClubOsMcpEngine engine, ClubOsWebApiRouter apiRouter)
     {
         _engine = engine;
+        _apiRouter = apiRouter;
         var dir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "ClubOS");
         Directory.CreateDirectory(dir);
         _configPath = Path.Combine(dir, "mcp-server.json");
+        _reactWwwRoot = Path.Combine(AppContext.BaseDirectory, "wwwroot-react");
         _config = LoadOrCreateConfig();
     }
 
@@ -214,52 +218,76 @@ public sealed class EmbeddedMcpHttpServer : IDisposable
                 return;
             }
 
-            if (!string.Equals(path, "/mcp", StringComparison.OrdinalIgnoreCase))
+            if (path.StartsWith("/api/", StringComparison.OrdinalIgnoreCase))
             {
-                await WriteJsonAsync(res, 404, """{"error":"Use POST /mcp or GET /health"}""").ConfigureAwait(false);
-                return;
-            }
-
-            if (_config.RequireAuthToken && !IsAuthorized(req))
-            {
-                await WriteJsonAsync(res, 401, """{"error":"Unauthorized. Provide Authorization: Bearer <token> or X-MCP-Token."}""").ConfigureAwait(false);
-                return;
-            }
-
-            if (string.Equals(req.HttpMethod, "GET", StringComparison.OrdinalIgnoreCase))
-            {
-                var info = JsonSerializer.Serialize(new
+                string apiBody = string.Empty;
+                if (req.HasEntityBody)
                 {
-                    server = ClubOsMcpEngine.ServerName,
-                    protocol = ClubOsMcpEngine.ProtocolVersion,
-                    transport = "streamable-http",
-                    tools = _engine.Tools.Select(t => t.Name)
-                });
-                await WriteJsonAsync(res, 200, info).ConfigureAwait(false);
+                    using var r = new StreamReader(req.InputStream, Encoding.UTF8);
+                    apiBody = await r.ReadToEndAsync(ct).ConfigureAwait(false);
+                }
+                var (code, json) = await _apiRouter.HandleAsync(
+                    req.HttpMethod.ToUpperInvariant(),
+                    path,
+                    req.Url?.Query,
+                    apiBody,
+                    this,
+                    ct).ConfigureAwait(false);
+                await WriteJsonAsync(res, code, json).ConfigureAwait(false);
                 return;
             }
 
-            if (!string.Equals(req.HttpMethod, "POST", StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(path, "/mcp", StringComparison.OrdinalIgnoreCase))
             {
-                await WriteJsonAsync(res, 405, """{"error":"Method not allowed. Send JSON-RPC 2.0 via POST /mcp."}""").ConfigureAwait(false);
+                var isSameOriginDesktopUi =
+                    (req.Headers["Origin"]?.StartsWith($"http://127.0.0.1:{_config.Port}", StringComparison.OrdinalIgnoreCase) == true) ||
+                    (req.Headers["Referer"]?.StartsWith($"http://127.0.0.1:{_config.Port}", StringComparison.OrdinalIgnoreCase) == true);
+
+                if (_config.RequireAuthToken && !isSameOriginDesktopUi && !IsAuthorized(req))
+                {
+                    await WriteJsonAsync(res, 401, """{"error":"Unauthorized. Provide Authorization: Bearer <token> or X-MCP-Token."}""").ConfigureAwait(false);
+                    return;
+                }
+
+                if (string.Equals(req.HttpMethod, "GET", StringComparison.OrdinalIgnoreCase))
+                {
+                    var info = JsonSerializer.Serialize(new
+                    {
+                        server = ClubOsMcpEngine.ServerName,
+                        protocol = ClubOsMcpEngine.ProtocolVersion,
+                        transport = "streamable-http",
+                        tools = _engine.Tools.Select(t => t.Name)
+                    });
+                    await WriteJsonAsync(res, 200, info).ConfigureAwait(false);
+                    return;
+                }
+
+                if (!string.Equals(req.HttpMethod, "POST", StringComparison.OrdinalIgnoreCase))
+                {
+                    await WriteJsonAsync(res, 405, """{"error":"Method not allowed. Send JSON-RPC 2.0 via POST /mcp."}""").ConfigureAwait(false);
+                    return;
+                }
+
+                string body;
+                using (var reader = new StreamReader(req.InputStream, Encoding.UTF8))
+                {
+                    body = await reader.ReadToEndAsync(ct).ConfigureAwait(false);
+                }
+
+                var reply = await _engine.HandleJsonRpcAsync(body, isSameOriginDesktopUi ? "Desktop-UI" : "External-MCP", ct).ConfigureAwait(false);
+                if (string.IsNullOrEmpty(reply))
+                {
+                    res.StatusCode = 202;
+                    res.Close();
+                    return;
+                }
+
+                await WriteJsonAsync(res, 200, reply).ConfigureAwait(false);
                 return;
             }
 
-            string body;
-            using (var reader = new StreamReader(req.InputStream, Encoding.UTF8))
-            {
-                body = await reader.ReadToEndAsync(ct).ConfigureAwait(false);
-            }
-
-            var reply = await _engine.HandleJsonRpcAsync(body, "External-MCP", ct).ConfigureAwait(false);
-            if (string.IsNullOrEmpty(reply))
-            {
-                res.StatusCode = 202;
-                res.Close();
-                return;
-            }
-
-            await WriteJsonAsync(res, 200, reply).ConfigureAwait(false);
+            // Serve compiled React v3.1 SPA from wwwroot-react
+            await ServeStaticReactAsync(res, path).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -292,6 +320,52 @@ public sealed class EmbeddedMcpHttpServer : IDisposable
         }
 
         return false;
+    }
+
+    private async Task ServeStaticReactAsync(HttpListenerResponse res, string path)
+    {
+        var cleanRel = path.TrimStart('/').Replace('/', Path.DirectorySeparatorChar);
+        if (string.IsNullOrWhiteSpace(cleanRel) || !cleanRel.Contains('.'))
+        {
+            cleanRel = "index.html";
+        }
+
+        if (cleanRel.Contains("..", StringComparison.Ordinal))
+        {
+            res.StatusCode = 403;
+            res.Close();
+            return;
+        }
+
+        var fullPath = Path.Combine(_reactWwwRoot, cleanRel);
+        if (!File.Exists(fullPath))
+        {
+            fullPath = Path.Combine(_reactWwwRoot, "index.html");
+        }
+
+        if (!File.Exists(fullPath))
+        {
+            await WriteJsonAsync(res, 404, """{"error":"wwwroot-react not built"}""").ConfigureAwait(false);
+            return;
+        }
+
+        var bytes = await File.ReadAllBytesAsync(fullPath).ConfigureAwait(false);
+        var ext = Path.GetExtension(fullPath).ToLowerInvariant();
+        res.ContentType = ext switch
+        {
+            ".html" => "text/html; charset=utf-8",
+            ".css" => "text/css; charset=utf-8",
+            ".js" => "application/javascript; charset=utf-8",
+            ".svg" => "image/svg+xml",
+            ".png" => "image/png",
+            ".ico" => "image/x-icon",
+            ".json" => "application/json; charset=utf-8",
+            _ => "application/octet-stream"
+        };
+        res.StatusCode = 200;
+        res.ContentLength64 = bytes.Length;
+        await res.OutputStream.WriteAsync(bytes).ConfigureAwait(false);
+        res.Close();
     }
 
     private static async Task WriteJsonAsync(HttpListenerResponse res, int statusCode, string json)

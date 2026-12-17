@@ -37,7 +37,9 @@ ClubOS\
 ## Where to Edit Each Feature (Quick Cheat Sheet)
 | Feature / Screen | Exact Files to Edit |
 |---|---|
-| **Reception Dashboard & 84 Lockers (4-color cards + resizable)** | `src\ClubOS.Desktop\Components\Pages\Dashboard.razor`, `src\ClubOS.Desktop\Services\UiLayoutService.cs`, `src\ClubOS.Desktop\wwwroot\css\clubos.css` |
+| **Default Hybrid UI (React 18 + Tailwind v3.1 SPA)** | `src\ClubOS.WebUI\src\` (builds via `npm run build` into `src\ClubOS.Desktop\wwwroot-react\`) |
+| **Desktop WebView2 Host & Local HTTP/REST/MCP Server (`127.0.0.1:43880`)** | `src\ClubOS.Desktop\MainWindow.xaml.cs`, `src\ClubOS.Desktop\Services\ClubOsWebApiRouter.cs`, `EmbeddedMcpHttpServer.cs`, `ClubOsMcpEngine.cs` |
+| **Reception Dashboard & 84 Lockers (4-color cards + resizable)** | `src\ClubOS.WebUI\src\pages\DashboardPage.tsx` (and legacy Blazor fallback `src\ClubOS.Desktop\Components\Pages\Dashboard.razor` via `--ui blazor`) |
 | **Members List, Member File Drawer, Debt/Discount, Insurance, Grace +1/+2 Days, Reserved Locker** | `src\ClubOS.Desktop\Components\Pages\Members.razor`, `src\ClubOS.Infrastructure\Services\ReceptionAndBrandServices.cs` |
 | **New Member Registration (Auto-paid + Debt/Discount toggle, Insurance +210k, Enter-to-next, 3 Fingerprints)** | `src\ClubOS.Desktop\Components\Pages\NewMember.razor`, `src\ClubOS.Desktop\Components\Shared\TomanInput.razor`, `src\ClubOS.Desktop\wwwroot\index.html` |
 | **Individual Member Graphical Report (`/members/{id}/report`)** | `src\ClubOS.Desktop\Components\Pages\MemberReport.razor`, `src\ClubOS.Infrastructure\Services\ReportsService.cs` |

@@ -21,8 +21,11 @@ public partial class MainWindow : Window
 {
     public MainWindow()
     {
+        var useDemoInMemory = Environment.GetCommandLineArgs().Any(a => string.Equals(a, "--demo-inmemory", StringComparison.OrdinalIgnoreCase));
+        var useLegacyBlazor = string.Equals(ResolveArgValue("--ui"), "blazor", StringComparison.OrdinalIgnoreCase);
+
         var services = new ServiceCollection();
-        ConfigureServices(services);
+        ConfigureServices(services, useDemoInMemory);
 
         var provider = services.BuildServiceProvider();
         Resources.Add("services", provider);
@@ -33,11 +36,34 @@ public partial class MainWindow : Window
             Icon = new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/Assets/alpha-icon.ico"));
         }
         catch { }
+
+        if (useLegacyBlazor)
+        {
+            ReactWebView.Visibility = Visibility.Collapsed;
+            LegacyBlazorView.Visibility = Visibility.Visible;
+        }
+
         SourceInitialized += (_, _) => EnableWindows11DarkTitleBar();
         Loaded += async (_, _) =>
         {
-            await InitializeDatabaseSafelyAsync(provider);
-            provider.GetRequiredService<EmbeddedMcpHttpServer>().EnsureAutoStarted();
+            await InitializeDatabaseSafelyAsync(provider, useDemoInMemory);
+            var server = provider.GetRequiredService<EmbeddedMcpHttpServer>();
+            server.TryStart();
+
+            if (!useLegacyBlazor)
+            {
+                var routeArg = ResolveArgValue("--route")?.Trim().TrimStart('/');
+                var mappedRoute = routeArg switch
+                {
+                    "members/new" => "newmember",
+                    "lockers" => "dashboard",
+                    "" or null => "dashboard",
+                    _ => routeArg
+                };
+                var targetUrl = $"http://127.0.0.1:{server.Config.Port}/?route={Uri.EscapeDataString(mappedRoute)}";
+                await ReactWebView.EnsureCoreWebView2Async();
+                ReactWebView.Source = new Uri(targetUrl);
+            }
         };
         Closed += (_, _) =>
         {
@@ -63,7 +89,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private static void ConfigureServices(IServiceCollection services)
+    private static void ConfigureServices(IServiceCollection services, bool useDemoInMemory)
     {
         var config = new ConfigurationBuilder()
             .SetBasePath(AppContext.BaseDirectory)
@@ -114,14 +140,23 @@ public partial class MainWindow : Window
         services.AddSingleton<BrandStateNotifier>();
         services.AddSingleton<UiLayoutService>();
         services.AddSingleton<ClubOsMcpEngine>();
+        services.AddSingleton<ClubOsWebApiRouter>();
         services.AddSingleton<EmbeddedMcpHttpServer>();
         services.AddSingleton<InAppAiAssistantService>();
 
         services.AddWpfBlazorWebView();
         services.AddMudServices();
 
-        services.AddDbContextFactory<ClubOsDbContext>(opt =>
-            opt.UseSqlServer(connectionString, sql => sql.EnableRetryOnFailure(2)));
+        if (useDemoInMemory)
+        {
+            services.AddDbContextFactory<ClubOsDbContext>(opt =>
+                opt.UseInMemoryDatabase("ClubOS_Hybrid_Preview"));
+        }
+        else
+        {
+            services.AddDbContextFactory<ClubOsDbContext>(opt =>
+                opt.UseSqlServer(connectionString, sql => sql.EnableRetryOnFailure(2)));
+        }
 
         services.AddSingleton<ILockerController, ResilientWifiLockerController>();
         services.AddSingleton<IWebcamService, PlaceholderWebcamService>();
@@ -150,15 +185,19 @@ public partial class MainWindow : Window
         return null;
     }
 
-    private static async Task InitializeDatabaseSafelyAsync(IServiceProvider provider)
+    private static async Task InitializeDatabaseSafelyAsync(IServiceProvider provider, bool useDemoInMemory)
     {
         try
         {
-            var config = provider.GetRequiredService<IConfiguration>();
-            var safety = provider.GetRequiredService<DatabaseSafetyOptions>();
-            var connectionString = config.GetConnectionString("ClubOs")!;
+            if (!useDemoInMemory)
+            {
+                var config = provider.GetRequiredService<IConfiguration>();
+                var safety = provider.GetRequiredService<DatabaseSafetyOptions>();
+                var connectionString = config.GetConnectionString("ClubOs")!;
 
-            await DatabaseSafetyGuard.VerifyTargetInstanceAsync(connectionString, safety);
+                await DatabaseSafetyGuard.VerifyTargetInstanceAsync(connectionString, safety);
+            }
+
             var factory = provider.GetRequiredService<IDbContextFactory<ClubOsDbContext>>();
             await DatabaseInitializer.EnsureInitializedAsync(factory);
             provider.GetRequiredService<BrandStateNotifier>().NotifyChanged();
