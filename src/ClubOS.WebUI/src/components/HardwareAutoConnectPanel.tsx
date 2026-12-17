@@ -249,7 +249,23 @@ export const HardwareAutoConnectPanel: React.FC<Props> = ({ onTestBoardRelay, on
           </div>
         )}
 
-        {/* Dual-NIC / VPN Alerts */}
+        {/* Dual-NIC / Dual-Modem / VPN Alerts */}
+        {report?.hasDualModemSetup && report.dualModemSummary && (
+          <div className="rounded-xl border border-sky-500/35 bg-sky-500/10 px-4 py-2.5 text-[12px] font-bold text-sky-300 flex items-center justify-between gap-3 flex-wrap">
+            <div className="flex items-center gap-2">
+              <Wifi className="w-4 h-4 text-sky-400 shrink-0" />
+              <span>{report.dualModemSummary}</span>
+            </div>
+            <div className="flex items-center gap-1.5 text-[11px] font-black tnum" dir="ltr">
+              <span className="px-2 py-0.5 rounded-full bg-sky-500/15 border border-sky-500/30">
+                AI/Internet: {report.internetModemNic || 'Wi-Fi'}
+              </span>
+              <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300">
+                Hardware LAN: {report.hardwareModemNic || 'Ethernet'}
+              </span>
+            </div>
+          </div>
+        )}
         {report?.hasDualNicConflict && (
           <div className="rounded-xl border border-rose-500/45 bg-rose-500/10 px-4 py-3 text-[12px] font-bold text-club-danger flex items-start gap-2.5">
             <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />

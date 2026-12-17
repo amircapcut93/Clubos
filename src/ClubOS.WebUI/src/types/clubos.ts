@@ -183,7 +183,13 @@ export interface HardwareAutoDiagnosticReport {
     isWiredEthernet: boolean;
     isVirtualOrVpn: boolean;
     isRecommendedBindIp: boolean;
+    hasDefaultGateway?: boolean;
+    isWireless?: boolean;
   }[];
+  hasDualModemSetup?: boolean;
+  internetModemNic?: string | null;
+  hardwareModemNic?: string | null;
+  dualModemSummary?: string | null;
   devices: {
     name: string;
     ipAddress: string;
@@ -216,6 +222,14 @@ export interface HardwareAutoDiagnosticReport {
   listenerBoundAddress: string;
   listenerLastError: string;
   overallMessage: string;
+}
+
+export interface AssistantGeneratedReport {
+  fileName: string;
+  filePath: string;
+  summary: string;
+  content: string;
+  createdAtJalali: string;
 }
 
 export interface BoardSpec {

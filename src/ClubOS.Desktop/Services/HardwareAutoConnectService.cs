@@ -65,7 +65,11 @@ public sealed record HardwareAutoDiagnosticReportDto(
     bool ListenerRunning,
     string ListenerBoundAddress,
     string ListenerLastError,
-    string OverallMessage);
+    string OverallMessage,
+    bool HasDualModemSetup = false,
+    string? InternetModemNic = null,
+    string? HardwareModemNic = null,
+    string? DualModemSummary = null);
 
 /// <summary>
 /// Self-contained hardware auto-configuration and diagnostics service.
@@ -172,13 +176,16 @@ public sealed class HardwareAutoConnectService
             var boundNic = string.IsNullOrWhiteSpace(_hwOptions.LocalBindIp)
                 ? (net.RecommendedLocalBindIp ?? "خودکار")
                 : _hwOptions.LocalBindIp;
+            var nicDetail = net.HasDualModemSetup
+                ? $"توپولوژی دو مودم سالم است: اینترنت ({net.InternetModemNic}) جدا از کابل LAN سخت‌افزار ({net.HardwareModemNic}) • IP متصل: {boundNic}"
+                : $"پیکربندی شبکه سالم است (IP انتخابی: {boundNic}).";
             steps.Add(new DiagnosticCheckStepDto(
                 "nic",
-                "کارت شبکه و رفع تداخل Dual-NIC",
+                "کارت شبکه و تفکیک دو مودم (Wi-Fi / LAN)",
                 net.HasVpnWarning ? "warn" : "ok",
                 net.HasVpnWarning
-                    ? $"IP انتخابی: {boundNic} — {net.VpnWarning}"
-                    : $"پیکربندی شبکه سالم است (IP انتخابی: {boundNic}).",
+                    ? $"{nicDetail} — {net.VpnWarning}"
+                    : nicDetail,
                 net.HasVpnWarning ? "در صورت اختلال، VPN سیستم را موقتاً خاموش کنید." : null));
         }
 
@@ -319,7 +326,54 @@ public sealed class HardwareAutoConnectService
             ListenerRunning: _listener.IsListening,
             ListenerBoundAddress: _listener.BoundAddressLabel,
             ListenerLastError: _listener.LastError ?? string.Empty,
-            OverallMessage: overallMsg);
+            OverallMessage: overallMsg,
+            HasDualModemSetup: net.HasDualModemSetup,
+            InternetModemNic: net.InternetModemNic,
+            HardwareModemNic: net.HardwareModemNic,
+            DualModemSummary: net.DualModemSummary);
+    }
+
+    /// <summary>
+    /// Non-destructive self-healing action callable by AI assistant or diagnostics:
+    /// Preserves current AllowNonLoopbackTargets (never bypasses safety guard), locks recommended wired LocalBindIp if unset on dual-modem setups,
+    /// ensures SQL port rows match runtime options, and restarts the biometric terminal listener if needed.
+    /// </summary>
+    public async Task<IReadOnlyList<string>> RepairSoftwareLayerSafeAsync(CancellationToken ct = default)
+    {
+        var actions = new List<string>();
+        var net = NetworkDiagnosticsHelper.GetLocalNetworkDiagnostics(_hwOptions);
+
+        if (net.HasDualModemSetup && string.IsNullOrWhiteSpace(_hwOptions.LocalBindIp) && !string.IsNullOrWhiteSpace(net.RecommendedLocalBindIp))
+        {
+            _hwOptions.LocalBindIp = net.RecommendedLocalBindIp;
+            actions.Add($"کارت شبکه سخت‌افزار در توپولوژی دو مودم روی {net.RecommendedLocalBindIp} ({net.HardwareModemNic}) قفل شد.");
+        }
+
+        await SyncPortsInDatabaseAsync(_hwOptions, ct).ConfigureAwait(false);
+        actions.Add($"پورت‌های ترمینال در دیتابیس با تنظیمات جاری ({_hwOptions.AccessTerminal101Port} / {_hwOptions.AccessTerminal102Port}) همگام‌سازی شدند.");
+
+        if (!_listener.IsListening)
+        {
+            await _listener.RestartListeningAsync(ct).ConfigureAwait(false);
+            actions.Add(_listener.IsListening
+                ? $"شنودگر ترمینال بیومتریک مجدداً روی {_listener.BoundAddressLabel} راه‌اندازی شد."
+                : $"تلاش برای راه‌اندازی شنودگر انجام شد اما خطا داد: {_listener.LastError}");
+        }
+        else
+        {
+            var selfTest = await _listener.RunLoopbackSelfTestAsync(_hwOptions.AccessTerminal101Port, ct).ConfigureAwait(false);
+            if (!selfTest.Ok)
+            {
+                await _listener.RestartListeningAsync(ct).ConfigureAwait(false);
+                actions.Add($"شنودگر ترمینال پس از خطای تست ({selfTest.Message}) ری‌استارت شد؛ وضعیت فعلی: {(_listener.IsListening ? _listener.BoundAddressLabel : _listener.LastError)}");
+            }
+            else
+            {
+                actions.Add($"شنودگر ترمینال سالم و فعال است ({selfTest.Message}).");
+            }
+        }
+
+        return actions;
     }
 
     public async Task<HardwareAutoDiagnosticReportDto> ApplyAutoConnectAsync(

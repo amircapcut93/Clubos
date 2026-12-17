@@ -17,7 +17,9 @@ public sealed record NicInfoDto(
     bool IsClubSubnet,
     bool IsWiredEthernet = false,
     bool IsVirtualOrVpn = false,
-    bool IsRecommendedBindIp = false);
+    bool IsRecommendedBindIp = false,
+    bool HasDefaultGateway = false,
+    bool IsWireless = false);
 
 public sealed record NetworkDiagnosticsReport(
     bool AllowNonLoopbackHardware,
@@ -27,7 +29,11 @@ public sealed record NetworkDiagnosticsReport(
     bool HasVpnWarning,
     string? ConflictWarning,
     string? VpnWarning,
-    IReadOnlyList<NicInfoDto> ActiveNics);
+    IReadOnlyList<NicInfoDto> ActiveNics,
+    bool HasDualModemSetup = false,
+    string? InternetModemNic = null,
+    string? HardwareModemNic = null,
+    string? DualModemSummary = null);
 
 public sealed record DeviceProbeSnapshot(
     string Name,
@@ -59,7 +65,7 @@ public static class NetworkDiagnosticsHelper
 
     public static NetworkDiagnosticsReport GetLocalNetworkDiagnostics(HardwareRuntimeOptions options)
     {
-        var rawNics = new List<(string Name, string Description, NetworkInterfaceType Type, string Ip, string Mask, bool IsClub, bool IsWired, bool IsVirtual)>();
+        var rawNics = new List<(string Name, string Description, NetworkInterfaceType Type, string Ip, string Mask, bool IsClub, bool IsWired, bool IsVirtual, bool HasGateway, bool IsWireless)>();
         try
         {
             foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
@@ -70,10 +76,16 @@ public static class NetworkDiagnosticsHelper
                 var descLower = $"{ni.Name} {ni.Description}".ToLowerInvariant();
                 var isVirtual = ni.NetworkInterfaceType is NetworkInterfaceType.Tunnel or NetworkInterfaceType.Ppp ||
                                 VpnMarkers.Any(m => descLower.Contains(m, StringComparison.Ordinal));
+                var isWireless = !isVirtual && ni.NetworkInterfaceType == NetworkInterfaceType.Wireless80211;
                 var isWired = !isVirtual &&
                               ni.NetworkInterfaceType is NetworkInterfaceType.Ethernet or NetworkInterfaceType.GigabitEthernet or NetworkInterfaceType.FastEthernetT;
 
                 var ipProps = ni.GetIPProperties();
+                var hasGateway = ipProps.GatewayAddresses.Any(g =>
+                    g.Address.AddressFamily == AddressFamily.InterNetwork &&
+                    !IPAddress.Any.Equals(g.Address) &&
+                    !IPAddress.Loopback.Equals(g.Address));
+
                 foreach (var ua in ipProps.UnicastAddresses)
                 {
                     if (ua.Address.AddressFamily != AddressFamily.InterNetwork) continue;
@@ -87,7 +99,9 @@ public static class NetworkDiagnosticsHelper
                         ua.IPv4Mask?.ToString() ?? "255.255.255.0",
                         isClub,
                         isWired,
-                        isVirtual));
+                        isVirtual,
+                        hasGateway,
+                        isWireless));
                 }
             }
         }
@@ -96,10 +110,11 @@ public static class NetworkDiagnosticsHelper
             // Return whatever was collected.
         }
 
-        // Recommend best IP on 192.168.1.*: physical wired Ethernet first, then non-virtual Wi-Fi, then any 192.168.1.*.
+        // Recommend best IP on 192.168.1.*: physical wired Ethernet (preferably dedicated without default gateway, or any wired) first, then non-virtual Wi-Fi.
         var recommended = rawNics
             .Where(n => n.IsClub)
             .OrderByDescending(n => n.IsWired)
+            .ThenBy(n => n.HasGateway)
             .ThenBy(n => n.IsVirtual)
             .Select(n => n.Ip)
             .FirstOrDefault()
@@ -113,14 +128,33 @@ public static class NetworkDiagnosticsHelper
             n.IsClub,
             n.IsWired,
             n.IsVirtual,
-            string.Equals(n.Ip, recommended, StringComparison.Ordinal))).ToList();
+            string.Equals(n.Ip, recommended, StringComparison.Ordinal),
+            n.HasGateway,
+            n.IsWireless)).ToList();
+
+        var internetNic = rawNics
+            .Where(n => !n.IsVirtual && n.HasGateway)
+            .OrderByDescending(n => n.IsWireless)
+            .FirstOrDefault();
+        var hardwareNic = rawNics
+            .Where(n => !n.IsVirtual && n.IsWired && n.IsClub)
+            .OrderBy(n => n.HasGateway)
+            .FirstOrDefault();
+
+        var hasDualModemSetup = internetNic != default && hardwareNic != default &&
+                                !string.Equals(internetNic.Ip, hardwareNic.Ip, StringComparison.Ordinal);
+        string? internetModemNic = internetNic != default ? $"{internetNic.Name} ({internetNic.Ip})" : null;
+        string? hardwareModemNic = hardwareNic != default ? $"{hardwareNic.Name} ({hardwareNic.Ip})" : null;
+        string? dualModemSummary = hasDualModemSetup
+            ? $"توپولوژی دو مودم شناسایی شد: اینترنت (AI و گیت‌هاب) روی {internetModemNic} و سخت‌افزار باشگاه روی کابل LAN {hardwareModemNic}."
+            : null;
 
         var physicalClubSubnets = nics.Count(n => n.IsClubSubnet && !n.IsVirtualOrVpn);
         var hasDualNicConflict = physicalClubSubnets >= 2 && string.IsNullOrWhiteSpace(options.LocalBindIp);
         var hasVpnWarning = nics.Any(n => n.IsVirtualOrVpn);
 
         var conflictWarning = hasDualNicConflict
-            ? $"هشدار تداخل دو کارت شبکه (Dual-NIC): {physicalClubSubnets} کارت شبکه در رنج 192.168.1.* فعال است؛ برای جلوگیری از گم‌شدن بسته‌های کمد، LocalBindIp را روی {(recommended ?? "کارت شبکه کابلی")} قفل کنید."
+            ? $"تداخل دو کارت شبکه در رنج 192.168.1.* (دو مودم فعال): اینترنت روی {internetModemNic ?? "Wi-Fi"} و سخت‌افزار روی {hardwareModemNic ?? "LAN"}. حتماً LocalBindIp را روی {(recommended ?? "IP کابل LAN")} قفل کنید تا بسته‌های کمد اشتباهاً از Wi-Fi خارج نشوند."
             : null;
 
         var vpnWarning = hasVpnWarning
@@ -135,7 +169,11 @@ public static class NetworkDiagnosticsHelper
             hasVpnWarning,
             conflictWarning,
             vpnWarning,
-            nics);
+            nics,
+            hasDualModemSetup,
+            internetModemNic,
+            hardwareModemNic,
+            dualModemSummary);
     }
 
     public static async Task<DeviceProbeSnapshot> ProbeDeviceAsync(
@@ -169,27 +207,12 @@ public static class NetworkDiagnosticsHelper
         }
 
         var timeoutMs = Math.Clamp(options.ConnectTimeoutMs, 400, 3000);
-        bool pingOk = false;
-        long? pingMs = null;
-        try
-        {
-            using var ping = new Ping();
-            var reply = await ping.SendPingAsync(targetIp, timeoutMs).ConfigureAwait(false);
-            if (reply.Status == IPStatus.Success)
-            {
-                pingOk = true;
-                pingMs = reply.RoundtripTime;
-            }
-        }
-        catch
-        {
-            // Ignore ICMP failure and still attempt direct TCP probe.
-        }
-
         bool tcpOk = false;
         long? tcpMs = null;
         string? tcpErr = null;
-        if (!tcpOptional || !pingOk)
+
+        // Probe source-bound TCP first! On dual-modem PCs (Wi-Fi + LAN both on 192.168.1.*), unbound ICMP Ping follows default route (Wi-Fi),
+        // whereas socket.Bind(LocalBindIp) reliably exits through the dedicated hardware LAN NIC.
         {
             var sw = Stopwatch.StartNew();
             using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
@@ -227,8 +250,28 @@ public static class NetworkDiagnosticsHelper
 
         if (tcpOk)
         {
-            return new DeviceProbeSnapshot(name, ipAddress, tcpPort, false, pingOk, pingMs, true, tcpMs,
-                $"متصل و آماده ({tcpMs}ms)", null);
+            return new DeviceProbeSnapshot(name, ipAddress, tcpPort, false, true, tcpMs, true, tcpMs,
+                $"متصل از مسیر LAN ({tcpMs}ms)", null);
+        }
+
+        bool pingOk = false;
+        long? pingMs = null;
+        if (tcpOptional || !tcpOk)
+        {
+            try
+            {
+                using var ping = new Ping();
+                var reply = await ping.SendPingAsync(targetIp, timeoutMs).ConfigureAwait(false);
+                if (reply.Status == IPStatus.Success)
+                {
+                    pingOk = true;
+                    pingMs = reply.RoundtripTime;
+                }
+            }
+            catch
+            {
+                // Ignore ICMP failure; TCP result already captured.
+            }
         }
 
         if (pingOk)

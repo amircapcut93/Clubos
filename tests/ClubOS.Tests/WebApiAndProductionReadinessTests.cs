@@ -245,6 +245,24 @@ public sealed class ProductionReadinessTests
         Assert.Equal(2, remaining[0].SlotIndex);
     }
 
+    [Fact]
+    public async Task NetworkDiagnostics_DetectsNicsCleanly_AndNeverTouchesHardwareWhenGuarded()
+    {
+        var opts = new HardwareRuntimeOptions { AllowNonLoopbackTargets = false, LocalBindIp = null };
+        var report = NetworkDiagnosticsHelper.GetLocalNetworkDiagnostics(opts);
+        Assert.False(report.AllowNonLoopbackHardware);
+        Assert.NotNull(report.ActiveNics);
+
+        // Even if multiple 192.168.1.* adapters exist, ProbeDeviceAsync strictly blocks 192.168.1.* when guarded.
+        foreach (var ip in new[] { "192.168.1.101", "192.168.1.102", "192.168.1.201" })
+        {
+            var probe = await NetworkDiagnosticsHelper.ProbeDeviceAsync("TestDevice", ip, 80, opts);
+            Assert.True(probe.BlockedByLoopbackGuard);
+            Assert.False(probe.PingSucceeded);
+            Assert.False(probe.TcpPortOpen);
+        }
+    }
+
     private sealed class InMemoryFactory(string dbName) : IDbContextFactory<ClubOsDbContext>
     {
         public ClubOsDbContext CreateDbContext()

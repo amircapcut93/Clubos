@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Sparkles,
   Send,
@@ -11,8 +11,17 @@ import {
   ShieldCheck,
   Eye,
   EyeOff,
+  Wifi,
+  Network,
+  FlaskConical,
+  Wrench,
+  FileText,
+  Download,
+  Paperclip,
+  X,
 } from 'lucide-react';
 import { apiGet, apiPost, callMcp, faNum } from '../api/client';
+import type { AssistantGeneratedReport, HardwareAutoDiagnosticReport } from '../types/clubos';
 import { cn } from '../utils/cn';
 
 interface AiConfigDto {
@@ -32,14 +41,25 @@ interface McpInfoDto {
   toolsCount: number;
 }
 
+interface ChatItem {
+  role: 'user' | 'ai';
+  text: string;
+  tools?: string[];
+  report?: AssistantGeneratedReport | null;
+  attachedName?: string;
+}
+
 export const AssistantPage: React.FC = () => {
   const [tab, setTab] = useState<'chat' | 'mcp'>('chat');
   const [prompt, setPrompt] = useState('');
   const [sending, setSending] = useState(false);
-  const [messages, setMessages] = useState<{ role: 'user' | 'ai'; text: string; tools?: string[] }[]>([
+  const [messages, setMessages] = useState<ChatItem[]>([
     {
       role: 'ai',
-      text: 'سلام! دستیار هوشمند ALPHA FITNESS GYM به هسته .NET 8 و سرور محلی MCP (127.0.0.1:43880/mcp) متصل است. می‌توانید گزارش زنده کمدها، بدهکاران، بیمه یا بکاپ‌ها را بپرسید.',
+      text:
+        'سلام! من مهندس هوشمند و دستیار عملیاتی **ALPHA FITNESS GYM (ClubOS)** هستم.\n' +
+        'به هسته .NET 8، دیتابیس `ClubOS_Dev`، ۱۵ ابزار MCP و توپولوژی **دو مودم هم‌زمان** (Wi-Fi برای اینترنت و AI، کابل LAN برای کمدها و دستگاه‌های `.101` / `.102` و `.201`–`.206`) اشراف کامل دارم.\n\n' +
+        'می‌توانید مشکل را بگویید، دستور تست و عیب‌یابی بدهید، فایل لاگ پیوست کنید یا مستقیماً خروجی فایل گزارش بگیرید.',
     },
   ]);
 
@@ -50,6 +70,11 @@ export const AssistantPage: React.FC = () => {
   const [hasSavedKey, setHasSavedKey] = useState(false);
   const [attachLive, setAttachLive] = useState(true);
   const [saveNotice, setSaveNotice] = useState('');
+
+  const [hwDiag, setHwDiag] = useState<HardwareAutoDiagnosticReport | null>(null);
+  const [attachedFile, setAttachedFile] = useState<{ name: string; content: string } | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const chatEndRef = useRef<HTMLDivElement | null>(null);
 
   const [mcpTools, setMcpTools] = useState<{ name: string; description?: string }[]>([]);
   const [mcpInfo, setMcpInfo] = useState<McpInfoDto | null>(null);
@@ -73,23 +98,118 @@ export const AssistantPage: React.FC = () => {
     apiGet<McpInfoDto>('/api/mcp/info')
       .then(setMcpInfo)
       .catch(() => {});
+    apiGet<HardwareAutoDiagnosticReport>('/api/hardware/auto-setup/status')
+      .then(setHwDiag)
+      .catch(() => {});
   }, []);
 
-  const sendPrompt = async (text?: string) => {
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  }, [messages, sending]);
+
+  const renderFormattedChatText = (text: string) => {
+    const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
+    return parts.map((part, idx) => {
+      if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+        return (
+          <strong key={idx} className="font-black text-club-text">
+            {part.slice(2, -2)}
+          </strong>
+        );
+      }
+      if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
+        return (
+          <code
+            key={idx}
+            dir="ltr"
+            className="inline-block px-1.5 py-0.2 rounded bg-club-recessed border border-club-border/70 font-mono text-[11px] text-sky-300 mx-0.5"
+          >
+            {part.slice(1, -1)}
+          </code>
+        );
+      }
+      return <React.Fragment key={idx}>{part}</React.Fragment>;
+    });
+  };
+
+  const downloadReportFile = (rep: AssistantGeneratedReport) => {
+    const bom = '\uFEFF';
+    const blob = new Blob([bom + rep.content], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = rep.fileName || 'ClubOS_Diagnostic_Report.md';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    setSaveNotice(`فایل گزارش «${rep.fileName}» دانلود شد و در پوشه exports نیز ذخیره است.`);
+    setTimeout(() => setSaveNotice(''), 3800);
+  };
+
+  const handleAttachFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const txt = await file.text();
+      setAttachedFile({
+        name: file.name,
+        content: txt.slice(0, 32000),
+      });
+    } catch {
+      setSaveNotice('خطا در خواندن فایل پیوستی.');
+      setTimeout(() => setSaveNotice(''), 3000);
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  const sendPrompt = async (text?: string, quickAction?: string) => {
     const q = (text ?? prompt).trim();
-    if (!q || sending) return;
-    setMessages((prev) => [...prev, { role: 'user', text: q }]);
-    setPrompt('');
+    if ((!q && !quickAction) || sending) return;
+
+    const historySnapshot = messages
+      .filter((m) => !m.attachedName)
+      .slice(-8)
+      .map((m) => ({
+        role: m.role === 'user' ? 'user' : 'assistant',
+        content: m.text,
+      }));
+
+    const userLabel = q || 'اجرای دستور عیب‌یابی و گزارش خودکار';
+    setMessages((prev) => [
+      ...prev,
+      { role: 'user', text: userLabel, attachedName: attachedFile?.name },
+    ]);
+    if (!text) setPrompt('');
+    const currentAttachment = attachedFile;
+    setAttachedFile(null);
     setSending(true);
     try {
-      const res = await apiPost<{ ok: boolean; reply?: string; usedTools?: string[] }>(
-        '/api/assistant/chat',
-        { prompt: q }
-      );
+      const res = await apiPost<{
+        ok: boolean;
+        reply?: string;
+        usedTools?: string[];
+        generatedReport?: AssistantGeneratedReport | null;
+      }>('/api/assistant/chat', {
+        prompt: q,
+        quickAction: quickAction || '',
+        history: historySnapshot,
+        attachedFileName: currentAttachment?.name || '',
+        attachedFileContent: currentAttachment?.content || '',
+      });
       setMessages((prev) => [
         ...prev,
-        { role: 'ai', text: res.reply || 'پاسخی دریافت نشد.', tools: res.usedTools },
+        {
+          role: 'ai',
+          text: res.reply || 'پاسخی دریافت نشد.',
+          tools: res.usedTools,
+          report: res.generatedReport || null,
+        },
       ]);
+      apiGet<HardwareAutoDiagnosticReport>('/api/hardware/auto-setup/status')
+        .then(setHwDiag)
+        .catch(() => {});
     } catch (err: any) {
       setMessages((prev) => [
         ...prev,
@@ -98,6 +218,11 @@ export const AssistantPage: React.FC = () => {
     } finally {
       setSending(false);
     }
+  };
+
+  const runDirectExportReport = async () => {
+    if (sending) return;
+    await sendPrompt('تست کامل سیستم و عیب‌یابی دو مودم را اجرا کن، ایرادات نرم‌افزاری ایمن را برطرف کن و فایل گزارش کامل بساز.', 'repair_and_report');
   };
 
   const saveApiSettings = async (clearKey = false) => {
@@ -151,14 +276,24 @@ export const AssistantPage: React.FC = () => {
         <div>
           <h1 className="text-[19px] font-black tracking-tight flex items-center gap-2">
             <Sparkles className="w-5 h-5 text-club-primary" />
-            <span>دستیار هوشمند باشگاه و سرور MCP محلی</span>
+            <span>دستیار مهندس هوشمند و عیب‌یاب ClubOS</span>
           </h1>
           <p className="text-[11.5px] text-club-muted mt-0.5">
-            چت متصل به آمار زنده + ذخیره امن کلید با DPAPI ویندوز + ۱۲ ابزار JSON-RPC 2.0
+            آگاه به توپولوژی دو مودم (Wi-Fi اینترنت / LAN سخت‌افزار) • اجرای تست خودکار • رفع مشکل و تولید فایل گزارش
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            data-assistant-export-report
+            disabled={sending}
+            onClick={runDirectExportReport}
+            className="hw-btn-primary h-9 px-3.5 text-[12px] inline-flex items-center gap-1.5 disabled:opacity-50"
+          >
+            <FileText className="w-3.5 h-3.5" />
+            <span>{sending ? 'در حال تست و تولید...' : 'اجرای تست و خروجی فایل گزارش'}</span>
+          </button>
           <span
             dir="ltr"
             className="px-3 py-1.5 rounded-xl bg-club-recessed border border-club-border text-[11.5px] font-mono font-bold text-club-primary inline-flex items-center gap-2"
@@ -173,6 +308,36 @@ export const AssistantPage: React.FC = () => {
           </span>
         </div>
       </div>
+
+      {/* Live Dual-Modem & Hardware Situational Awareness Strip */}
+      {hwDiag && (
+        <div className="hw-panel px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-sky-500/12 border border-sky-500/30 text-sky-300 font-bold tnum">
+              <Wifi className="w-3.5 h-3.5 text-sky-400" />
+              <span>اینترنت AI: {hwDiag.internetModemNic || 'Wi-Fi'}</span>
+            </span>
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/12 border border-emerald-500/30 text-emerald-300 font-bold tnum">
+              <Network className="w-3.5 h-3.5 text-emerald-400" />
+              <span>شبکه دستگاه‌ها: {hwDiag.hardwareModemNic || hwDiag.localBindIp || 'LAN'}</span>
+            </span>
+            <span
+              className={cn(
+                'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border font-bold tnum',
+                hwDiag.allowNonLoopbackHardware
+                  ? 'bg-emerald-500/12 border-emerald-500/30 text-emerald-300'
+                  : 'bg-amber-500/12 border-amber-500/30 text-club-warning'
+              )}
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>{hwDiag.allowNonLoopbackHardware ? 'حالت زنده باشگاه' : 'حالت ایزوله 127.0.0.1'}</span>
+            </span>
+          </div>
+          <div className="text-[11px] text-club-muted font-bold tnum">
+            {hwDiag.listenerRunning ? `شنودگر .101/.102 فعال (${hwDiag.listenerBoundAddress})` : 'شنودگر متوقف'}
+          </div>
+        </div>
+      )}
 
       {/* Mode Switch + Feedback */}
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -201,7 +366,7 @@ export const AssistantPage: React.FC = () => {
             )}
           >
             <Terminal className="w-3.5 h-3.5" />
-            <span>۱۲ ابزار زنده MCP ({faNum(mcpTools.length || 12)})</span>
+            <span>ابزارهای زنده MCP ({faNum(mcpTools.length || mcpInfo?.toolsCount || 15)})</span>
           </button>
         </div>
 
@@ -218,9 +383,27 @@ export const AssistantPage: React.FC = () => {
           <div className="lg:col-span-8 hw-panel p-4 flex flex-col gap-3">
             <div className="flex flex-wrap items-center gap-1.5">
               {[
+                { label: 'تست کامل سیستم و دو مودم', action: 'run_tests', icon: FlaskConical },
+                { label: 'عیب‌یابی شبکه و سخت‌افزار', action: 'diagnose_hardware', icon: Network },
+                { label: 'رفع مشکل خودکار + فایل گزارش', action: 'repair_and_report', icon: Wrench },
+              ].map((btn) => {
+                const Icon = btn.icon;
+                return (
+                  <button
+                    key={btn.action}
+                    type="button"
+                    onClick={() => sendPrompt(btn.label, btn.action)}
+                    disabled={sending}
+                    className="px-3 py-1.5 rounded-lg text-[11.5px] font-extrabold bg-club-primary/12 border border-club-primary/35 hover:bg-club-primary/20 text-club-primary transition-colors inline-flex items-center gap-1.5"
+                  >
+                    <Icon className="w-3.5 h-3.5" />
+                    <span>{btn.label}</span>
+                  </button>
+                );
+              })}
+              {[
                 'خلاصه امروز و وضعیت کمدها',
                 'لیست بدهکاران و اشتراک‌های منقضی',
-                'تحلیل درآمد و پوشش بیمه ۳۰ روزه',
                 'وضعیت آخرین بکاپ SQL',
               ].map((chip) => (
                 <button
@@ -235,18 +418,48 @@ export const AssistantPage: React.FC = () => {
               ))}
             </div>
 
-            <div className="h-[360px] overflow-y-auto flex flex-col gap-3 p-3.5 rounded-xl hw-recessed">
+            <div className="h-[370px] overflow-y-auto flex flex-col gap-3 p-3.5 rounded-xl hw-recessed">
               {messages.map((m, i) => (
                 <div
                   key={i}
                   className={cn(
-                    'max-w-[88%] px-4 py-3 rounded-xl text-[12.5px] leading-relaxed whitespace-pre-wrap border',
+                    'max-w-[90%] px-4 py-3 rounded-xl text-[12.5px] leading-relaxed whitespace-pre-wrap border',
                     m.role === 'user'
                       ? 'self-start bg-club-primary/14 border-club-primary/35 text-club-text font-semibold'
                       : 'self-end bg-club-surface border-club-border text-club-text'
                   )}
                 >
-                  {m.text}
+                  {m.attachedName && (
+                    <div className="mb-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-sky-500/15 border border-sky-500/30 text-[10.5px] text-sky-300 font-bold">
+                      <Paperclip className="w-3 h-3" />
+                      <span>فایل پیوست: {m.attachedName}</span>
+                    </div>
+                  )}
+                  <div>{renderFormattedChatText(m.text)}</div>
+
+                  {m.report && (
+                    <div className="mt-3 p-3 rounded-xl border border-emerald-500/35 bg-emerald-500/10 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-col gap-0.5">
+                        <div className="text-[12px] font-black text-emerald-300 flex items-center gap-1.5">
+                          <FileText className="w-3.5 h-3.5" />
+                          <span dir="ltr">{m.report.fileName}</span>
+                        </div>
+                        <div className="text-[10.5px] text-club-muted font-mono" dir="ltr">
+                          {m.report.filePath}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        data-download-report
+                        onClick={() => downloadReportFile(m.report!)}
+                        className="h-8 px-3 rounded-lg bg-emerald-500 text-slate-950 font-black text-[11.5px] inline-flex items-center gap-1.5 hover:bg-emerald-400 transition-colors"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>دانلود فایل گزارش (.md)</span>
+                      </button>
+                    </div>
+                  )}
+
                   {m.tools && m.tools.length > 0 && (
                     <div className="flex flex-wrap gap-1.5 mt-2 pt-2 border-t border-club-border/60">
                       {m.tools.map((tl) => (
@@ -261,25 +474,60 @@ export const AssistantPage: React.FC = () => {
                   )}
                 </div>
               ))}
+              <div ref={chatEndRef} />
             </div>
 
+            {attachedFile && (
+              <div className="px-3 py-1.5 rounded-lg bg-sky-500/10 border border-sky-500/30 text-[11.5px] text-sky-300 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 font-bold">
+                  <Paperclip className="w-3.5 h-3.5" />
+                  <span>فایل آماده ارسال برای تحلیل: {attachedFile.name}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setAttachedFile(null)}
+                  className="p-0.5 rounded hover:bg-sky-500/20"
+                  title="حذف فایل پیوست"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+
             <div className="flex items-center gap-2">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".txt,.log,.json,.md,.csv"
+                className="hidden"
+                onChange={handleAttachFile}
+              />
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={sending}
+                title="آپلود و پیوست فایل لاگ یا گزارش برای تحلیل هوشمند"
+                className="hw-recessed h-10 px-3 rounded-xl border border-club-border hover:border-club-primary/60 text-club-text inline-flex items-center gap-1.5 text-[11.5px] font-bold shrink-0"
+              >
+                <Paperclip className="w-4 h-4 text-club-secondary" />
+                <span className="hidden sm:inline">آپلود فایل</span>
+              </button>
               <input
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && sendPrompt()}
                 disabled={sending}
-                placeholder="سوال خود را درباره کمدها، اعضا یا گزارش‌های باشگاه بپرسید..."
+                placeholder="مشکل را شرح دهید یا بنویسید: تست کامل بگیر و فایل گزارش بساز..."
                 className="hw-recessed flex-1 px-3.5 h-10 rounded-xl text-[12.5px] outline-none focus:border-club-primary"
               />
               <button
                 type="button"
                 onClick={() => sendPrompt()}
-                disabled={sending || !prompt.trim()}
+                disabled={sending || (!prompt.trim() && !attachedFile)}
                 className="hw-btn-primary h-10 px-4 inline-flex items-center gap-1.5 text-[12.5px]"
               >
                 <Send className="w-4 h-4" />
-                <span>{sending ? 'در حال پاسخ...' : 'ارسال'}</span>
+                <span>{sending ? 'در حال اجرا...' : 'ارسال'}</span>
               </button>
             </div>
           </div>

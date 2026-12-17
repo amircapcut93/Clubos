@@ -1,5 +1,8 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.IO;
+using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using ClubOS.Application.DTOs;
@@ -7,6 +10,10 @@ using ClubOS.Application.Services;
 using ClubOS.Core.Enums;
 using ClubOS.Core.Interfaces;
 using ClubOS.Core.Utilities;
+using ClubOS.Hardware.Drivers;
+using ClubOS.Hardware.Options;
+using ClubOS.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace ClubOS.Desktop.Services;
@@ -35,7 +42,8 @@ public sealed class ClubOsMcpEngine
     private static readonly JsonSerializerOptions JsonOpts = new()
     {
         WriteIndented = true,
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
     };
 
     private readonly IServiceScopeFactory _scopeFactory;
@@ -87,7 +95,16 @@ public sealed class ClubOsMcpEngine
             """{"type":"object","properties":{}}""", true),
         new("clubos_ui_layout", "مدیریت چیدمان و پوسته UI",
             "Inspect or update ClubOS UI layout profile (lockerCardSize, fontScalePercent, sidebarWidthPx, active skin) for instant redesigns.",
-            """{"type":"object","properties":{"lockerCardSize":{"type":"string","enum":["compact","normal","large"]},"fontScalePercent":{"type":"integer","minimum":85,"maximum":130},"sidebarWidthPx":{"type":"integer","minimum":200,"maximum":340}}}""", true)
+            """{"type":"object","properties":{"lockerCardSize":{"type":"string","enum":["compact","normal","large"]},"fontScalePercent":{"type":"integer","minimum":85,"maximum":130},"sidebarWidthPx":{"type":"integer","minimum":200,"maximum":340}}}""", true),
+        new("clubos_hardware_diagnostics", "عیب‌یابی شبکه، دو مودم و سخت‌افزار",
+            "Inspect full ClubOS hardware & network topology: dual-modem Wi-Fi Internet vs Ethernet LAN NICs, LocalBindIp, firewall rules, .101/.102 terminal listeners, 6 locker boards (.201-.206), and Loopback-Only guard status.",
+            """{"type":"object","properties":{"probeDevices":{"type":"boolean","default":true},"runLoopbackSelfTest":{"type":"boolean","default":true}}}""", false),
+        new("clubos_run_self_tests", "اجرای مجموعه تست‌های خودکار سیستم",
+            "Run a comprehensive non-destructive system verification suite across SQL ClubOS_Dev, DatabaseSafetyGuard, dual-modem NICs, terminal listener loopback self-tests (43101/43102), 84 lockers/6 boards, and backup readiness.",
+            """{"type":"object","properties":{}}""", false),
+        new("clubos_auto_repair_and_report", "تعمیر نرم‌افزاری خودکار و ساخت فایل گزارش",
+            "Safely repair software/listener/binding issues without bypassing Loopback safety guards, and generate a downloadable Markdown diagnostic report file in exports/.",
+            """{"type":"object","properties":{"action":{"type":"string","enum":["export_report","repair_safe","repair_and_report"],"default":"export_report"},"note":{"type":"string","description":"Optional operator/AI finding note to embed in the report."}}}""", true)
     ];
 
     public IReadOnlyList<McpCallLogEntry> GetRecentLogs() => _recentLogs.Reverse().Take(40).ToList();
@@ -251,6 +268,9 @@ public sealed class ClubOsMcpEngine
                 "clubos_list_backups" => await ExecuteListBackupsAsync(backup, ct).ConfigureAwait(false),
                 "clubos_create_backup" => await ExecuteCreateBackupAsync(backup, ct).ConfigureAwait(false),
                 "clubos_ui_layout" => await ExecuteUiLayoutAsync(brand, args, ct).ConfigureAwait(false),
+                "clubos_hardware_diagnostics" => await ExecuteHardwareDiagnosticsAsync(scope.ServiceProvider, args, ct).ConfigureAwait(false),
+                "clubos_run_self_tests" => await ExecuteRunSelfTestsAsync(scope.ServiceProvider, reception, backup, ct).ConfigureAwait(false),
+                "clubos_auto_repair_and_report" => await ExecuteAutoRepairAndReportAsync(scope.ServiceProvider, reception, reports, backup, args, ct).ConfigureAwait(false),
                 _ => throw new InvalidOperationException($"Unknown MCP tool: {toolName}")
             };
 
@@ -502,6 +522,291 @@ public sealed class ClubOsMcpEngine
     {
         var policy = await backup.GetPolicyAsync(ct).ConfigureAwait(false);
         return await backup.CreateVerifiedBackupAsync(policy.PrimaryDirectory, policy.SecondaryMirrorDirectory, policy.RetentionCount, ct).ConfigureAwait(false);
+    }
+
+    private static async Task<object> ExecuteHardwareDiagnosticsAsync(IServiceProvider sp, JsonObject? args, CancellationToken ct)
+    {
+        var probeDevices = args?["probeDevices"]?.GetValueKind() == JsonValueKind.False ? false : true;
+        var runSelfTest = args?["runLoopbackSelfTest"]?.GetValueKind() == JsonValueKind.False ? false : true;
+        var autoSvc = sp.GetService<HardwareAutoConnectService>();
+        if (autoSvc is not null)
+        {
+            var hwOpts = sp.GetService<HardwareRuntimeOptions>();
+            var allowProbe = probeDevices && (hwOpts?.AllowNonLoopbackTargets ?? false);
+            return await autoSvc.RunFullDiagnosticsAsync(allowProbe, runSelfTest, ct).ConfigureAwait(false);
+        }
+
+        var fallbackOpts = sp.GetService<HardwareRuntimeOptions>() ?? new HardwareRuntimeOptions();
+        var net = NetworkDiagnosticsHelper.GetLocalNetworkDiagnostics(fallbackOpts);
+        var listener = sp.GetService<ResilientAccessTerminalListener>();
+        return new
+        {
+            ok = !net.HasDualNicConflict,
+            allowNonLoopbackHardware = fallbackOpts.AllowNonLoopbackTargets,
+            activeMode = fallbackOpts.AllowNonLoopbackTargets ? "live" : "isolated",
+            net.HasDualModemSetup,
+            net.InternetModemNic,
+            net.HardwareModemNic,
+            net.DualModemSummary,
+            net.HasDualNicConflict,
+            net.ConflictWarning,
+            net.RecommendedLocalBindIp,
+            configuredLocalBindIp = net.ConfiguredLocalBindIp,
+            listenerRunning = listener?.IsListening ?? false,
+            listenerBoundAddress = listener?.BoundAddressLabel ?? "نامشخص",
+            nics = net.ActiveNics
+        };
+    }
+
+    private sealed record SelfTestItem(string Id, string Title, string Status, long ElapsedMs, string Detail);
+
+    private static async Task<object> ExecuteRunSelfTestsAsync(
+        IServiceProvider sp,
+        IReceptionService reception,
+        IBackupService backup,
+        CancellationToken ct)
+    {
+        var tests = new List<SelfTestItem>();
+
+        // 1. Reception + SQL ClubOS_Dev
+        var sw = Stopwatch.StartNew();
+        try
+        {
+            var dash = await reception.GetDashboardSummaryAsync(ct).ConfigureAwait(false);
+            sw.Stop();
+            var lockersOk = dash.LockerTiles.Count >= 84;
+            tests.Add(new SelfTestItem(
+                "sql_reception",
+                "سلامت دیتابیس SQL و داشبورد پذیرش (۸۴ کمد)",
+                lockersOk ? "pass" : "warn",
+                sw.ElapsedMilliseconds,
+                $"{dash.ActiveMembersCount} عضو فعال، {dash.TodayEntriesCount} ورود امروز، {dash.LockerTiles.Count} کمد لود شد."));
+        }
+        catch (Exception ex)
+        {
+            sw.Stop();
+            tests.Add(new SelfTestItem("sql_reception", "سلامت دیتابیس SQL و داشبورد پذیرش", "fail", sw.ElapsedMilliseconds, ex.Message));
+        }
+
+        // 2. Database Safety Guard
+        sw.Restart();
+        var dbFactory = sp.GetService<IDbContextFactory<ClubOsDbContext>>();
+        if (dbFactory is not null)
+        {
+            try
+            {
+                await using var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+                var boardCount = await db.LockerBoards.CountAsync(ct).ConfigureAwait(false);
+                var fpCount = await db.MemberFingerprints.CountAsync(ct).ConfigureAwait(false);
+                var devCount = await db.HardwareDevices.CountAsync(ct).ConfigureAwait(false);
+                sw.Stop();
+                tests.Add(new SelfTestItem(
+                    "db_hardware_integrity",
+                    "یکپارچگی ۶ برد، ۲ ترمینال و اثرانگشت‌ها",
+                    boardCount >= 6 && devCount >= 2 ? "pass" : "warn",
+                    sw.ElapsedMilliseconds,
+                    $"{boardCount} برد، {devCount} ترمینال بیومتریک، {fpCount} اثرانگشت ثبت‌شده."));
+            }
+            catch (Exception ex)
+            {
+                sw.Stop();
+                tests.Add(new SelfTestItem("db_hardware_integrity", "یکپارچگی بردها و دیتابیس", "fail", sw.ElapsedMilliseconds, ex.Message));
+            }
+        }
+
+        // 3. Hardware Safety Guard & Dual-Modem NIC check
+        sw.Restart();
+        var hwOpts = sp.GetService<HardwareRuntimeOptions>() ?? new HardwareRuntimeOptions();
+        var net = NetworkDiagnosticsHelper.GetLocalNetworkDiagnostics(hwOpts);
+        sw.Stop();
+        var nicStatus = net.HasDualNicConflict ? "warn" : "pass";
+        var nicDetail = net.HasDualModemSetup
+            ? $"حالت: {(hwOpts.AllowNonLoopbackTargets ? "Live (باشگاه)" : "Loopback-Only (ایزوله)")} • دو مودم: اینترنت {net.InternetModemNic} | LAN سخت‌افزار {net.HardwareModemNic} | LocalBindIp={(string.IsNullOrWhiteSpace(hwOpts.LocalBindIp) ? "تنظیم‌نشده" : hwOpts.LocalBindIp)}"
+            : $"حالت: {(hwOpts.AllowNonLoopbackTargets ? "Live (باشگاه)" : "Loopback-Only (ایزوله)")} • LocalBindIp={(string.IsNullOrWhiteSpace(hwOpts.LocalBindIp) ? "خودکار" : hwOpts.LocalBindIp)}";
+        tests.Add(new SelfTestItem("dual_modem_guard", "تست توپولوژی شبکه (دو مودم) و محافظ سخت‌افزار", nicStatus, sw.ElapsedMilliseconds, nicDetail));
+
+        // 4. Biometric Listener Loopback Self-Test (.101 and .102)
+        sw.Restart();
+        var listener = sp.GetService<ResilientAccessTerminalListener>();
+        if (listener is null)
+        {
+            sw.Stop();
+            tests.Add(new SelfTestItem("terminal_listener", "تست داخلی لیسنر ترمینال‌ها (.101 / .102)", "warn", sw.ElapsedMilliseconds, "سرویس لیسنر در این محیط تزریق نشده است."));
+        }
+        else if (!listener.IsListening)
+        {
+            sw.Stop();
+            tests.Add(new SelfTestItem("terminal_listener", "تست داخلی لیسنر ترمینال‌ها (.101 / .102)", "fail", sw.ElapsedMilliseconds, $"لیسنر متوقف است: {listener.LastError}"));
+        }
+        else
+        {
+            var t101 = await listener.RunLoopbackSelfTestAsync(hwOpts.AccessTerminal101Port, ct).ConfigureAwait(false);
+            var t102 = await listener.RunLoopbackSelfTestAsync(hwOpts.AccessTerminal102Port, ct).ConfigureAwait(false);
+            sw.Stop();
+            tests.Add(new SelfTestItem(
+                "terminal_listener",
+                $"تست داخلی لیسنر ({hwOpts.AccessTerminal101Port} / {hwOpts.AccessTerminal102Port})",
+                t101.Ok && t102.Ok ? "pass" : "warn",
+                sw.ElapsedMilliseconds,
+                $".101: {(t101.Ok ? "OK" : "FAIL")} ({t101.ElapsedMs}ms) | .102: {(t102.Ok ? "OK" : "FAIL")} ({t102.ElapsedMs}ms)"));
+        }
+
+        // 5. Verified SQL Backup Readiness
+        sw.Restart();
+        try
+        {
+            var policy = await backup.GetPolicyAsync(ct).ConfigureAwait(false);
+            var list = await backup.ListBackupsAsync(policy.PrimaryDirectory, ct).ConfigureAwait(false);
+            sw.Stop();
+            var latest = list.FirstOrDefault();
+            tests.Add(new SelfTestItem(
+                "backup_readiness",
+                "تست وضعیت بکاپ‌های تاییدشده SQL (SHA-256)",
+                list.Count > 0 ? "pass" : "warn",
+                sw.ElapsedMilliseconds,
+                latest is not null
+                    ? $"{list.Count} فایل بکاپ موجود است؛ آخرین بکاپ: {latest.FileName}"
+                    : "هنوز بکاپ تاییدشده‌ای ساخته نشده است؛ ساخت بکاپ فوری توصیه می‌شود."));
+        }
+        catch (Exception ex)
+        {
+            sw.Stop();
+            tests.Add(new SelfTestItem("backup_readiness", "تست وضعیت بکاپ‌های SQL", "fail", sw.ElapsedMilliseconds, ex.Message));
+        }
+
+        var passed = tests.Count(t => t.Status == "pass");
+        var warned = tests.Count(t => t.Status == "warn");
+        var failed = tests.Count(t => t.Status == "fail");
+
+        return new
+        {
+            tehranNow = PersianDateHelper.ToPersianDateTime(PersianDateHelper.TehranNow),
+            totalCount = tests.Count,
+            passedCount = passed,
+            warningCount = warned,
+            failedCount = failed,
+            allPassed = failed == 0,
+            tests
+        };
+    }
+
+    private static async Task<object> ExecuteAutoRepairAndReportAsync(
+        IServiceProvider sp,
+        IReceptionService reception,
+        IReportsService reports,
+        IBackupService backup,
+        JsonObject? args,
+        CancellationToken ct)
+    {
+        var action = (args?["action"]?.GetValue<string>() ?? "export_report").Trim().ToLowerInvariant();
+        var note = args?["note"]?.GetValue<string>()?.Trim();
+
+        var repairedActions = new List<string>();
+        var autoSvc = sp.GetService<HardwareAutoConnectService>();
+        if (autoSvc is not null && action is "repair_safe" or "repair_and_report")
+        {
+            var repaired = await autoSvc.RepairSoftwareLayerSafeAsync(ct).ConfigureAwait(false);
+            repairedActions.AddRange(repaired);
+        }
+
+        var dash = await reception.GetDashboardSummaryAsync(ct).ConfigureAwait(false);
+        var clubRep = await reports.GetComprehensiveReportAsync(ReportPeriod.Last30Days, allowSampleFallback: false, ct).ConfigureAwait(false);
+        var bkpPolicy = await backup.GetPolicyAsync(ct).ConfigureAwait(false);
+        var backups = await backup.ListBackupsAsync(bkpPolicy.PrimaryDirectory, ct).ConfigureAwait(false);
+        var hwOpts = sp.GetService<HardwareRuntimeOptions>() ?? new HardwareRuntimeOptions();
+        var diagObj = await ExecuteHardwareDiagnosticsAsync(sp, new JsonObject { ["probeDevices"] = false, ["runLoopbackSelfTest"] = true }, ct).ConfigureAwait(false);
+        var selfTestsJson = JsonSerializer.Serialize(await ExecuteRunSelfTestsAsync(sp, reception, backup, ct).ConfigureAwait(false), JsonOpts);
+
+        var nowTehran = PersianDateHelper.TehranNow;
+        var jalaliNow = PersianDateHelper.ToPersianDateTime(nowTehran);
+        var fileName = $"ClubOS_Diagnostic_Report_{nowTehran:yyyyMMdd_HHmmss}.md";
+        var exportDir = ResolveExportsDirectory();
+        Directory.CreateDirectory(exportDir);
+        var fullPath = Path.Combine(exportDir, fileName);
+
+        var net = NetworkDiagnosticsHelper.GetLocalNetworkDiagnostics(hwOpts);
+        var sb = new StringBuilder();
+        sb.AppendLine($"# گزارش جامع سلامت، تست و عیب‌یابی ClubOS — ALPHA FITNESS GYM");
+        sb.AppendLine();
+        sb.AppendLine($"- **تاریخ و ساعت (تهران):** {jalaliNow}");
+        sb.AppendLine($"- **پلتفرم:** ClubOS Desktop (.NET 8 + WebView2 + React SPA) روی `127.0.0.1:43880`");
+        sb.AppendLine($"- **حالت ایمنی سخت‌افزار:** {(hwOpts.AllowNonLoopbackTargets ? "Live Mode (باشگاه)" : "Loopback-Only Safety Guard (127.0.0.1 Only)")}");
+        sb.AppendLine($"- **شماره پورت ترمینال‌ها:** `.101` (ورود/خروج) روی پورت `{hwOpts.AccessTerminal101Port}` | `.102` (کمدها) روی پورت `{hwOpts.AccessTerminal102Port}`");
+        sb.AppendLine($"- **کل کمدها و بردها:** ۸۴ کمد روی ۶ برد (`.201` تا `.206` روی پورت `{hwOpts.DefaultLockerBoardPort}`)");
+        sb.AppendLine();
+        sb.AppendLine("## ۱. توپولوژی شبکه (دو مودم هم‌زمان)");
+        if (net.HasDualModemSetup)
+        {
+            sb.AppendLine($"- **مودم اینترنت (هوش مصنوعی / گیت‌هاب):** {net.InternetModemNic}");
+            sb.AppendLine($"- **مودم سخت‌افزار باشگاه (کمدها و دستگاه‌ها):** {net.HardwareModemNic}");
+            sb.AppendLine($"- **IP اختصاصی قفل‌شده برای سخت‌افزار (`LocalBindIp`):** `{(string.IsNullOrWhiteSpace(hwOpts.LocalBindIp) ? "خودکار (توصیه: قفل شود)" : hwOpts.LocalBindIp)}`");
+        }
+        else
+        {
+            sb.AppendLine($"- **کارت‌های شبکه فعال:** {string.Join(" | ", net.ActiveNics.Select(n => $"{n.Name} ({n.IpAddress})"))}");
+            sb.AppendLine($"- **`LocalBindIp`:** `{(string.IsNullOrWhiteSpace(hwOpts.LocalBindIp) ? "خودکار" : hwOpts.LocalBindIp)}`");
+        }
+        if (!string.IsNullOrWhiteSpace(net.ConflictWarning)) sb.AppendLine($"- **هشدار:** {net.ConflictWarning}");
+        if (!string.IsNullOrWhiteSpace(net.VpnWarning)) sb.AppendLine($"- **یادآوری VPN:** {net.VpnWarning}");
+        sb.AppendLine();
+        sb.AppendLine("## ۲. آمار زنده پذیرش و گزارش ۳۰ روزه");
+        sb.AppendLine($"- **اعضای فعال:** {dash.ActiveMembersCount:N0} نفر | **نزدیک به اتمام:** {dash.ExpiringSoonMembersCount:N0} نفر");
+        sb.AppendLine($"- **ورود امروز:** {dash.TodayEntriesCount:N0} مورد | **کمدهای اشغال:** {dash.OccupiedLockersCount}/{dash.TotalEnabledLockersCount} (معوق: {dash.OverdueLockersCount})");
+        sb.AppendLine($"- **درآمد امروز:** {dash.TodayRevenueIrr / 10:N0} تومان | **درآمد ۳۰ روز گذشته:** {clubRep.TotalRevenueIrr / 10:N0} تومان");
+        sb.AppendLine($"- **کل مانده بدهی اعضا:** {clubRep.TotalDebtIrr / 10:N0} تومان | **تخفیف‌های ثبت‌شده (۳۰ روز):** {clubRep.TotalDiscountIrr / 10:N0} تومان");
+        sb.AppendLine($"- **بکاپ‌های تاییدشده SQL:** {backups.Count} فایل{(backups.FirstOrDefault() is { } bLatest ? $" (آخرین: `{bLatest.FileName}`)" : "")}");
+        sb.AppendLine();
+        if (repairedActions.Count > 0)
+        {
+            sb.AppendLine("## ۳. اقدامات اصلاحی خودکار انجام‌شده");
+            foreach (var a in repairedActions) sb.AppendLine($"- ✅ {a}");
+            sb.AppendLine();
+        }
+        if (!string.IsNullOrWhiteSpace(note))
+        {
+            sb.AppendLine("## یادداشت تحلیلی");
+            sb.AppendLine(note);
+            sb.AppendLine();
+        }
+        sb.AppendLine("## ۴. خروجی دقیق تست‌های خودکار (JSON)");
+        sb.AppendLine("```json");
+        sb.AppendLine(selfTestsJson);
+        sb.AppendLine("```");
+        sb.AppendLine();
+        sb.AppendLine("## ۵. وضعیت جزئیات سخت‌افزار و عیب‌یابی (JSON)");
+        sb.AppendLine("```json");
+        sb.AppendLine(JsonSerializer.Serialize(diagObj, JsonOpts));
+        sb.AppendLine("```");
+
+        var content = sb.ToString();
+        await File.WriteAllTextAsync(fullPath, content, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true), ct).ConfigureAwait(false);
+
+        return new
+        {
+            ok = true,
+            action,
+            repairedActions,
+            fileName,
+            filePath = fullPath,
+            createdAtJalali = jalaliNow,
+            summary = $"فایل گزارش کامل «{fileName}» ساخته و در پوشه exports ذخیره شد ({repairedActions.Count} اقدام اصلاحی نرم‌افزاری).",
+            content
+        };
+    }
+
+    public static string ResolveExportsDirectory()
+    {
+        var cur = new DirectoryInfo(AppContext.BaseDirectory);
+        for (var i = 0; i < 6 && cur is not null; i++)
+        {
+            if (File.Exists(Path.Combine(cur.FullName, "ClubOS.sln")))
+            {
+                return Path.Combine(cur.FullName, "exports");
+            }
+            cur = cur.Parent;
+        }
+        var cwdExports = Path.Combine(Environment.CurrentDirectory, "exports");
+        return Directory.Exists(Path.Combine(Environment.CurrentDirectory, "src")) ? cwdExports : Path.Combine(AppContext.BaseDirectory, "exports");
     }
 
     private async Task<object> ExecuteUiLayoutAsync(IBrandSettingsService brandService, JsonObject? args, CancellationToken ct)

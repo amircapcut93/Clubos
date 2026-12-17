@@ -949,13 +949,60 @@ public sealed class ClubOsWebApiRouter
             {
                 var obj = ParseObj(body);
                 var prompt = GetStr(obj, "prompt", "");
-                var reply = await _aiService.AskAsync(prompt, Array.Empty<AssistantChatMessage>(), ct).ConfigureAwait(false);
+                var attachedFileName = GetStr(obj, "attachedFileName", "");
+                var attachedFileContent = GetStr(obj, "attachedFileContent", "");
+                var quickAction = GetStr(obj, "quickAction", "");
+
+                var historyList = new List<AssistantChatMessage>();
+                if (obj?["history"] is JsonArray histArr)
+                {
+                    foreach (var item in histArr.TakeLast(10))
+                    {
+                        var r = item?["role"]?.GetValue<string>();
+                        var c = item?["content"]?.GetValue<string>();
+                        if (!string.IsNullOrWhiteSpace(c))
+                        {
+                            historyList.Add(new AssistantChatMessage(r == "user" ? "user" : "assistant", c!, DateTime.UtcNow));
+                        }
+                    }
+                }
+
+                var reply = await _aiService.AskAsync(
+                    prompt,
+                    historyList,
+                    string.IsNullOrWhiteSpace(attachedFileName) ? null : attachedFileName,
+                    string.IsNullOrWhiteSpace(attachedFileContent) ? null : attachedFileContent,
+                    string.IsNullOrWhiteSpace(quickAction) ? null : quickAction,
+                    ct).ConfigureAwait(false);
+
                 return (200, JsonSerializer.Serialize(new
                 {
                     ok = true,
                     reply = reply.Content,
-                    usedTools = reply.UsedTools ?? Array.Empty<string>()
+                    usedTools = reply.UsedTools ?? Array.Empty<string>(),
+                    generatedReport = reply.GeneratedReport is null ? null : new
+                    {
+                        fileName = reply.GeneratedReport.FileName,
+                        filePath = reply.GeneratedReport.FilePath,
+                        summary = reply.GeneratedReport.Summary,
+                        content = reply.GeneratedReport.Content,
+                        createdAtJalali = reply.GeneratedReport.CreatedAtJalali
+                    }
                 }, JsonOpts));
+            }
+
+            // POST /api/assistant/report/export
+            if (method == "POST" && path == "/api/assistant/report/export")
+            {
+                var obj = ParseObj(body);
+                var action = GetStr(obj, "action", "repair_and_report");
+                var note = GetStr(obj, "note", "");
+                var (okTool, payloadJson, elapsedMs) = await _mcpEngine.InvokeToolAsync(
+                    "clubos_auto_repair_and_report",
+                    new JsonObject { ["action"] = action, ["note"] = note },
+                    "AssistantExport",
+                    ct).ConfigureAwait(false);
+                return (okTool ? 200 : 400, payloadJson);
             }
 
             // GET /api/update/check & POST /api/update/apply (GitHub 1-Click Auto-Updater)
@@ -983,7 +1030,15 @@ public sealed class ClubOsWebApiRouter
                     isRunning = mcpServer.IsRunning,
                     requireAuthToken = mcpServer.Config.RequireAuthToken,
                     configJson = mcpServer.BuildExternalMcpConfigJson(),
-                    toolsCount = _mcpEngine.Tools.Count
+                    toolsCount = _mcpEngine.Tools.Count,
+                    tools = _mcpEngine.Tools.Select(t => new
+                    {
+                        name = t.Name,
+                        title = t.PersianTitle,
+                        description = t.Description,
+                        mutating = t.IsMutating
+                    }),
+                    recentLogs = _mcpEngine.GetRecentLogs().Take(15)
                 }, JsonOpts));
             }
 
