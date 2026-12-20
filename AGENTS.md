@@ -65,3 +65,15 @@ dotnet test tests\ClubOS.Tests\ClubOS.Tests.csproj -c Debug --no-build --nologo
 - **NEVER set `FlowDirection="RightToLeft"` on WPF `MainWindow.xaml`** — it mirrors the entire `WebView2` surface horizontally. Keep RTL purely in `index.html` (`dir="rtl"`) and `MudRTLProvider`.
 - **SQL Server Express Backup:** `SqlBackupService` tries `WITH COMPRESSION, CHECKSUM` and automatically falls back to `WITH CHECKSUM` if Express returns error `1844`, always followed by `RESTORE VERIFYONLY WITH CHECKSUM`.
 - **Idempotent Schema Updates:** When adding tables/columns to `DatabaseInitializer.EnsureInitializedAsync`, place `ALTER TABLE ... ADD` in a separate `ExecuteSqlRawAsync` call from subsequent `CREATE INDEX` / `ADD CONSTRAINT` statements.
+## Modular Ownership, Frozen Legacy Paths & 5-Phase Roadmap
+- **Full Blueprint:** See `docs\04-phases-and-team-ownership.md` for the 5-phase roadmap (Phase 0..4), mobile architecture (**PWA first, then Capacitor native wrap** in `src\ClubOS.Mobile\`), and zero-overlap agent ownership matrix.
+- **Active Source of Truth:** `C:\ClubOS` (`.NET 8 WPF + WebView2 + React 18` in `src\ClubOS.*` and `src\ClubOS.WebUI\`).
+- **Frozen / Legacy Paths (DO NOT edit or delete):** Root Tauri/Rust files (`src-tauri\`, `server-rs-src\`, root `src\api|components|pages|styles|types\`, root Vite config), legacy Blazor pages (`src\ClubOS.Desktop\Components\Pages\*.razor` except emergency `--ui blazor` fallback), and external archive folders (`Shared\ClubOS` except `backups*`, `Shared\ClubOS_Tauri_v3.1`).
+- **Active Team Boundaries (Channel: `پروژه ClubOS`):**
+  - **نرم افزار ساز:** `src\ClubOS.Desktop\` (WPF host, WebView2, integration, final desktop builds).
+  - **مهندس بک‌اند و سرور ClubOS:** `ClubOS.Core`, `ClubOS.Application`, `ClubOS.Infrastructure`, modular refactoring of `ReceptionAndBrandServices.cs` & `ClubOsWebApiRouter.cs`, `/api/v1/` mobile server, auth, SSE/WS live events, and locker audit log.
+  - **توسعه‌دهنده موبایل ClubOS:** `src\ClubOS.Mobile\` (PWA -> Capacitor mobile app for 84-locker control & executive reports).
+  - **طراح رابط ClubOS:** `src\ClubOS.WebUI\` (builds to `src\ClubOS.Desktop\wwwroot-react\`).
+  - **مهندس سخت‌افزار ClubOS:** `src\ClubOS.Hardware\`, Dual-NIC `LocalBindIp`, biometric terminals `.101/.102`, locker boards `.201-.206`.
+  - **مهندس تست ClubOS:** `tests\ClubOS.Tests\`, Playwright/UIA QA, security guard checks, `installer\`.
+  - **برنا:** Read-only Borna monitoring & `SELECT`-only sandbox migration support.

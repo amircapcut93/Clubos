@@ -1,6 +1,7 @@
 using ClubOS.Application.DTOs;
 using ClubOS.Core.Entities;
 using ClubOS.Core.Interfaces;
+using ClubOS.Core.Services;
 
 namespace ClubOS.Application.Services;
 
@@ -32,6 +33,16 @@ public interface IReceptionService
     Task<bool> ClearReservedLockerAsync(int memberId, CancellationToken cancellationToken = default);
     Task<bool> ReleaseLockerAsync(int lockerNumber, string reason = "ManualRelease", CancellationToken cancellationToken = default);
     Task<int> ReleaseAllOccupiedLockersAsync(string reason = "BulkManualRelease", CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<LongOccupiedLockerDto>> GetLongOccupiedLockersAsync(int thresholdHours = 8, CancellationToken cancellationToken = default);
+    Task<LongOccupiedCloseResultDto> CloseLongOccupiedLockersAsync(
+        IReadOnlyCollection<int>? lockerNumbers = null,
+        int thresholdHours = 8,
+        string reason = "LongOccupiedAutoRelease",
+        CancellationToken cancellationToken = default);
+
+    // Undo Stack (max 20 operations)
+    Task<IReadOnlyList<UndoStackItem>> GetUndoStackAsync(CancellationToken cancellationToken = default);
+    Task<(bool Success, string? Message, UndoStackItem? UndoneItem)> UndoLastAsync(CancellationToken cancellationToken = default);
 }
 
 public interface IBrandSettingsService

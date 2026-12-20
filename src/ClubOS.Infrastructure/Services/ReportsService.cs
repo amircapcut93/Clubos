@@ -377,6 +377,22 @@ public sealed class ReportsService : IReportsService
         var totalPaid = member.Payments.Sum(p => p.AmountIrr);
         if (totalPaid == 0) totalPaid = orderedSubs.Sum(s => s.PaidAmountIrr);
         var totalDebt = orderedSubs.Sum(s => s.DebtAmountIrr);
+        var totalDiscount = orderedSubs.Sum(s => s.DiscountIrr);
+
+        var lockerDistribution = validAttendances
+            .GroupBy(a => a.LockerNumber)
+            .OrderByDescending(g => g.Count())
+            .ThenBy(g => g.Key ?? int.MaxValue)
+            .Take(6)
+            .Select(g =>
+            {
+                var label = g.Key.HasValue
+                    ? $"کمد {PersianDateHelper.ToPersianDigits(g.Key.Value.ToString())}"
+                    : "بدون کمد";
+                var cnt = g.Count();
+                return new ChartPointDto(label, cnt, $"{PersianDateHelper.ToPersianDigits(cnt.ToString())} بار", label);
+            })
+            .ToList();
 
         return new MemberGraphicalReportDto(
             MemberId: member.Id,
@@ -411,7 +427,9 @@ public sealed class ReportsService : IReportsService
                 a.ExitedAtUtc,
                 a.ExitedAtUtc.HasValue && a.ExitedAtUtc.Value > a.EnteredAtUtc ? (int)Math.Round((a.ExitedAtUtc.Value - a.EnteredAtUtc).TotalMinutes) : null,
                 a.LockerNumber,
-                a.IsBlocked)).ToList());
+                a.IsBlocked)).ToList(),
+            TotalDiscountIrr: totalDiscount,
+            LockerDistribution: lockerDistribution);
     }
 
     public async Task<string> ExportMemberReportCsvAsync(
@@ -420,25 +438,37 @@ public sealed class ReportsService : IReportsService
         CancellationToken cancellationToken = default)
     {
         Directory.CreateDirectory(exportDirectory);
-        var safeCode = string.IsNullOrWhiteSpace(report.MemberCode) ? $"Member_{report.MemberId}" : report.MemberCode;
+        var rawCode = string.IsNullOrWhiteSpace(report.MemberCode) ? $"Member_{report.MemberId}" : report.MemberCode.Trim();
+        var invalidChars = Path.GetInvalidFileNameChars();
+        var safeCode = new string(rawCode.Select(ch => invalidChars.Contains(ch) ? '_' : ch).ToArray());
         var fullPath = Path.Combine(exportDirectory, $"ClubOS_MemberReport_{safeCode}_{DateTime.Now:yyyyMMdd_HHmmss}.csv");
+
+        static string CsvCell(string? v)
+        {
+            if (string.IsNullOrEmpty(v)) return string.Empty;
+            var s = v.Replace("\"", "\"\"");
+            return s.IndexOfAny([',', '"', '\r', '\n']) >= 0 ? $"\"{s}\"" : s;
+        }
 
         var sb = new StringBuilder();
         sb.AppendLine("بخش,شرح,مقدار");
-        sb.AppendLine($"مشخصات,نام عضو,{report.FullName}");
-        sb.AppendLine($"مشخصات,وضعیت,{report.CurrentStatusLabel}");
+        sb.AppendLine($"مشخصات,نام عضو,{CsvCell(report.FullName)}");
+        sb.AppendLine($"مشخصات,کد عضو,{CsvCell(report.MemberCode)}");
+        sb.AppendLine($"مشخصات,وضعیت,{CsvCell(report.CurrentStatusLabel)}");
         sb.AppendLine($"خلاصه,کل ورودها,{report.TotalAttendances}");
+        sb.AppendLine($"خلاصه,ورودهای این ماه,{report.ThisMonthAttendances}");
         sb.AppendLine($"خلاصه,میانگین مدت تمرین (دقیقه),{report.AverageDurationMinutes}");
         sb.AppendLine($"خلاصه,کل پرداختی (ریال),{report.TotalPaidIrr}");
+        sb.AppendLine($"خلاصه,کل تخفیف (ریال),{report.TotalDiscountIrr}");
         sb.AppendLine($"خلاصه,بدهی (ریال),{report.TotalDebtIrr}");
         sb.AppendLine($"خلاصه,کل مهلت موقت (روز),{report.TotalGraceDays}");
         sb.AppendLine();
         sb.AppendLine("سوابق ورود و خروج,ورود,خروج,مدت (دقیقه),کمد");
         foreach (var a in report.Attendances)
         {
-            var entry = PersianDateHelper.ToPersianDateTime(a.EnteredAtUtc.ToLocalTime());
-            var exit = a.ExitedAtUtc.HasValue ? PersianDateHelper.ToPersianDateTime(a.ExitedAtUtc.Value.ToLocalTime()) : "حاضر";
-            sb.AppendLine($"تردد,{entry},{exit},{a.DurationMinutes?.ToString() ?? "-"},{a.LockerNumber?.ToString() ?? "-"}");
+            var entry = PersianDateHelper.ToPersianDateTime(PersianDateHelper.ToTehranTime(a.EnteredAtUtc));
+            var exit = a.ExitedAtUtc.HasValue ? PersianDateHelper.ToPersianDateTime(PersianDateHelper.ToTehranTime(a.ExitedAtUtc.Value)) : "حاضر";
+            sb.AppendLine($"تردد,{CsvCell(entry)},{CsvCell(exit)},{a.DurationMinutes?.ToString() ?? "-"},{a.LockerNumber?.ToString() ?? "-"}");
         }
 
         await File.WriteAllTextAsync(fullPath, sb.ToString(), new UTF8Encoding(true), cancellationToken).ConfigureAwait(false);
@@ -500,6 +530,13 @@ public sealed class ReportsService : IReportsService
                 new(now.AddHours(-2), now.AddMinutes(-35), 85, 15, false),
                 new(now.AddDays(-2).AddHours(-3), now.AddDays(-2).AddHours(-1).AddMinutes(-40), 80, 15, false),
                 new(now.AddDays(-4).AddHours(-4), now.AddDays(-4).AddHours(-2).AddMinutes(-30), 90, 15, false)
+            ],
+            TotalDiscountIrr: 2_000_000,
+            LockerDistribution:
+            [
+                new("کمد ۱۵", 38, "۳۸ بار", "کمد ۱۵"),
+                new("کمد ۱۴", 12, "۱۲ بار", "کمد ۱۴"),
+                new("کمد ۱۶", 7, "۷ بار", "کمد ۱۶")
             ]);
     }
 

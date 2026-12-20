@@ -11,7 +11,17 @@ public sealed class McpServerConfig
     public bool AutoStart { get; set; } = true;
     public int Port { get; set; } = 43880;
     public bool RequireAuthToken { get; set; } = true;
+    [System.Text.Json.Serialization.JsonIgnore]
     public string AuthToken { get; set; } = string.Empty;
+    /// <summary>
+    /// DPAPI-encrypted (CurrentUser) Base64 representation of AuthToken stored on disk (Q02).
+    /// </summary>
+    public string? AuthTokenProtected { get; set; }
+    /// <summary>
+    /// Legacy plaintext field kept only for one-time transparent migration; never written back.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonPropertyName("AuthToken")]
+    public string? LegacyPlaintextAuthToken { get; set; }
 }
 
 public sealed class EmbeddedMcpHttpServer : IDisposable
@@ -23,12 +33,14 @@ public sealed class EmbeddedMcpHttpServer : IDisposable
     private readonly string _configPath;
     private readonly string _reactWwwRoot;
     private readonly object _sync = new();
+    private readonly string _uiSessionToken = "clubos_ui_" + Convert.ToHexString(RandomNumberGenerator.GetBytes(24)).ToLowerInvariant();
 
     private HttpListener? _listener;
     private CancellationTokenSource? _cts;
     private McpServerConfig _config;
 
     public event Action? StateChanged;
+    public string UiSessionToken => _uiSessionToken;
 
     public EmbeddedMcpHttpServer(ClubOsMcpEngine engine, ClubOsWebApiRouter apiRouter)
     {
@@ -119,7 +131,7 @@ public sealed class EmbeddedMcpHttpServer : IDisposable
         lock (_sync)
         {
             _config = updated;
-            File.WriteAllText(_configPath, JsonSerializer.Serialize(_config, JsonOpts));
+            SaveConfigProtected(_config);
         }
 
         if (wasRunning && restartIfRunning)
@@ -141,12 +153,13 @@ public sealed class EmbeddedMcpHttpServer : IDisposable
         return cfg.AuthToken;
     }
 
-    public string BuildExternalMcpConfigJson()
+    public string BuildExternalMcpConfigJson(bool includeSecret = false)
     {
+        var tokenDisplay = includeSecret ? _config.AuthToken : "<CLUBOS_MCP_TOKEN_PROTECTED_BY_DPAPI>";
         var headers = _config.RequireAuthToken
             ? $$"""
                   "headers": {
-                    "Authorization": "Bearer {{_config.AuthToken}}"
+                    "Authorization": "Bearer {{tokenDisplay}}"
                   }
             """
             : """
@@ -164,6 +177,15 @@ public sealed class EmbeddedMcpHttpServer : IDisposable
           }
         }
         """;
+    }
+
+    public string GetMaskedTokenPreview()
+    {
+        if (string.IsNullOrEmpty(_config.AuthToken) || _config.AuthToken.Length < 12)
+        {
+            return "****";
+        }
+        return $"{_config.AuthToken[..8]}...{_config.AuthToken[^4..]}";
     }
 
     private async Task AcceptLoopAsync(HttpListener listener, CancellationToken ct)
@@ -184,17 +206,68 @@ public sealed class EmbeddedMcpHttpServer : IDisposable
         }
     }
 
+    private bool IsAllowedHost(string? host)
+    {
+        if (string.IsNullOrWhiteSpace(host)) return false;
+        return string.Equals(host, $"127.0.0.1:{_config.Port}", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(host, $"localhost:{_config.Port}", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private bool IsAllowedOrigin(string? origin)
+    {
+        if (string.IsNullOrWhiteSpace(origin)) return true;
+        return string.Equals(origin, $"http://127.0.0.1:{_config.Port}", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(origin, $"http://localhost:{_config.Port}", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private bool IsUiSessionAuthorized(HttpListenerRequest req)
+    {
+        var token = req.Headers["X-ClubOS-Token"];
+        if (string.IsNullOrWhiteSpace(token)) return false;
+        return CryptographicOperations.FixedTimeEquals(
+            Encoding.UTF8.GetBytes(token.Trim()),
+            Encoding.UTF8.GetBytes(_uiSessionToken));
+    }
+
+    private static bool IsJsonContentType(HttpListenerRequest req)
+    {
+        var ctHeader = req.ContentType ?? string.Empty;
+        return ctHeader.StartsWith("application/json", StringComparison.OrdinalIgnoreCase);
+    }
+
     private async Task HandleRequestAsync(HttpListenerContext ctx, CancellationToken ct)
     {
         var req = ctx.Request;
         var res = ctx.Response;
         res.ContentEncoding = Encoding.UTF8;
-        res.Headers["Access-Control-Allow-Origin"] = $"http://127.0.0.1:{_config.Port}";
-        res.Headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization, X-MCP-Token";
-        res.Headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS";
+        res.Headers["X-Content-Type-Options"] = "nosniff";
+        res.Headers["X-Frame-Options"] = "DENY";
 
         try
         {
+            // Q01: Strict Host header validation (blocks DNS rebinding)
+            if (!IsAllowedHost(req.UserHostName))
+            {
+                await WriteJsonAsync(res, 403, """{"error":"Forbidden host header."}""").ConfigureAwait(false);
+                return;
+            }
+
+            // Q01: Strict Origin validation (exact scheme + loopback + port)
+            var origin = req.Headers["Origin"];
+            if (!IsAllowedOrigin(origin))
+            {
+                await WriteJsonAsync(res, 403, """{"error":"Forbidden cross-origin request."}""").ConfigureAwait(false);
+                return;
+            }
+
+            if (!string.IsNullOrWhiteSpace(origin))
+            {
+                res.Headers["Access-Control-Allow-Origin"] = origin;
+                res.Headers["Vary"] = "Origin";
+            }
+            res.Headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization, X-MCP-Token, X-ClubOS-Token";
+            res.Headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS";
+
             if (string.Equals(req.HttpMethod, "OPTIONS", StringComparison.OrdinalIgnoreCase))
             {
                 res.StatusCode = 204;
@@ -220,6 +293,19 @@ public sealed class EmbeddedMcpHttpServer : IDisposable
 
             if (path.StartsWith("/api/", StringComparison.OrdinalIgnoreCase))
             {
+                // Q01: Require per-launch X-ClubOS-Token (or valid MCP Bearer token) on all /api/* routes
+                if (!IsUiSessionAuthorized(req) && !IsAuthorized(req))
+                {
+                    await WriteJsonAsync(res, 401, """{"error":"Unauthorized. Missing or invalid X-ClubOS-Token."}""").ConfigureAwait(false);
+                    return;
+                }
+
+                if (string.Equals(req.HttpMethod, "POST", StringComparison.OrdinalIgnoreCase) && !IsJsonContentType(req))
+                {
+                    await WriteJsonAsync(res, 415, """{"error":"Content-Type must be application/json."}""").ConfigureAwait(false);
+                    return;
+                }
+
                 string apiBody = string.Empty;
                 if (req.HasEntityBody)
                 {
@@ -239,13 +325,10 @@ public sealed class EmbeddedMcpHttpServer : IDisposable
 
             if (string.Equals(path, "/mcp", StringComparison.OrdinalIgnoreCase))
             {
-                var isSameOriginDesktopUi =
-                    (req.Headers["Origin"]?.StartsWith($"http://127.0.0.1:{_config.Port}", StringComparison.OrdinalIgnoreCase) == true) ||
-                    (req.Headers["Referer"]?.StartsWith($"http://127.0.0.1:{_config.Port}", StringComparison.OrdinalIgnoreCase) == true);
-
-                if (_config.RequireAuthToken && !isSameOriginDesktopUi && !IsAuthorized(req))
+                // Q01: Removed spoofable Origin/Referer bypass; require valid MCP token or UI session token
+                if (_config.RequireAuthToken && !IsAuthorized(req) && !IsUiSessionAuthorized(req))
                 {
-                    await WriteJsonAsync(res, 401, """{"error":"Unauthorized. Provide Authorization: Bearer <token> or X-MCP-Token."}""").ConfigureAwait(false);
+                    await WriteJsonAsync(res, 401, """{"error":"Unauthorized. Provide Authorization: Bearer <token>, X-MCP-Token, or X-ClubOS-Token."}""").ConfigureAwait(false);
                     return;
                 }
 
@@ -274,7 +357,7 @@ public sealed class EmbeddedMcpHttpServer : IDisposable
                     body = await reader.ReadToEndAsync(ct).ConfigureAwait(false);
                 }
 
-                var reply = await _engine.HandleJsonRpcAsync(body, isSameOriginDesktopUi ? "Desktop-UI" : "External-MCP", ct).ConfigureAwait(false);
+                var reply = await _engine.HandleJsonRpcAsync(body, IsUiSessionAuthorized(req) ? "Desktop-UI" : "External-MCP", ct).ConfigureAwait(false);
                 if (string.IsNullOrEmpty(reply))
                 {
                     res.StatusCode = 202;
@@ -330,17 +413,33 @@ public sealed class EmbeddedMcpHttpServer : IDisposable
             cleanRel = "index.html";
         }
 
-        if (cleanRel.Contains("..", StringComparison.Ordinal))
+        // Q02: Strict path traversal & rooted-path guard
+        if (cleanRel.Contains("..", StringComparison.Ordinal) ||
+            cleanRel.Contains(':', StringComparison.Ordinal) ||
+            cleanRel.Contains('\0', StringComparison.Ordinal) ||
+            Path.IsPathRooted(cleanRel))
         {
             res.StatusCode = 403;
             res.Close();
             return;
         }
 
-        var fullPath = Path.Combine(_reactWwwRoot, cleanRel);
+        var canonicalRoot = Path.GetFullPath(_reactWwwRoot);
+        var rootWithSep = canonicalRoot.EndsWith(Path.DirectorySeparatorChar)
+            ? canonicalRoot
+            : canonicalRoot + Path.DirectorySeparatorChar;
+        var fullPath = Path.GetFullPath(Path.Combine(canonicalRoot, cleanRel));
+
+        if (!fullPath.StartsWith(rootWithSep, StringComparison.OrdinalIgnoreCase))
+        {
+            res.StatusCode = 403;
+            res.Close();
+            return;
+        }
+
         if (!File.Exists(fullPath))
         {
-            fullPath = Path.Combine(_reactWwwRoot, "index.html");
+            fullPath = Path.Combine(canonicalRoot, "index.html");
         }
 
         if (!File.Exists(fullPath))
@@ -349,8 +448,23 @@ public sealed class EmbeddedMcpHttpServer : IDisposable
             return;
         }
 
-        var bytes = await File.ReadAllBytesAsync(fullPath).ConfigureAwait(false);
+        byte[] bytes;
         var ext = Path.GetExtension(fullPath).ToLowerInvariant();
+        if (ext == ".html")
+        {
+            // Q01: Inject per-launch UI session token into served HTML for WebView2 SPA
+            var html = await File.ReadAllTextAsync(fullPath, Encoding.UTF8).ConfigureAwait(false);
+            var metaTag = $"<meta name=\"clubos-session-token\" content=\"{_uiSessionToken}\">";
+            html = html.Contains("</head>", StringComparison.OrdinalIgnoreCase)
+                ? html.Replace("</head>", $"  {metaTag}\n</head>", StringComparison.OrdinalIgnoreCase)
+                : metaTag + html;
+            bytes = Encoding.UTF8.GetBytes(html);
+        }
+        else
+        {
+            bytes = await File.ReadAllBytesAsync(fullPath).ConfigureAwait(false);
+        }
+
         res.ContentType = ext switch
         {
             ".html" => "text/html; charset=utf-8",
@@ -380,6 +494,19 @@ public sealed class EmbeddedMcpHttpServer : IDisposable
         res.Close();
     }
 
+    private void SaveConfigProtected(McpServerConfig cfg)
+    {
+        try
+        {
+            var plainBytes = Encoding.UTF8.GetBytes(cfg.AuthToken);
+            var protectedBytes = ProtectedData.Protect(plainBytes, null, DataProtectionScope.CurrentUser);
+            cfg.AuthTokenProtected = Convert.ToBase64String(protectedBytes);
+            cfg.LegacyPlaintextAuthToken = null;
+            File.WriteAllText(_configPath, JsonSerializer.Serialize(cfg, JsonOpts));
+        }
+        catch { }
+    }
+
     private McpServerConfig LoadOrCreateConfig()
     {
         try
@@ -389,11 +516,24 @@ public sealed class EmbeddedMcpHttpServer : IDisposable
                 var loaded = JsonSerializer.Deserialize<McpServerConfig>(File.ReadAllText(_configPath));
                 if (loaded is not null)
                 {
-                    if (string.IsNullOrWhiteSpace(loaded.AuthToken))
+                    if (!string.IsNullOrWhiteSpace(loaded.AuthTokenProtected))
                     {
-                        loaded.AuthToken = GenerateSecureToken();
-                        File.WriteAllText(_configPath, JsonSerializer.Serialize(loaded, JsonOpts));
+                        var protectedBytes = Convert.FromBase64String(loaded.AuthTokenProtected);
+                        var plainBytes = ProtectedData.Unprotect(protectedBytes, null, DataProtectionScope.CurrentUser);
+                        loaded.AuthToken = Encoding.UTF8.GetString(plainBytes);
+                        return loaded;
                     }
+
+                    if (!string.IsNullOrWhiteSpace(loaded.LegacyPlaintextAuthToken))
+                    {
+                        // Transparent one-time migration from plaintext to Windows DPAPI
+                        loaded.AuthToken = loaded.LegacyPlaintextAuthToken;
+                        SaveConfigProtected(loaded);
+                        return loaded;
+                    }
+
+                    loaded.AuthToken = GenerateSecureToken();
+                    SaveConfigProtected(loaded);
                     return loaded;
                 }
             }
@@ -407,7 +547,7 @@ public sealed class EmbeddedMcpHttpServer : IDisposable
             RequireAuthToken = true,
             AuthToken = GenerateSecureToken()
         };
-        try { File.WriteAllText(_configPath, JsonSerializer.Serialize(fresh, JsonOpts)); } catch { }
+        SaveConfigProtected(fresh);
         return fresh;
     }
 

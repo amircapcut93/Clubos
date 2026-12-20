@@ -37,6 +37,22 @@ public static class DatabaseInitializer
                     CREATE INDEX [IX_GraceExtensionRecords_MemberId_GrantedAtUtc] ON [dbo].[GraceExtensionRecords] ([MemberId], [GrantedAtUtc]);
                 END
 
+                IF OBJECT_ID(N'dbo.UndoOperations', N'U') IS NULL
+                BEGIN
+                    CREATE TABLE [dbo].[UndoOperations] (
+                        [Id] INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+                        [ActionType] NVARCHAR(80) NOT NULL,
+                        [Description] NVARCHAR(300) NOT NULL,
+                        [EntityType] NVARCHAR(80) NOT NULL,
+                        [EntityId] INT NOT NULL,
+                        [SnapshotJson] NVARCHAR(MAX) NOT NULL,
+                        [CreatedAtUtc] DATETIME2 NOT NULL,
+                        [IsReverted] BIT NOT NULL DEFAULT 0
+                    );
+                    CREATE INDEX [IX_UndoOperations_CreatedAtUtc] ON [dbo].[UndoOperations] ([CreatedAtUtc] DESC);
+                    CREATE INDEX [IX_UndoOperations_IsReverted_CreatedAtUtc] ON [dbo].[UndoOperations] ([IsReverted], [CreatedAtUtc] DESC);
+                END
+
                 IF OBJECT_ID(N'dbo.MemberFingerprints', N'U') IS NULL
                 BEGIN
                     CREATE TABLE [dbo].[MemberFingerprints] (

@@ -1,13 +1,21 @@
 import type {
   BootstrapData,
+  CloseLongOccupiedResult,
+  FingerprintEnrollmentSessionDto,
+  LiveTestConnectPayload,
+  LiveTestConnectResponse,
+  LiveTestDisconnectResponse,
+  LiveTestStatus,
   Locker,
   LockerStatus,
+  LongOccupiedLocker,
   Member,
   BackupItem,
   RuntimeModulesConfig,
   RouteKey,
 } from '../types/clubos';
 import { DEFAULT_MODULES_CONFIG } from '../types/clubos';
+import { estimateOccupiedHours, normalizeUtcIso } from '../utils/tehranTime';
 
 const API_BASE =
   typeof window !== 'undefined' && window.location.protocol.startsWith('http')
@@ -26,6 +34,17 @@ export function normFa(s: string): string {
     .replace(/ي/g, 'ی')
     .replace(/ك/g, 'ک')
     .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)));
+}
+
+function getClubOsSessionToken(): string {
+  if (typeof document === 'undefined') return '';
+  const meta = document.querySelector('meta[name="clubos-session-token"]');
+  return meta?.getAttribute('content')?.trim() || '';
+}
+
+function buildAuthHeaders(extra: Record<string, string> = {}): Record<string, string> {
+  const token = getClubOsSessionToken();
+  return token ? { ...extra, 'X-ClubOS-Token': token } : extra;
 }
 
 export function getTehranShamsiDate(): string {
@@ -55,7 +74,9 @@ export function getTehranClock(): string {
 }
 
 export async function apiGet<T>(path: string): Promise<T> {
-  const res = await fetch(`${API_BASE}${path}`);
+  const res = await fetch(`${API_BASE}${path}`, {
+    headers: buildAuthHeaders(),
+  });
   const text = await res.text();
   let parsed: any = {};
   try {
@@ -75,7 +96,7 @@ export async function apiPost<T = { ok: boolean; message?: string }>(
 ): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(body),
   });
   const text = await res.text();
@@ -87,6 +108,15 @@ export async function apiPost<T = { ok: boolean; message?: string }>(
   }
   if (!res.ok) {
     throw new Error(parsed?.message || parsed?.error || `HTTP ${res.status}`);
+  }
+  if (
+    typeof window !== 'undefined' &&
+    path !== '/api/undo' &&
+    path !== '/api/checkin/dismiss' &&
+    path !== '/mcp' &&
+    parsed?.ok !== false
+  ) {
+    window.dispatchEvent(new CustomEvent('clubos:mutation', { detail: { path } }));
   }
   return parsed as T;
 }
@@ -121,6 +151,8 @@ export async function fetchBootstrap(): Promise<BootstrapData> {
     memberId: l.memberId ?? null,
     checkInTime: l.enteredAt || l.checkInTime || '—',
     checkOutTime: l.exitedAt || l.checkOutTime || '—',
+    enteredAtUtc: normalizeUtcIso(l.enteredAtUtc),
+    exitedAtUtc: normalizeUtcIso(l.exitedAtUtc),
     isReserved: mapLockerState(l) === 'Reserved',
     reservedOwner: l.reservedFor || l.reservedOwner || '',
   }));
@@ -228,6 +260,265 @@ export async function fetchRuntimeConfig(): Promise<RuntimeModulesConfig> {
   } catch {
     return DEFAULT_MODULES_CONFIG;
   }
+}
+
+async function apiPostWithStatus<T>(
+  path: string,
+  body: Record<string, unknown> = {}
+): Promise<{ ok: boolean; status: number; data: T | null }> {
+  try {
+    const res = await fetch(`${API_BASE}${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const text = await res.text();
+    let data: T | null = null;
+    try {
+      data = text ? (JSON.parse(text) as T) : null;
+    } catch {
+      data = null;
+    }
+    return { ok: res.ok, status: res.status, data };
+  } catch {
+    return { ok: false, status: 0, data: null };
+  }
+}
+
+async function apiGetWithStatus<T>(
+  path: string
+): Promise<{ ok: boolean; status: number; data: T | null }> {
+  try {
+    const res = await fetch(`${API_BASE}${path}`);
+    const text = await res.text();
+    let data: T | null = null;
+    try {
+      data = text ? (JSON.parse(text) as T) : null;
+    } catch {
+      data = null;
+    }
+    return { ok: res.ok, status: res.status, data };
+  } catch {
+    return { ok: false, status: 0, data: null };
+  }
+}
+
+function toFiniteNumber(v: unknown): number | null {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
+/**
+ * فهرست کمدهایی که بیش از `hours` ساعت پر مانده‌اند.
+ * قرارداد هسته: GET /api/lockers/long-occupied?hours=N
+ *   → { ok, hours, lockers: [{ number, memberName, enteredAt, enteredAtUtc, hoursOccupied }] }
+ * اگر این endpoint هنوز در هسته نباشد، رابط با تخمین از تاریخ/ساعت ورود (bootstrap) کار می‌کند.
+ */
+export async function fetchLongOccupiedLockers(
+  hours: number,
+  lockers: Locker[]
+): Promise<LongOccupiedLocker[]> {
+  const safeHours = Math.max(1, Math.round(hours));
+  const srv = await apiGetWithStatus<any>(`/api/lockers/long-occupied?hours=${safeHours}`);
+  if (srv.ok && srv.data) {
+    const root = srv.data;
+    const rawList = Array.isArray(root)
+      ? root
+      : Array.isArray(root.lockers)
+      ? root.lockers
+      : Array.isArray(root.items)
+      ? root.items
+      : null;
+    if (rawList) {
+      return rawList
+        .map((x: any) => {
+          const number = toFiniteNumber(x?.number ?? x?.lockerNumber ?? x?.locker) ?? 0;
+          const checkInTime = String(x?.enteredAt ?? x?.checkInTime ?? x?.checkIn ?? '—');
+          const enteredAtUtc = normalizeUtcIso(x?.enteredAtUtc);
+          const serverHours = toFiniteNumber(x?.hoursOccupied ?? x?.occupiedHours ?? x?.hours);
+          const h = serverHours !== null ? serverHours : estimateOccupiedHours(checkInTime, enteredAtUtc);
+          return {
+            number,
+            memberName: String(x?.memberName ?? x?.fullName ?? x?.member ?? ''),
+            checkInTime,
+            enteredAtUtc,
+            hoursOccupied: h,
+            source: 'server' as const,
+          };
+        })
+        .filter((x: LongOccupiedLocker) => x.number >= 1 && x.number <= 999)
+        .sort(
+          (a: LongOccupiedLocker, b: LongOccupiedLocker) =>
+            (b.hoursOccupied ?? 0) - (a.hoursOccupied ?? 0) || a.number - b.number
+        );
+    }
+  }
+
+  // Fallback: تخمین محلی از UTC یا تاریخ/ساعت ورود (پشتیبانی از HH:mm، MM/DD HH:mm و YYYY/MM/DD HH:mm)
+  const estimated: LongOccupiedLocker[] = [];
+  for (const l of lockers) {
+    if (l.status !== 'Occupied' && l.status !== 'Overdue') continue;
+    const h = estimateOccupiedHours(l.checkInTime || '', l.enteredAtUtc);
+    if (h === null || h < safeHours) continue;
+    estimated.push({
+      number: l.number,
+      memberName: l.memberName || '',
+      checkInTime: l.checkInTime || '—',
+      enteredAtUtc: normalizeUtcIso(l.enteredAtUtc),
+      hoursOccupied: h,
+      source: 'estimated',
+    });
+  }
+  return estimated.sort(
+    (a, b) => (b.hoursOccupied ?? 0) - (a.hoursOccupied ?? 0) || a.number - b.number
+  );
+}
+
+/**
+ * آزادسازی گروهی کمدهای طولانی‌مدت‌پر.
+ * قرارداد هسته: POST /api/lockers/long-occupied/close  { lockerNumbers: number[], hours: number }
+ *   → { ok, message, closed: number[], failed: [{ number, reason }] }
+ * اگر endpoint گروهی موجود نباشد، همان شماره‌ها یکی‌یکی با POST /api/lockers/{n}/checkout آزاد می‌شوند.
+ */
+export async function closeLongOccupiedLockers(
+  lockerNumbers: number[],
+  hours: number
+): Promise<CloseLongOccupiedResult> {
+  const nums = Array.from(new Set(lockerNumbers.filter((n) => Number.isFinite(n) && n > 0)));
+  if (nums.length === 0) {
+    return {
+      closed: [],
+      failed: [],
+      message: 'هیچ کمدی برای آزادسازی انتخاب نشده است.',
+      viaBatchApi: false,
+    };
+  }
+
+  const batch = await apiPostWithStatus<any>('/api/lockers/long-occupied/close', {
+    lockerNumbers: nums,
+    hours: Math.max(1, Math.round(hours)),
+  });
+
+  const batchMissing = [404, 405, 501].includes(batch.status);
+  if (!batchMissing && batch.data && typeof batch.data === 'object') {
+    if (!batch.ok || batch.data.ok === false) {
+      throw new Error(batch.data.message || batch.data.error || `HTTP ${batch.status}`);
+    }
+    const pickList = (v: unknown): any[] => (Array.isArray(v) ? v : []);
+    const closedRaw = pickList(
+      batch.data.closed ?? batch.data.closedLockers ?? batch.data.released ?? batch.data.succeeded
+    );
+    const closed = closedRaw.length > 0 || batch.data.closed !== undefined
+      ? closedRaw
+          .map((x: any) => toFiniteNumber(typeof x === 'object' && x ? x.number ?? x.lockerNumber : x) ?? 0)
+          .filter((n: number) => n > 0)
+      : [...nums];
+    const failedRaw = pickList(batch.data.failed ?? batch.data.errors);
+    const failed: { number: number; reason: string }[] = failedRaw
+      .map((x: any) =>
+        typeof x === 'object' && x
+          ? { number: toFiniteNumber(x.number ?? x.lockerNumber) ?? 0, reason: String(x.reason ?? x.message ?? '') }
+          : { number: toFiniteNumber(x) ?? 0, reason: '' }
+      )
+      .filter((x) => x.number > 0);
+    for (const n of nums) {
+      if (!closed.includes(n) && !failed.some((f) => f.number === n)) {
+        failed.push({ number: n, reason: 'پاسخ نامشخص از هسته' });
+      }
+    }
+    if (closed.length > 0 && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('clubos:mutation', { detail: { path: '/api/lockers/long-occupied/close' } }));
+    }
+    return {
+      closed,
+      failed,
+      message: String(batch.data.message || ''),
+      viaBatchApi: true,
+    };
+  }
+
+  // Fallback: آزادسازی تک‌به‌تک با endpoint موجود خروج کمد
+  const closed: number[] = [];
+  const failed: { number: number; reason: string }[] = [];
+  for (const n of nums) {
+    const r = await apiPostWithStatus<any>(`/api/lockers/${n}/checkout`, {});
+    if (r.ok && r.data && r.data.ok !== false) {
+      closed.push(n);
+    } else {
+      failed.push({
+        number: n,
+        reason: String(r.data?.message || r.data?.error || `HTTP ${r.status || 'network'}`),
+      });
+    }
+  }
+  if (closed.length > 0 && typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('clubos:mutation', { detail: { path: '/api/lockers/long-occupied/close' } }));
+  }
+  return { closed, failed, message: '', viaBatchApi: false };
+}
+
+export async function fetchLiveTestStatus(): Promise<LiveTestStatus> {
+  return apiGet<LiveTestStatus>('/api/live-test/status');
+}
+
+export async function connectLiveTest(
+  payload: LiveTestConnectPayload
+): Promise<LiveTestConnectResponse> {
+  return apiPost<LiveTestConnectResponse>('/api/live-test/connect', {
+    ...payload,
+  });
+}
+
+export async function disconnectLiveTest(
+  persistLocalConfig = false
+): Promise<LiveTestDisconnectResponse> {
+  return apiPost<LiveTestDisconnectResponse>('/api/live-test/disconnect', {
+    persistLocalConfig,
+  });
+}
+
+function enrollRouteBase(memberId?: number | null): string {
+  return memberId && memberId > 0
+    ? `/api/members/${memberId}/fingerprints/enroll`
+    : '/api/hardware/fingerprint/enroll';
+}
+
+export async function startFingerprintEnrollment(params: {
+  memberId?: number | null;
+  slotIndex: number;
+  fingerLabel: string;
+  terminalFingerprintId?: number | null;
+  mode?: 'auto' | 'simulated' | 'live';
+}): Promise<FingerprintEnrollmentSessionDto> {
+  return apiPost<FingerprintEnrollmentSessionDto>(`${enrollRouteBase(params.memberId)}/start`, {
+    memberId: params.memberId ?? 0,
+    slotIndex: params.slotIndex,
+    fingerLabel: params.fingerLabel,
+    terminalFingerprintId: params.terminalFingerprintId ?? 0,
+    mode: params.mode ?? 'auto',
+  });
+}
+
+export async function advanceFingerprintEnrollment(params: {
+  memberId?: number | null;
+  sessionId: string;
+  timeoutSeconds?: number;
+  autoCommit?: boolean;
+}): Promise<FingerprintEnrollmentSessionDto> {
+  return apiPost<FingerprintEnrollmentSessionDto>(`${enrollRouteBase(params.memberId)}/step`, {
+    sessionId: params.sessionId,
+    timeoutSeconds: params.timeoutSeconds ?? 12,
+    autoCommit: params.autoCommit ?? Boolean(params.memberId && params.memberId > 0),
+  });
+}
+
+export async function cancelFingerprintEnrollment(params: {
+  memberId?: number | null;
+  sessionId: string;
+}): Promise<FingerprintEnrollmentSessionDto> {
+  return apiPost<FingerprintEnrollmentSessionDto>(`${enrollRouteBase(params.memberId)}/cancel`, {
+    sessionId: params.sessionId,
+  });
 }
 
 export async function callMcp(method: string, params: Record<string, unknown> = {}) {

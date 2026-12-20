@@ -22,6 +22,9 @@ public sealed class ResilientWifiLockerController : ILockerController, IDisposab
     private readonly ConcurrentDictionary<int, DateTime> _lockerDebounceUntilUtc = new();
     private readonly ConcurrentDictionary<int, byte> _lockerInFlight = new();
     private readonly ConcurrentDictionary<string, int> _consecutiveFailures = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, DateTime> _boardCircuitOpenUntilUtc = new(StringComparer.OrdinalIgnoreCase);
+    private const int CircuitBreakerFailureThreshold = 5;
+    private static readonly TimeSpan CircuitBreakerCooldown = TimeSpan.FromSeconds(30);
 
     public ResilientWifiLockerController(HardwareRuntimeOptions? options = null)
     {
@@ -53,35 +56,83 @@ public sealed class ResilientWifiLockerController : ILockerController, IDisposab
         }
 
         var now = DateTime.UtcNow;
+
+        // Circuit breaker check: fail fast if board recently suffered consecutive failures
+        if (_boardCircuitOpenUntilUtc.TryGetValue(boardIp, out var circuitUntil) && now < circuitUntil)
+        {
+            var waitSec = Math.Max(1, (int)Math.Ceiling((circuitUntil - now).TotalSeconds));
+            return new LockerCommandResult(
+                false,
+                lockerNumber,
+                boardIp,
+                boardPortZeroBased,
+                0,
+                sw.ElapsedMilliseconds,
+                false,
+                $"مدار حفاظتی برد {boardIp} به‌دلیل خطاهای متوالی موقتاً باز است (تلاش مجدد تا {waitSec} ثانیه دیگر).",
+                "CircuitOpen");
+        }
+
         if (_lockerDebounceUntilUtc.TryGetValue(lockerNumber, out var debounceUntil) && now < debounceUntil)
         {
-            return new LockerCommandResult(true, lockerNumber, boardIp, boardPortZeroBased, 0, sw.ElapsedMilliseconds, true);
+            return new LockerCommandResult(
+                false,
+                lockerNumber,
+                boardIp,
+                boardPortZeroBased,
+                0,
+                sw.ElapsedMilliseconds,
+                true,
+                "فرمان باز کردن این کمد لحظاتی پیش ارسال شده است (محافظت ضدتکرار).",
+                "Debounced");
         }
 
         if (!_lockerInFlight.TryAdd(lockerNumber, 0))
         {
-            return new LockerCommandResult(true, lockerNumber, boardIp, boardPortZeroBased, 0, sw.ElapsedMilliseconds, true);
+            return new LockerCommandResult(
+                false,
+                lockerNumber,
+                boardIp,
+                boardPortZeroBased,
+                0,
+                sw.ElapsedMilliseconds,
+                true,
+                "درخواست باز کردن این کمد هم‌اکنون در صف ارسال است.",
+                "Debounced");
         }
 
         var gate = _boardGates.GetOrAdd(boardIp, _ => new SemaphoreSlim(1, 1));
-        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var gateAcquired = false;
 
         try
         {
+            await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            gateAcquired = true;
+
             if (_lockerDebounceUntilUtc.TryGetValue(lockerNumber, out debounceUntil) && DateTime.UtcNow < debounceUntil)
             {
-                return new LockerCommandResult(true, lockerNumber, boardIp, boardPortZeroBased, 0, sw.ElapsedMilliseconds, true);
+                return new LockerCommandResult(
+                    false,
+                    lockerNumber,
+                    boardIp,
+                    boardPortZeroBased,
+                    0,
+                    sw.ElapsedMilliseconds,
+                    true,
+                    "فرمان باز کردن این کمد لحظاتی پیش ارسال شده است (محافظت ضدتکرار).",
+                    "Debounced");
             }
 
             var duration = openDurationMs > 0 ? openDurationMs : _options.DefaultLockerOpenDurationMs;
             var maxAttempts = Math.Max(1, _options.MaxAttemptsOnFailure);
             string? lastError = null;
+            var lastOutcome = "Failed";
 
             for (var attempt = 1; attempt <= maxAttempts; attempt++)
             {
                 await EnforcePerBoardPacingAsync(boardIp, cancellationToken).ConfigureAwait(false);
 
-                var (ok, error) = await SendSingleAttemptAsync(
+                var (ok, outcome, error) = await SendSingleAttemptAsync(
                     targetAddress!,
                     _options.DefaultLockerBoardPort,
                     boardPortZeroBased,
@@ -93,12 +144,28 @@ public sealed class ResilientWifiLockerController : ILockerController, IDisposab
                 if (ok)
                 {
                     _consecutiveFailures[boardIp] = 0;
+                    _boardCircuitOpenUntilUtc.TryRemove(boardIp, out _);
                     _lockerDebounceUntilUtc[lockerNumber] = DateTime.UtcNow.AddMilliseconds(_options.DuplicateDebounceMs);
-                    return new LockerCommandResult(true, lockerNumber, boardIp, boardPortZeroBased, attempt, sw.ElapsedMilliseconds, false);
+                    return new LockerCommandResult(
+                        true,
+                        lockerNumber,
+                        boardIp,
+                        boardPortZeroBased,
+                        attempt,
+                        sw.ElapsedMilliseconds,
+                        false,
+                        null,
+                        outcome);
                 }
 
                 lastError = error;
-                _consecutiveFailures.AddOrUpdate(boardIp, 1, (_, count) => count + 1);
+                lastOutcome = outcome;
+                var fails = _consecutiveFailures.AddOrUpdate(boardIp, 1, (_, count) => count + 1);
+                if (fails >= CircuitBreakerFailureThreshold)
+                {
+                    _boardCircuitOpenUntilUtc[boardIp] = DateTime.UtcNow.Add(CircuitBreakerCooldown);
+                    break;
+                }
 
                 if (attempt < maxAttempts && _options.RetryBackoffMs > 0)
                 {
@@ -114,11 +181,16 @@ public sealed class ResilientWifiLockerController : ILockerController, IDisposab
                 maxAttempts,
                 sw.ElapsedMilliseconds,
                 false,
-                lastError ?? "ارتباط با برد کمد برقرار نشد.");
+                lastError ?? "ارتباط با برد کمد برقرار نشد.",
+                lastOutcome);
         }
         finally
         {
-            gate.Release();
+            if (gateAcquired)
+            {
+                gate.Release();
+            }
+
             _lockerInFlight.TryRemove(lockerNumber, out _);
         }
     }
@@ -217,7 +289,7 @@ public sealed class ResilientWifiLockerController : ILockerController, IDisposab
         }
     }
 
-    private async Task<(bool Ok, string? Error)> SendSingleAttemptAsync(
+    private async Task<(bool Ok, string Outcome, string? Error)> SendSingleAttemptAsync(
         IPAddress targetAddress,
         int tcpPort,
         int boardPortZeroBased,
@@ -246,32 +318,38 @@ public sealed class ResilientWifiLockerController : ILockerController, IDisposab
                 var ackBuffer = new byte[64];
                 var read = await socket.ReceiveAsync(ackBuffer, SocketFlags.None, ioCts.Token).ConfigureAwait(false);
 
-                if (read == 0 || ackBuffer[0] == 1 || ackBuffer[0] == (byte)'1')
+                // Require explicit ACK byte from controller; clean FIN (0 bytes) is reported honestly as NoResponse.
+                if (read > 0 && (ackBuffer[0] == 1 || ackBuffer[0] == (byte)'1'))
                 {
-                    return (true, null);
+                    return (true, "Acked", null);
+                }
+
+                if (read == 0)
+                {
+                    return (false, "NoResponse", "برد کمد بدون ارسال تاییدیه (ACK) اتصال را بست؛ لطفاً باز شدن کمد را بررسی کنید.");
                 }
 
                 var textAck = Encoding.ASCII.GetString(ackBuffer, 0, read).Trim();
                 if (textAck.StartsWith("OK", StringComparison.OrdinalIgnoreCase) ||
                     textAck.StartsWith("HTTP/1.", StringComparison.OrdinalIgnoreCase) && textAck.Contains("200", StringComparison.Ordinal))
                 {
-                    return (true, null);
+                    return (true, "Acked", null);
                 }
 
-                return (false, $"پاسخ غیرمنتظره از برد کمد (کد بایت: {ackBuffer[0]}).");
+                return (false, "Failed", $"پاسخ غیرمنتظره از برد کمد (کد بایت: {ackBuffer[0]}).");
             }
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            return (false, $"مهلت زمانی اتصال یا پاسخ برد ({_options.ConnectTimeoutMs}ms) به پایان رسید.");
+            return (false, "Timeout", $"مهلت زمانی اتصال یا پاسخ برد ({_options.ConnectTimeoutMs}ms) به پایان رسید.");
         }
         catch (SocketException ex)
         {
-            return (false, $"خطای شبکه در ارتباط با برد: {ex.SocketErrorCode}");
+            return (false, "NetworkError", $"خطای شبکه در ارتباط با برد: {ex.SocketErrorCode}");
         }
         catch (Exception ex)
         {
-            return (false, $"خطای غیرمنتظره در کنترلر کمد: {ex.Message}");
+            return (false, "Failed", $"خطای غیرمنتظره در کنترلر کمد: {ex.Message}");
         }
         finally
         {

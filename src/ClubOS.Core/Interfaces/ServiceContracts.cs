@@ -8,7 +8,8 @@ public sealed record LockerCommandResult(
     int AttemptsUsed,
     long ElapsedMs,
     bool WasDebounced,
-    string? ErrorMessage = null);
+    string? ErrorMessage = null,
+    string CommandOutcome = "Unknown");
 
 public sealed record BoardHealthSnapshot(
     string BoardIp,
@@ -46,7 +47,34 @@ public sealed record AccessDecisionResponse(
     int LockerNumber,
     int GateRelayNumber,
     int RemainingSessions,
-    int? DeleteOrphanFingerprintSlotId = null);
+    int? DeleteOrphanFingerprintSlotId = null,
+    ClubOS.Core.Enums.BuzzerPattern BuzzerPattern = ClubOS.Core.Enums.BuzzerPattern.None);
+
+public sealed record BuzzerToneSegment(
+    int FrequencyHz,
+    int DurationMs,
+    int PauseAfterMs = 0);
+
+public sealed record BuzzerPatternProfile(
+    ClubOS.Core.Enums.BuzzerPattern Pattern,
+    string Key,
+    string Title,
+    string TriggerDescription,
+    string ToneSummary,
+    int TotalDurationMs,
+    int BeepCount,
+    IReadOnlyList<BuzzerToneSegment> Segments);
+
+public interface IBuzzerService
+{
+    IReadOnlyList<BuzzerPatternProfile> GetPatterns();
+    BuzzerPatternProfile GetProfile(ClubOS.Core.Enums.BuzzerPattern pattern);
+    ClubOS.Core.Enums.BuzzerPattern ResolveForEntry(
+        long totalDebtIrr,
+        bool isGraceActive,
+        int daysUntilExpiry,
+        int remainingSessionsAfterEntry);
+}
 
 public interface IAccessReader
 {

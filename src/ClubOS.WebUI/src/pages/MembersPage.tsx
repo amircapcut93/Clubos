@@ -18,14 +18,23 @@ import {
   ArrowUp,
   ArrowDown,
   CreditCard,
+  FolderOpen,
+  X,
 } from 'lucide-react';
+import { AnimatePresence, motion } from 'framer-motion';
 import type { BootstrapData, Member, RouteKey } from '../types/clubos';
 import { apiGet, apiPost, faNum, normFa } from '../api/client';
+import { fuzzyMatchMember, type FuzzyMatchResult } from '../utils/fuzzySearch';
 import { cn } from '../utils/cn';
+import { SubscriptionTimeline } from '../components/SubscriptionTimeline';
+import { MemberCharts } from '../components/MemberCharts';
+import { FingerprintEnrollWizard } from '../components/FingerprintEnrollWizard';
 
 interface Props {
   data: BootstrapData;
   selectedMemberId: number | null;
+  autoOpenDossierMemberId?: number | null;
+  onDossierAutoOpened?: () => void;
   onSelectMember: (id: number) => void;
   onNavigate: (r: RouteKey) => void;
   onRenew: (id: number) => Promise<void>;
@@ -73,6 +82,8 @@ interface MemberFileDetails {
 export const MembersPage: React.FC<Props> = ({
   data,
   selectedMemberId,
+  autoOpenDossierMemberId,
+  onDossierAutoOpened,
   onSelectMember,
   onNavigate,
   onRenew,
@@ -90,8 +101,12 @@ export const MembersPage: React.FC<Props> = ({
   const [customPayToman, setCustomPayToman] = useState('');
   const [reserveNum, setReserveNum] = useState<number>(77);
   const [memberFile, setMemberFile] = useState<MemberFileDetails | null>(null);
+  const [dossierOpen, setDossierOpen] = useState(false);
+  const [dossierTab, setDossierTab] = useState<'overview' | 'actions'>('overview');
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [manualFpId, setManualFpId] = useState('');
+  const [wizardSlot, setWizardSlot] = useState<{ slotIndex: number; label: string } | null>(null);
+  const [serverSearchMap, setServerSearchMap] = useState<Map<number, FuzzyMatchResult> | null>(null);
   const [sortKey, setSortKey] = useState<'id' | 'fullName' | 'sessionsRemaining' | 'fingerprintsCount' | 'hasInsurance' | 'debtAmount' | 'status'>('id');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
 
@@ -104,6 +119,60 @@ export const MembersPage: React.FC<Props> = ({
     }
   };
 
+  useEffect(() => {
+    const trimmed = search.trim();
+    if (!trimmed) {
+      setServerSearchMap(null);
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      apiGet<{ members?: Array<{ id: number; matchScore?: number; matchType?: string }> }>(
+        `/api/members/search?q=${encodeURIComponent(trimmed)}&limit=80`
+      )
+        .then((res) => {
+          if (cancelled || !res || !Array.isArray(res.members)) return;
+          const map = new Map<number, FuzzyMatchResult>();
+          for (const row of res.members) {
+            const id = Number(row.id);
+            if (!id) continue;
+            const rawType = String(row.matchType || 'fuzzy').toLowerCase();
+            const type: FuzzyMatchResult['type'] =
+              rawType === 'exact' || rawType === 'prefix' || rawType === 'contains'
+                ? rawType
+                : 'fuzzy';
+            map.set(id, { score: Number(row.matchScore ?? 60), type });
+          }
+          setServerSearchMap(map);
+        })
+        .catch(() => {
+          if (!cancelled) setServerSearchMap(null);
+        });
+    }, 180);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [search]);
+
+  const matchMetaByMember = useMemo(() => {
+    const q = search.trim();
+    const map = new Map<number, FuzzyMatchResult>();
+    if (!q) return map;
+    for (const m of data.members) {
+      const localMatch = fuzzyMatchMember(q, m);
+      const srvMatch = serverSearchMap?.get(m.id);
+      if (srvMatch && localMatch) {
+        map.set(m.id, srvMatch.score >= localMatch.score ? srvMatch : localMatch);
+      } else if (srvMatch) {
+        map.set(m.id, srvMatch);
+      } else if (localMatch) {
+        map.set(m.id, localMatch);
+      }
+    }
+    return map;
+  }, [data.members, search, serverSearchMap]);
+
   const filtered = useMemo(() => {
     const q = normFa(search);
     const matches = data.members.filter((m) => {
@@ -112,19 +181,19 @@ export const MembersPage: React.FC<Props> = ({
       if (filter === 'noins' && m.hasInsurance) return false;
       if (filter === 'expired' && m.status !== 'Expired') return false;
       if (filter === 'reserved' && !m.reservedLocker) return false;
-      if (
-        q &&
-        !normFa(m.fullName).includes(q) &&
-        !normFa(m.phone).includes(q) &&
-        !String(m.id).includes(q) &&
-        !normFa(m.memberCode || '').includes(q) &&
-        !normFa(m.cardNumber || '').includes(q) &&
-        !(m.fingerprintIds || []).some((fid) => String(fid).includes(q))
-      ) {
+      if (q && !matchMetaByMember.has(m.id)) {
         return false;
       }
       return true;
     });
+
+    if (q) {
+      return [...matches].sort((a, b) => {
+        const sa = matchMetaByMember.get(a.id)?.score ?? 0;
+        const sb = matchMetaByMember.get(b.id)?.score ?? 0;
+        return sb - sa || a.id - b.id;
+      });
+    }
 
     const statusRank = { Active: 3, ExpiringSoon: 2, Expired: 1 } as const;
     const mult = sortDir === 'asc' ? 1 : -1;
@@ -157,7 +226,7 @@ export const MembersPage: React.FC<Props> = ({
       }
       return cmp !== 0 ? cmp * mult : a.id - b.id;
     });
-  }, [data.members, filter, search, sortKey, sortDir]);
+  }, [data.members, filter, search, sortKey, sortDir, matchMetaByMember]);
 
   const activeMember: Member | undefined =
     data.members.find((m) => m.id === selectedMemberId) || filtered[0] || data.members[0];
@@ -192,6 +261,24 @@ export const MembersPage: React.FC<Props> = ({
       cancelled = true;
     };
   }, [activeMember?.id, activeMember?.debtAmount, activeMember?.sessionsRemaining, activeMember?.hasInsurance]);
+
+  useEffect(() => {
+    if (!autoOpenDossierMemberId) return;
+    onSelectMember(autoOpenDossierMemberId);
+    setDossierOpen(true);
+    onDossierAutoOpened?.();
+  }, [autoOpenDossierMemberId, onSelectMember, onDossierAutoOpened]);
+
+  useEffect(() => {
+    if (!dossierOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setDossierOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [dossierOpen]);
+
+  const activeSub = memberFile?.subscriptions?.[0];
 
   const debtCount = data.members.filter((m) => m.debtAmount > 0).length;
   const expiringCount = data.members.filter((m) => m.status === 'ExpiringSoon').length;
@@ -415,6 +502,7 @@ export const MembersPage: React.FC<Props> = ({
                 <tbody className="divide-y divide-club-border/70">
                   {filtered.map((m) => {
                     const selected = activeMember?.id === m.id;
+                    const fuzzyMeta = search.trim() ? matchMetaByMember.get(m.id) : undefined;
                     const sessionPct = Math.min(
                       100,
                       Math.round((m.sessionsRemaining / Math.max(1, m.sessionsTotal)) * 100)
@@ -451,11 +539,34 @@ export const MembersPage: React.FC<Props> = ({
                             <span className={cn('truncate', selected && 'text-club-primary')} title={m.fullName}>
                               {m.fullName}
                             </span>
-                            {selected && (
-                              <span className="px-1.5 py-0.5 rounded bg-club-primary text-slate-950 text-[9px] font-black shrink-0 inline-flex items-center gap-0.5">
-                                <CheckCircle2 className="w-2.5 h-2.5" />
-                                <span>انتخاب‌شده</span>
+                            {fuzzyMeta?.type === 'fuzzy' && (
+                              <span
+                                data-fuzzy-match-badge={m.id}
+                                className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/35 text-amber-300 text-[9px] font-extrabold shrink-0 tnum"
+                              >
+                                تقریبی {faNum(fuzzyMeta.score)}٪
                               </span>
+                            )}
+                            {selected && (
+                              <>
+                                <span className="px-1.5 py-0.5 rounded bg-club-primary text-slate-950 text-[9px] font-black shrink-0 inline-flex items-center gap-0.5">
+                                  <CheckCircle2 className="w-2.5 h-2.5" />
+                                  <span>انتخاب‌شده</span>
+                                </span>
+                                <button
+                                  type="button"
+                                  data-row-open-dossier={m.id}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onSelectMember(m.id);
+                                    setDossierOpen(true);
+                                  }}
+                                  className="px-2 py-0.5 rounded-md bg-club-surface2 border border-club-primary/50 text-club-primary hover:bg-club-primary/15 text-[10px] font-extrabold shrink-0 inline-flex items-center gap-1 transition-colors"
+                                >
+                                  <FolderOpen className="w-3 h-3" />
+                                  <span>باز کردن پرونده</span>
+                                </button>
+                              </>
                             )}
                             <span className="px-1.5 py-0.5 rounded bg-club-surface2 text-club-muted text-[9.5px] font-bold shrink-0">
                               {m.gender || 'آقا'}
@@ -657,259 +768,487 @@ export const MembersPage: React.FC<Props> = ({
                 </div>
               </div>
 
-              {/* Renew Subscription */}
+              {/* Single Primary Action: Open Full Dossier */}
               <button
                 type="button"
-                disabled={busyAction !== null}
-                onClick={() => runAction('renew', () => onRenew(activeMember.id))}
+                data-open-dossier-btn
+                onClick={() => {
+                  setDossierTab('overview');
+                  setDossierOpen(true);
+                }}
                 className="hw-btn-primary w-full py-2.5 px-3 text-[12.5px] inline-flex items-center justify-center gap-2"
               >
-                <RefreshCw className={cn('w-4 h-4', busyAction === 'renew' && 'animate-spin')} />
-                <span>
-                  تمدید سریع ({activeMember.planName} • +{faNum(activeMember.sessionsTotal)} جلسه)
-                </span>
+                <FolderOpen className="w-4 h-4" />
+                <span>باز کردن پرونده</span>
               </button>
 
-              {/* 1-Year Insurance Activation if missing */}
-              {!activeMember.hasInsurance && (
-                <button
-                  type="button"
-                  disabled={busyAction !== null}
-                  onClick={() => runAction('ins', () => onToggleInsurance(activeMember.id, true))}
-                  className="w-full py-2 px-3 rounded-xl bg-sky-500/12 border border-sky-500/35 hover:bg-sky-500/20 text-sky-300 text-[12px] font-extrabold inline-flex items-center justify-center gap-2"
-                >
-                  <ShieldPlus className="w-4 h-4" />
-                  <span>ثبت و فعال‌سازی بیمه ورزشی ۱ ساله</span>
-                </button>
-              )}
+              {/* Compact Subscription Timeline */}
+              <SubscriptionTimeline
+                compact
+                startJalali={activeSub?.startJalali}
+                endJalali={activeSub?.endJalali || activeMember.expiryShamsi}
+              />
 
-              {/* Settle Debt */}
-              {activeMember.debtAmount > 0 && (
-                <div className="rounded-xl bg-rose-500/10 border border-rose-500/30 p-3 flex flex-col gap-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[12px] font-extrabold flex items-center gap-1.5 text-rose-300">
-                      <Wallet className="w-3.5 h-3.5" />
-                      <span>تسویه بدهی عضو</span>
-                    </span>
-                    <span className="text-[11.5px] font-black text-rose-400 tnum">
-                      {faNum(activeMember.debtAmount)} تومان
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <input
-                      dir="ltr"
-                      type="number"
-                      value={customPayToman}
-                      onChange={(e) => setCustomPayToman(e.target.value)}
-                      className="w-32 px-2.5 py-1.5 rounded-lg bg-club-recessed border border-club-border text-[12px] font-mono text-left outline-none"
-                    />
-                    <button
-                      type="button"
-                      disabled={busyAction !== null}
-                      onClick={() =>
-                        runAction('debt', () =>
-                          onSettleDebt(activeMember.id, Number(customPayToman) || undefined)
-                        )
-                      }
-                      className="flex-1 py-1.5 px-3 rounded-lg bg-rose-500 hover:bg-rose-600 text-white text-[11.5px] font-extrabold inline-flex items-center justify-center gap-1"
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>ثبت تسویه</span>
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* Temporary Grace Extension */}
-              <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 p-3 flex items-center justify-between gap-2">
-                <div>
-                  <div className="text-[12px] font-extrabold flex items-center gap-1.5 text-amber-300">
-                    <Clock className="w-3.5 h-3.5" />
-                    <span>مهلت موقت ورود</span>
-                  </div>
-                  <div className="text-[10.5px] text-club-muted mt-0.5 tnum">
-                    استفاده‌شده: {faNum(activeMember.graceDaysUsed)} روز (تسویه هنگام تمدید)
-                  </div>
-                </div>
-                <div className="flex items-center gap-1">
-                  {[1, 2, 3].map((d) => (
-                    <button
-                      key={d}
-                      type="button"
-                      disabled={busyAction !== null}
-                      onClick={() => runAction(`grace-${d}`, () => onGrantGrace(activeMember.id, d))}
-                      className="px-2.5 py-1.5 rounded-lg bg-club-recessed border border-amber-500/40 hover:bg-amber-500/20 text-amber-300 text-[11px] font-extrabold tnum"
-                    >
-                      +{faNum(d)}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Reserved Locker Allocation & Unreserve */}
-              <div className="rounded-xl bg-club-recessed border border-club-border p-3 flex flex-col gap-2">
-                <div className="flex items-center justify-between text-[12px] font-extrabold">
-                  <span className="flex items-center gap-1.5">
-                    <KeyRound className="w-3.5 h-3.5 text-amber-400" />
-                    <span>تخصیص شماره رزروی دائمی</span>
-                  </span>
-                  {activeMember.reservedLocker && (
-                    <div className="flex items-center gap-2">
-                      <span className="text-amber-400 tnum">
-                        فعلی: {faNum(activeMember.reservedLocker)}
-                      </span>
-                      <button
-                        type="button"
-                        disabled={busyAction !== null}
-                        onClick={() => runAction('unreserve', () => onUnreserveLocker(activeMember.id))}
-                        className="text-[10.5px] text-rose-400 hover:underline inline-flex items-center gap-0.5"
-                      >
-                        <XCircle className="w-3 h-3" />
-                        <span>لغو رزرو</span>
-                      </button>
-                    </div>
-                  )}
-                </div>
-                <div className="flex items-center gap-2">
-                  <select
-                    value={reserveNum}
-                    onChange={(e) => setReserveNum(Number(e.target.value))}
-                    className="flex-1 px-2.5 py-1.5 rounded-lg bg-club-surface2 border border-club-border text-[12px] font-bold tnum outline-none"
-                  >
-                    {availableLockers.map((l) => (
-                      <option key={l.number} value={l.number}>
-                        شماره {faNum(l.number)} ({l.boardIp || '.20x'})
-                      </option>
-                    ))}
-                  </select>
-                  <button
-                    type="button"
-                    disabled={busyAction !== null || availableLockers.length === 0}
-                    onClick={() =>
-                      runAction('reserve', () => onReserveLocker(activeMember.id, reserveNum))
-                    }
-                    className="hw-btn-ghost px-3 py-1.5 text-[11.5px]"
-                  >
-                    ثبت رزرو
-                  </button>
-                </div>
-              </div>
-
-              {/* 3-Finger Biometric Registration & Terminal Sync (.101 / .102) */}
-              <div className="rounded-xl bg-club-recessed border border-club-border p-3 flex flex-col gap-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[12px] font-extrabold flex items-center gap-1.5">
-                    <Fingerprint className="w-3.5 h-3.5 text-club-primary" />
-                    <span>اثرانگشت (.۱۰۱ ورود و .۱۰۲ کمد)</span>
-                  </span>
-                  <button
-                    type="button"
-                    data-sync-terminals
-                    disabled={busyAction !== null}
-                    onClick={syncTerminals}
-                    className="text-[10.5px] font-extrabold text-club-secondary hover:underline inline-flex items-center gap-1"
-                  >
-                    <Radio className="w-3 h-3" />
-                    <span>همگام‌سازی .۱۰۱ ⇄ .۱۰۲</span>
-                  </button>
-                </div>
-
-                <div className="flex flex-col gap-1.5">
-                  {[
-                    { slotIndex: 1, label: 'شست راست' },
-                    { slotIndex: 2, label: 'اشاره راست' },
-                    { slotIndex: 3, label: 'اشاره چپ' },
-                  ].map((s) => {
-                    const existing = memberFile?.fingerprints?.find((f) => f.slotIndex === s.slotIndex);
-                    const isCapturing = busyAction === `fp-enroll-${s.slotIndex}`;
-                    return (
-                      <div
-                        key={s.slotIndex}
-                        className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-club-surface2 border border-club-border text-[11px]"
-                      >
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <span className="font-extrabold tnum truncate">{existing?.fingerLabel || s.label}</span>
-                          {existing ? (
-                            <span dir="ltr" className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-club-ok font-bold shrink-0">
-                              #{existing.terminalFingerprintId ?? '—'}{existing.hasTemplate ? ' • 498B' : ''}
-                            </span>
-                          ) : (
-                            <span className="text-[10px] text-club-muted">خالی</span>
-                          )}
-                        </div>
-
-                        <div className="flex items-center gap-1 shrink-0">
-                          <button
-                            type="button"
-                            data-member-fp-scan={s.slotIndex}
-                            disabled={busyAction !== null}
-                            onClick={() => enrollFinger(s.slotIndex, s.label, true)}
-                            className="px-2 py-1 rounded bg-club-primary/15 border border-club-primary/35 text-club-primary text-[10.5px] font-extrabold hover:bg-club-primary/25 disabled:opacity-50"
-                          >
-                            {isCapturing ? 'در حال اسکن...' : 'اسکن .۱۰۱'}
-                          </button>
-                          <button
-                            type="button"
-                            data-member-fp-auto={s.slotIndex}
-                            disabled={busyAction !== null}
-                            onClick={() =>
-                              enrollFinger(
-                                s.slotIndex,
-                                s.label,
-                                false,
-                                Number(manualFpId) > 0 ? Number(manualFpId) : undefined
-                              )
-                            }
-                            className="px-2 py-1 rounded bg-club-recessed border border-club-border text-[10.5px] font-bold hover:border-club-borderStrong disabled:opacity-50"
-                          >
-                            ثبت کد
-                          </button>
-                          {existing && (
-                            <button
-                              type="button"
-                              disabled={busyAction !== null}
-                              onClick={() => removeFinger(s.slotIndex)}
-                              title="حذف اثرانگشت"
-                              className="p-1 rounded text-club-danger hover:bg-rose-500/15"
-                            >
-                              <Trash2 className="w-3 h-3" />
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                <div className="flex items-center gap-2 pt-0.5">
-                  <input
-                    type="number"
-                    dir="ltr"
-                    value={manualFpId}
-                    onChange={(e) => setManualFpId(e.target.value)}
-                    placeholder={`کد دلخواه دستگاه (پیشنهاد: ${memberFile?.nextFreeFingerprintId ?? 1001})`}
-                    className="flex-1 min-w-0 px-2.5 py-1 rounded-lg bg-club-surface2 border border-club-border text-[11px] font-mono outline-none"
-                  />
-                </div>
-              </div>
-
-              {/* Recent Attendances Preview */}
-              {memberFile?.recentAttendances && memberFile.recentAttendances.length > 0 && (
-                <div className="rounded-xl bg-club-recessed border border-club-border p-3 flex flex-col gap-1.5">
-                  <div className="text-[11px] font-extrabold text-club-muted">آخرین ترددهای ثبت‌شده</div>
-                  {memberFile.recentAttendances.slice(0, 3).map((att, idx) => (
-                    <div key={idx} className="flex items-center justify-between text-[11px] tnum">
-                      <span className="font-bold">شماره {att.lockerNumber ? faNum(att.lockerNumber) : '—'}</span>
-                      <span className="text-club-muted">{att.enteredAt}</span>
-                      <span className="text-emerald-400 font-bold">{att.exitedAt}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
+              {/* Individual Graphical Reports */}
+              <MemberCharts
+                member={activeMember}
+                recentAttendances={memberFile?.recentAttendances}
+                compact
+              />
             </>
           )}
         </div>
       </div>
+
+      {/* Full Member Dossier Modal */}
+      <AnimatePresence>
+        {dossierOpen && activeMember && (
+          <motion.div
+            data-member-dossier-modal
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.14 }}
+            onClick={() => setDossierOpen(false)}
+            className="fixed inset-0 z-50 bg-black/70 backdrop-blur-[4px] flex items-center justify-center p-4"
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 8 }}
+              transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-[900px] max-h-[90vh] hw-panel border-2 border-club-primary/45 overflow-hidden flex flex-col shadow-2xl"
+            >
+              <div className="px-5 py-4 border-b border-club-border bg-club-recessed flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-[10.5px] font-mono text-club-primary font-bold">
+                    پرونده کامل عضو • کد {faNum(activeMember.id)} • {activeMember.gender || 'آقا'}
+                  </div>
+                  <h2 className="text-[18px] font-black truncate mt-0.5">{activeMember.fullName}</h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDossierOpen(false)}
+                  aria-label="بستن پرونده عضو"
+                  className="w-9 h-9 rounded-xl bg-club-surface2 border border-club-border text-club-muted hover:text-club-text flex items-center justify-center shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Dossier Tabs */}
+              <div className="px-5 py-2.5 border-b border-club-border bg-club-surface/70 flex items-center gap-2">
+                <button
+                  type="button"
+                  data-dossier-tab="overview"
+                  onClick={() => setDossierTab('overview')}
+                  className={cn(
+                    'h-8 px-3.5 rounded-lg text-[12px] font-extrabold border transition-colors',
+                    dossierTab === 'overview'
+                      ? 'bg-club-primary/15 border-club-primary/45 text-club-primary'
+                      : 'bg-club-recessed border-club-border text-club-muted hover:text-club-text'
+                  )}
+                >
+                  گزارش گرافیکی و سوابق
+                </button>
+                <button
+                  type="button"
+                  data-dossier-tab="actions"
+                  onClick={() => setDossierTab('actions')}
+                  className={cn(
+                    'h-8 px-3.5 rounded-lg text-[12px] font-extrabold border transition-colors',
+                    dossierTab === 'actions'
+                      ? 'bg-club-primary/15 border-club-primary/45 text-club-primary'
+                      : 'bg-club-recessed border-club-border text-club-muted hover:text-club-text'
+                  )}
+                >
+                  عملیات پرونده و اثرانگشت
+                </button>
+              </div>
+
+              <div className="p-5 overflow-y-auto flex flex-col gap-4">
+                {dossierTab === 'overview' ? (
+                  <>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-[11.5px]">
+                      <div className="rounded-xl bg-club-recessed border border-club-border p-3">
+                        <div className="text-[10px] text-club-muted font-bold">موبایل</div>
+                        <div className="font-black tnum mt-1" dir="ltr">{activeMember.phone || '—'}</div>
+                      </div>
+                      <div className="rounded-xl bg-club-recessed border border-club-border p-3">
+                        <div className="text-[10px] text-club-muted font-bold">رشته / جلسات</div>
+                        <div className="font-black tnum mt-1 truncate">
+                          {faNum(activeMember.sessionsRemaining)} از {faNum(activeMember.sessionsTotal)}
+                        </div>
+                      </div>
+                      <div className="rounded-xl bg-club-recessed border border-club-border p-3">
+                        <div className="text-[10px] text-club-muted font-bold">بیمه ۱ ساله</div>
+                        <div className={cn('font-black mt-1 tnum', activeMember.hasInsurance ? 'text-club-ok' : 'text-club-danger')}>
+                          {activeMember.hasInsurance ? (activeMember.insuranceExpiry || 'معتبر') : 'بدون بیمه'}
+                        </div>
+                      </div>
+                      <div className="rounded-xl bg-club-recessed border border-club-border p-3">
+                        <div className="text-[10px] text-club-muted font-bold">مانده بدهی</div>
+                        <div className={cn('font-black mt-1 tnum', activeMember.debtAmount > 0 ? 'text-club-danger' : 'text-club-ok')}>
+                          {activeMember.debtAmount > 0 ? `${faNum(activeMember.debtAmount)} ت` : 'تسویه'}
+                        </div>
+                      </div>
+                    </div>
+
+                    <MemberCharts
+                      member={activeMember}
+                      recentAttendances={memberFile?.recentAttendances}
+                    />
+
+                    <SubscriptionTimeline
+                      startJalali={activeSub?.startJalali}
+                      endJalali={activeSub?.endJalali || activeMember.expiryShamsi}
+                    />
+
+                    {memberFile?.subscriptions && memberFile.subscriptions.length > 0 && (
+                      <div className="rounded-xl bg-club-recessed border border-club-border overflow-hidden">
+                        <div className="px-3.5 py-2 border-b border-club-border text-[11.5px] font-extrabold text-club-muted">
+                          تاریخچه اشتراک‌ها ({faNum(memberFile.subscriptions.length)})
+                        </div>
+                        <div className="overflow-x-auto">
+                          <table className="w-full text-[11.5px]">
+                            <thead className="bg-club-surface2/50 text-club-muted text-[10.5px]">
+                              <tr>
+                                <th className="py-2 px-3 text-right">رشته</th>
+                                <th className="py-2 px-3 text-center">شروع</th>
+                                <th className="py-2 px-3 text-center">پایان</th>
+                                <th className="py-2 px-3 text-center">جلسات</th>
+                                <th className="py-2 px-3 text-center">پرداختی</th>
+                                <th className="py-2 px-3 text-center">بدهی</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-club-border/60 tnum">
+                              {memberFile.subscriptions.map((sub) => (
+                                <tr key={sub.id}>
+                                  <td className="py-2 px-3 font-bold">{sub.planTitle}</td>
+                                  <td className="py-2 px-3 text-center">{faNum(sub.startJalali)}</td>
+                                  <td className="py-2 px-3 text-center">{faNum(sub.endJalali)}</td>
+                                  <td className="py-2 px-3 text-center font-bold text-club-primary">
+                                    {faNum(sub.remainingSessions)}/{faNum(sub.totalSessions)}
+                                  </td>
+                                  <td className="py-2 px-3 text-center text-emerald-400">{faNum(sub.paidToman)}</td>
+                                  <td className="py-2 px-3 text-center text-rose-400">{faNum(sub.debtToman)}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    )}
+
+                    {memberFile?.recentAttendances && memberFile.recentAttendances.length > 0 && (
+                      <div className="rounded-xl bg-club-recessed border border-club-border p-3.5 flex flex-col gap-2">
+                        <div className="text-[11.5px] font-extrabold text-club-muted">
+                          ترددهای اخیر ({faNum(memberFile.recentAttendances.length)})
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                          {memberFile.recentAttendances.slice(0, 8).map((att, idx) => (
+                            <div
+                              key={idx}
+                              className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-club-surface2 border border-club-border text-[11px] tnum"
+                            >
+                              <span className="font-bold">کمد {att.lockerNumber ? faNum(att.lockerNumber) : '—'}</span>
+                              <span className="text-club-muted">{att.enteredAt}</span>
+                              <span className="text-emerald-400 font-bold">{att.exitedAt}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <div className="flex flex-col gap-3">
+                    {/* Renew Subscription */}
+                    <button
+                      type="button"
+                      disabled={busyAction !== null}
+                      onClick={() => runAction('renew', () => onRenew(activeMember.id))}
+                      className="hw-btn-primary w-full py-2.5 px-3 text-[12.5px] inline-flex items-center justify-center gap-2"
+                    >
+                      <RefreshCw className={cn('w-4 h-4', busyAction === 'renew' && 'animate-spin')} />
+                      <span>
+                        تمدید سریع ({activeMember.planName} • +{faNum(activeMember.sessionsTotal)} جلسه)
+                      </span>
+                    </button>
+
+                    {/* 1-Year Insurance Activation if missing */}
+                    {!activeMember.hasInsurance && (
+                      <button
+                        type="button"
+                        disabled={busyAction !== null}
+                        onClick={() => runAction('ins', () => onToggleInsurance(activeMember.id, true))}
+                        className="w-full py-2 px-3 rounded-xl bg-sky-500/12 border border-sky-500/35 hover:bg-sky-500/20 text-sky-300 text-[12px] font-extrabold inline-flex items-center justify-center gap-2"
+                      >
+                        <ShieldPlus className="w-4 h-4" />
+                        <span>ثبت و فعال‌سازی بیمه ورزشی ۱ ساله</span>
+                      </button>
+                    )}
+
+                    {/* Settle Debt */}
+                    {activeMember.debtAmount > 0 && (
+                      <div className="rounded-xl bg-rose-500/10 border border-rose-500/30 p-3 flex flex-col gap-2.5">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[12px] font-extrabold flex items-center gap-1.5 text-rose-300">
+                            <Wallet className="w-3.5 h-3.5" />
+                            <span>تسویه بدهی عضو</span>
+                          </span>
+                          <span className="text-[11.5px] font-black text-rose-400 tnum">
+                            {faNum(activeMember.debtAmount)} تومان
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <input
+                            dir="ltr"
+                            type="number"
+                            value={customPayToman}
+                            onChange={(e) => setCustomPayToman(e.target.value)}
+                            className="w-36 px-2.5 py-1.5 rounded-lg bg-club-recessed border border-club-border text-[12px] font-mono text-left outline-none"
+                          />
+                          <button
+                            type="button"
+                            disabled={busyAction !== null}
+                            onClick={() =>
+                              runAction('debt', () =>
+                                onSettleDebt(activeMember.id, Number(customPayToman) || undefined)
+                              )
+                            }
+                            className="flex-1 py-1.5 px-3 rounded-lg bg-rose-500 hover:bg-rose-600 text-white text-[11.5px] font-extrabold inline-flex items-center justify-center gap-1"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>ثبت تسویه</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Temporary Grace Extension */}
+                    <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 p-3 flex items-center justify-between gap-2">
+                      <div>
+                        <div className="text-[12px] font-extrabold flex items-center gap-1.5 text-amber-300">
+                          <Clock className="w-3.5 h-3.5" />
+                          <span>مهلت موقت ورود</span>
+                        </div>
+                        <div className="text-[10.5px] text-club-muted mt-0.5 tnum">
+                          استفاده‌شده: {faNum(activeMember.graceDaysUsed)} روز (تسویه هنگام تمدید)
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1">
+                        {[1, 2, 3].map((d) => (
+                          <button
+                            key={d}
+                            type="button"
+                            disabled={busyAction !== null}
+                            onClick={() => runAction(`grace-${d}`, () => onGrantGrace(activeMember.id, d))}
+                            className="px-2.5 py-1.5 rounded-lg bg-club-recessed border border-amber-500/40 hover:bg-amber-500/20 text-amber-300 text-[11px] font-extrabold tnum"
+                          >
+                            +{faNum(d)}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Reserved Locker Allocation & Unreserve */}
+                    <div className="rounded-xl bg-club-recessed border border-club-border p-3 flex flex-col gap-2">
+                      <div className="flex items-center justify-between text-[12px] font-extrabold">
+                        <span className="flex items-center gap-1.5">
+                          <KeyRound className="w-3.5 h-3.5 text-amber-400" />
+                          <span>تخصیص شماره رزروی دائمی</span>
+                        </span>
+                        {activeMember.reservedLocker && (
+                          <div className="flex items-center gap-2">
+                            <span className="text-amber-400 tnum">
+                              فعلی: {faNum(activeMember.reservedLocker)}
+                            </span>
+                            <button
+                              type="button"
+                              disabled={busyAction !== null}
+                              onClick={() => runAction('unreserve', () => onUnreserveLocker(activeMember.id))}
+                              className="text-[10.5px] text-rose-400 hover:underline inline-flex items-center gap-0.5"
+                            >
+                              <XCircle className="w-3 h-3" />
+                              <span>لغو رزرو</span>
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <select
+                          value={reserveNum}
+                          onChange={(e) => setReserveNum(Number(e.target.value))}
+                          className="flex-1 px-2.5 py-1.5 rounded-lg bg-club-surface2 border border-club-border text-[12px] font-bold tnum outline-none"
+                        >
+                          {availableLockers.map((l) => (
+                            <option key={l.number} value={l.number}>
+                              شماره {faNum(l.number)} ({l.boardIp || '.20x'})
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          disabled={busyAction !== null || availableLockers.length === 0}
+                          onClick={() =>
+                            runAction('reserve', () => onReserveLocker(activeMember.id, reserveNum))
+                          }
+                          className="hw-btn-ghost px-3 py-1.5 text-[11.5px]"
+                        >
+                          ثبت رزرو
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* 3-Finger Biometric Registration & Terminal Sync (.101 / .102) */}
+                    <div className="rounded-xl bg-club-recessed border border-club-border p-3 flex flex-col gap-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[12px] font-extrabold flex items-center gap-1.5">
+                          <Fingerprint className="w-3.5 h-3.5 text-club-primary" />
+                          <span>اثرانگشت (.۱۰۱ ورود و .۱۰۲ کمد)</span>
+                        </span>
+                        <button
+                          type="button"
+                          data-sync-terminals
+                          disabled={busyAction !== null}
+                          onClick={syncTerminals}
+                          className="text-[10.5px] font-extrabold text-club-secondary hover:underline inline-flex items-center gap-1"
+                        >
+                          <Radio className="w-3 h-3" />
+                          <span>همگام‌سازی .۱۰۱ ⇄ .۱۰۲</span>
+                        </button>
+                      </div>
+
+                      <div className="flex flex-col gap-1.5">
+                        {[
+                          { slotIndex: 1, label: 'شست راست' },
+                          { slotIndex: 2, label: 'اشاره راست' },
+                          { slotIndex: 3, label: 'اشاره چپ' },
+                        ].map((s) => {
+                          const existing = memberFile?.fingerprints?.find((f) => f.slotIndex === s.slotIndex);
+                          const isCapturing = busyAction === `fp-enroll-${s.slotIndex}`;
+                          return (
+                            <div
+                              key={s.slotIndex}
+                              className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-club-surface2 border border-club-border text-[11px]"
+                            >
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <span className="font-extrabold tnum truncate">{existing?.fingerLabel || s.label}</span>
+                                {existing ? (
+                                  <span dir="ltr" className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-club-ok font-bold shrink-0">
+                                    #{existing.terminalFingerprintId ?? '—'}{existing.hasTemplate ? ' • 498B' : ''}
+                                  </span>
+                                ) : (
+                                  <span className="text-[10px] text-club-muted">خالی</span>
+                                )}
+                              </div>
+
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  data-member-fp-wizard={s.slotIndex}
+                                  disabled={busyAction !== null}
+                                  onClick={() => setWizardSlot({ slotIndex: s.slotIndex, label: s.label })}
+                                  className="px-2 py-1 rounded bg-violet-500/20 border border-violet-500/45 text-violet-300 text-[10.5px] font-extrabold hover:bg-violet-500/30 disabled:opacity-50"
+                                >
+                                  ثبت ۳مرحله‌ای
+                                </button>
+                                <button
+                                  type="button"
+                                  data-member-fp-scan={s.slotIndex}
+                                  disabled={busyAction !== null}
+                                  onClick={() => enrollFinger(s.slotIndex, s.label, true)}
+                                  className="px-2 py-1 rounded bg-club-primary/15 border border-club-primary/35 text-club-primary text-[10.5px] font-extrabold hover:bg-club-primary/25 disabled:opacity-50"
+                                >
+                                  {isCapturing ? 'در حال اسکن...' : 'اسکن .۱۰۱'}
+                                </button>
+                                <button
+                                  type="button"
+                                  data-member-fp-auto={s.slotIndex}
+                                  disabled={busyAction !== null}
+                                  onClick={() =>
+                                    enrollFinger(
+                                      s.slotIndex,
+                                      s.label,
+                                      false,
+                                      Number(manualFpId) > 0 ? Number(manualFpId) : undefined
+                                    )
+                                  }
+                                  className="px-2 py-1 rounded bg-club-recessed border border-club-border text-[10.5px] font-bold hover:border-club-borderStrong disabled:opacity-50"
+                                >
+                                  ثبت کد
+                                </button>
+                                {existing && (
+                                  <button
+                                    type="button"
+                                    disabled={busyAction !== null}
+                                    onClick={() => removeFinger(s.slotIndex)}
+                                    title="حذف اثرانگشت"
+                                    className="p-1 rounded text-club-danger hover:bg-rose-500/15"
+                                  >
+                                    <Trash2 className="w-3 h-3" />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      <div className="flex items-center gap-2 pt-0.5">
+                        <input
+                          type="number"
+                          dir="ltr"
+                          value={manualFpId}
+                          onChange={(e) => setManualFpId(e.target.value)}
+                          placeholder={`کد دلخواه دستگاه (پیشنهاد: ${memberFile?.nextFreeFingerprintId ?? 1001})`}
+                          className="flex-1 min-w-0 px-2.5 py-1 rounded-lg bg-club-surface2 border border-club-border text-[11px] font-mono outline-none"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="px-5 py-3 border-t border-club-border bg-club-recessed/70 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] text-club-muted font-bold">
+                  {dossierTab === 'overview'
+                    ? 'برای تمدید، تسویه بدهی، رزرو کمد یا ثبت اثرانگشت وارد تب «عملیات پرونده و اثرانگشت» شوید.'
+                    : 'همه تغییرات بلافاصله در هسته محلی ClubOS ذخیره می‌شوند.'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setDossierOpen(false)}
+                  className="hw-btn-ghost h-9 px-4 text-[12px]"
+                >
+                  بستن
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+      <FingerprintEnrollWizard
+        open={Boolean(wizardSlot && activeMember)}
+        memberId={activeMember?.id ?? null}
+        memberName={activeMember?.fullName}
+        slotIndex={wizardSlot?.slotIndex ?? 1}
+        fingerLabel={wizardSlot?.label ?? 'شست راست'}
+        initialTerminalFingerprintId={Number(manualFpId) > 0 ? Number(manualFpId) : null}
+        onClose={() => setWizardSlot(null)}
+        onCompleted={async (session) => {
+          onNotify?.(
+            `اثرانگشت ${session.fingerLabel} با شناسه #${session.terminalFingerprintId ?? '—'} در ۳ مرحله ثبت شد.`,
+            'ok'
+          );
+          if (activeMember) {
+            await reloadMemberFile(activeMember.id);
+            await onRefreshMemberData?.();
+          }
+          setManualFpId('');
+        }}
+      />
     </div>
   );
 };

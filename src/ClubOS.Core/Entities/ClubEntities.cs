@@ -143,3 +143,15 @@ public sealed class AttendanceRecord
     public string? BlockReason { get; set; }
     public int? RemainingSessionsSnapshot { get; set; }
 }
+
+public sealed class UndoOperation
+{
+    public int Id { get; set; }
+    public string ActionType { get; set; } = string.Empty;
+    public string Description { get; set; } = string.Empty;
+    public string EntityType { get; set; } = string.Empty;
+    public int EntityId { get; set; }
+    public string SnapshotJson { get; set; } = string.Empty;
+    public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+    public bool IsReverted { get; set; }
+}

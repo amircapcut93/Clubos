@@ -5,7 +5,9 @@ using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Text;
 using ClubOS.Core.Interfaces;
+using ClubOS.Core.Enums;
 using ClubOS.Hardware.Options;
+using ClubOS.Hardware.Protocols;
 
 namespace ClubOS.Hardware.Drivers;
 
@@ -531,8 +533,26 @@ public sealed class ResilientAccessTerminalListener : IAccessReader, IDisposable
                     summary = decision.Allowed
                         ? $"مجاز • عضو #{decision.MemberNumber} • کمد {decision.LockerNumber}"
                         : $"مسدود • باقیمانده {decision.RemainingSessions}";
-                    var reply = decision.Allowed ? new byte[] { (byte)'1' } : new byte[] { (byte)'0' };
-                    await stream.WriteAsync(reply, readCts.Token).ConfigureAwait(false);
+
+                    // ارسال بایک'accompagnement فریم بوق/رله بر اساس تصمیم
+                    var buzzerFrame = TerminalProtocolFrames.BuildCombinedFrame(
+                        decision.BuzzerPattern,
+                        decision.GateRelayNumber > 0 ? decision.GateRelayNumber : null,
+                        decision.GateRelayNumber > 0 ? 3 : null); // 3 ثانیه پیش‌فرض برای رله گیت
+
+                    // Safety guard: only send custom 0x55 0xAA frames when explicitly enabled.
+                    // Default (false) keeps legacy '1'/'0' bytes for compatibility with unverified terminals.
+                    if (_options.UseCustomBuzzerFrames && buzzerFrame.Length > 0)
+                    {
+                        // ترمینال فریم بوق/رله سفارشی پشتیبانی می‌کند و پرچم ایمنی فعال است
+                        await stream.WriteAsync(buzzerFrame, readCts.Token).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        // فالت‌بک پیش‌فرض: فقط بایت مجاز/مسدود قدیمی (1/0) برای سازگاری عقب
+                        var legacyReply = allowed ? new byte[] { (byte)'1' } : new byte[] { (byte)'0' };
+                        await stream.WriteAsync(legacyReply, readCts.Token).ConfigureAwait(false);
+                    }
                 }
                 else
                 {
@@ -583,6 +603,44 @@ public sealed class ResilientAccessTerminalListener : IAccessReader, IDisposable
         while (_recentScans.Count > 25)
         {
             _recentScans.TryDequeue(out _);
+        }
+    }
+
+    public async Task<bool> SendRawFrameAsync(byte[] frame, CancellationToken cancellationToken = default)
+    {
+        if (frame == null || frame.Length == 0) return false;
+        
+        if (!_options.AllowNonLoopbackTargets)
+        {
+            return true;
+        }
+
+        try
+        {
+            var targetIp = IPAddress.Parse("192.168.1.101");
+            var port = _options.AccessTerminal101Port;
+            
+            using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+            socket.LingerState = new LingerOption(true, 0);
+            
+            if (!string.IsNullOrWhiteSpace(_options.LocalBindIp) &&
+                IPAddress.TryParse(_options.LocalBindIp.Trim(), out var bindIp) &&
+                bindIp.AddressFamily == AddressFamily.InterNetwork)
+            {
+                socket.Bind(new IPEndPoint(bindIp, 0));
+            }
+
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            cts.CancelAfter(_options.ConnectTimeoutMs);
+            await socket.ConnectAsync(new IPEndPoint(targetIp, port), cts.Token).ConfigureAwait(false);
+            await socket.SendAsync(frame, SocketFlags.None, cts.Token).ConfigureAwait(false);
+            
+            return true;
+        }
+        catch (Exception ex)
+        {
+            LastError = $"SendRawFrameAsync: {ex.Message}";
+            return false;
         }
     }
 

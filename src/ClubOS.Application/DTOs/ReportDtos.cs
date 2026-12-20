@@ -96,4 +96,6 @@ public sealed record MemberGraphicalReportDto(
     IReadOnlyList<ChartPointDto> WeekdayPattern,
     IReadOnlyList<SubscriptionItemDto> Subscriptions,
     IReadOnlyList<GraceExtensionItemDto> GraceExtensions,
-    IReadOnlyList<MemberAttendanceHistoryItemDto> Attendances);
+    IReadOnlyList<MemberAttendanceHistoryItemDto> Attendances,
+    long TotalDiscountIrr = 0,
+    IReadOnlyList<ChartPointDto>? LockerDistribution = null);

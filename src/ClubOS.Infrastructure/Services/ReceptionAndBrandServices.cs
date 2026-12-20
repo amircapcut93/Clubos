@@ -1,11 +1,14 @@
+using System.Data;
 using ClubOS.Application.DTOs;
 using ClubOS.Application.Services;
 using ClubOS.Core.Entities;
 using ClubOS.Core.Enums;
 using ClubOS.Core.Interfaces;
+using ClubOS.Core.Services;
 using ClubOS.Core.Utilities;
 using ClubOS.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using System.Text.Json;
 
 namespace ClubOS.Infrastructure.Services;
 
@@ -13,21 +16,29 @@ public sealed class ReceptionService : IReceptionService
 {
     private readonly IDbContextFactory<ClubOsDbContext> _dbFactory;
     private readonly ILockerController _lockerController;
+    private readonly IBuzzerService _buzzerService;
+    private readonly UndoService _undoService;
 
     public ReceptionService(
         IDbContextFactory<ClubOsDbContext> dbFactory,
-        ILockerController lockerController)
+        ILockerController lockerController,
+        UndoService undoService,
+        IBuzzerService? buzzerService = null)
     {
         _dbFactory = dbFactory;
         _lockerController = lockerController;
+        _undoService = undoService;
+        _buzzerService = buzzerService ?? new BuzzerPatternService();
     }
 
     public async Task<DashboardSummaryDto> GetDashboardSummaryAsync(CancellationToken cancellationToken = default)
     {
         await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
 
-        var todayUtcStart = DateTime.UtcNow.Date;
-        var soonCutoff = DateTime.UtcNow.Date.AddDays(5);
+        // مرز «امروز» نیمه‌شب تهران است (مثل برنا)، نه نیمه‌شب UTC که ۳:۳۰ بامداد تهران می‌شود.
+        var todayUtcStart = PersianDateHelper.TehranTodayStartUtc;
+        var todayLocalDate = PersianDateHelper.TehranToday;
+        var soonCutoff = todayLocalDate.AddDays(5);
 
         var activeMembers = await db.Members.CountAsync(m => m.Status == MemberStatus.Active, cancellationToken).ConfigureAwait(false);
         var todayEntries = await db.AttendanceRecords.CountAsync(a => a.EnteredAtUtc >= todayUtcStart && !a.IsBlocked, cancellationToken).ConfigureAwait(false);
@@ -36,7 +47,7 @@ public sealed class ReceptionService : IReceptionService
             .SumAsync(p => (long?)p.AmountIrr, cancellationToken).ConfigureAwait(false) ?? 0L;
 
         var expiringSoon = await db.MemberSubscriptions
-            .CountAsync(s => s.Status == SubscriptionStatus.Active && s.EndDate >= todayUtcStart && s.EndDate <= soonCutoff, cancellationToken)
+            .CountAsync(s => s.Status == SubscriptionStatus.Active && s.EndDate >= todayLocalDate && s.EndDate <= soonCutoff, cancellationToken)
             .ConfigureAwait(false);
 
         var boards = await db.LockerBoards.AsNoTracking().OrderBy(b => b.IpAddress).ToListAsync(cancellationToken).ConfigureAwait(false);
@@ -98,20 +109,26 @@ public sealed class ReceptionService : IReceptionService
             .OrderBy(l => l.LockerNumber)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
-        var recentAssignments = await db.LockerAssignments
+        var activeAssignments = await db.LockerAssignments
             .AsNoTracking()
             .Include(a => a.Member)
+            .Where(a => a.IsActive)
             .OrderByDescending(a => a.AssignedAtUtc)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+
+        var recentClosedAssignments = await db.LockerAssignments
+            .AsNoTracking()
+            .Include(a => a.Member)
+            .Where(a => !a.IsActive)
+            .OrderByDescending(a => a.ReleasedAtUtc ?? a.AssignedAtUtc)
             .Take(500)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
-        var activeByLockerId = recentAssignments
-            .Where(a => a.IsActive)
+        var activeByLockerId = activeAssignments
             .GroupBy(a => a.LockerId)
             .ToDictionary(g => g.Key, g => g.First());
 
-        var latestClosedByLockerId = recentAssignments
-            .Where(a => !a.IsActive)
+        var latestClosedByLockerId = recentClosedAssignments
             .GroupBy(a => a.LockerId)
             .ToDictionary(g => g.Key, g => g.First());
 
@@ -211,6 +228,60 @@ public sealed class ReceptionService : IReceptionService
     public async Task<IReadOnlyList<MemberListItemDto>> SearchMembersAsync(string? query, int maxRows = 50, CancellationToken cancellationToken = default)
     {
         await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var limit = Math.Clamp(maxRows, 1, 2000);
+
+        List<int>? rankedIds = null;
+        if (!string.IsNullOrWhiteSpace(query))
+        {
+            var candidates = await db.Members
+                .AsNoTracking()
+                .Select(m => new
+                {
+                    m.Id,
+                    m.FirstName,
+                    m.LastName,
+                    m.MemberCode,
+                    m.PhoneNumber,
+                    m.CardNumber,
+                    m.NationalCode,
+                    m.FingerprintSlotId,
+                    FingerprintIds = m.Fingerprints
+                        .Where(f => f.TerminalFingerprintId.HasValue)
+                        .Select(f => f.TerminalFingerprintId!.Value)
+                        .ToList()
+                })
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false);
+
+            rankedIds = candidates
+                .Select(c =>
+                {
+                    IEnumerable<int>? fpIds = c.FingerprintIds.Count > 0
+                        ? c.FingerprintIds
+                        : (c.FingerprintSlotId.HasValue ? [c.FingerprintSlotId.Value] : null);
+                    var match = PersianFuzzyMatcher.ScoreMember(
+                        query,
+                        c.FirstName,
+                        c.LastName,
+                        c.MemberCode,
+                        c.PhoneNumber,
+                        c.CardNumber,
+                        c.NationalCode,
+                        fpIds);
+                    return (c.Id, match.Score);
+                })
+                .Where(x => x.Score > 0)
+                .OrderByDescending(x => x.Score)
+                .ThenByDescending(x => x.Id)
+                .Take(limit)
+                .Select(x => x.Id)
+                .ToList();
+
+            if (rankedIds.Count == 0)
+            {
+                return [];
+            }
+        }
 
         var membersQuery = db.Members
             .AsNoTracking()
@@ -219,21 +290,9 @@ public sealed class ReceptionService : IReceptionService
             .Include(m => m.Fingerprints)
             .AsQueryable();
 
-        if (!string.IsNullOrWhiteSpace(query))
+        if (rankedIds is not null)
         {
-            var normalizedTerm = PersianDateHelper.NormalizePersianText(query);
-            var arabicTerm = PersianDateHelper.ToArabicLegacyVariant(normalizedTerm);
-
-            membersQuery = membersQuery.Where(m =>
-                m.FirstName.Contains(normalizedTerm) ||
-                m.LastName.Contains(normalizedTerm) ||
-                (m.FirstName + " " + m.LastName).Contains(normalizedTerm) ||
-                m.FirstName.Contains(arabicTerm) ||
-                m.LastName.Contains(arabicTerm) ||
-                (m.FirstName + " " + m.LastName).Contains(arabicTerm) ||
-                m.MemberCode.Contains(normalizedTerm) ||
-                (m.PhoneNumber != null && m.PhoneNumber.Contains(normalizedTerm)) ||
-                (m.CardNumber != null && m.CardNumber.Contains(normalizedTerm)));
+            membersQuery = membersQuery.Where(m => rankedIds.Contains(m.Id));
         }
 
         if (db.Database.IsSqlServer())
@@ -241,10 +300,20 @@ public sealed class ReceptionService : IReceptionService
             membersQuery = membersQuery.AsSplitQuery();
         }
 
-        var members = await membersQuery
-            .OrderByDescending(m => m.Id)
-            .Take(Math.Clamp(maxRows, 1, 2000))
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        var members = rankedIds is not null
+            ? await membersQuery.ToListAsync(cancellationToken).ConfigureAwait(false)
+            : await membersQuery
+                .OrderByDescending(m => m.Id)
+                .Take(limit)
+                .ToListAsync(cancellationToken).ConfigureAwait(false);
+
+        if (rankedIds is not null)
+        {
+            var orderMap = rankedIds
+                .Select((id, idx) => (id, idx))
+                .ToDictionary(x => x.id, x => x.idx);
+            members = members.OrderBy(m => orderMap.GetValueOrDefault(m.Id, int.MaxValue)).ToList();
+        }
 
         var memberIds = members.Select(m => m.Id).ToList();
         var reservedRows = memberIds.Count > 0
@@ -436,9 +505,25 @@ public sealed class ReceptionService : IReceptionService
         var plan = await db.MembershipPlans.FirstOrDefaultAsync(p => p.Id == request.PlanId, cancellationToken).ConfigureAwait(false)
             ?? throw new InvalidOperationException("پکیج شهریه انتخاب‌شده یافت نشد.");
 
-        var start = PersianDateHelper.TehranToday;
+        var today = PersianDateHelper.TehranToday;
+
+        // Q10: Continuous renewal — if member has an active subscription extending beyond today,
+        // start the new subscription continuously from the previous EndDate + 1 day (no lost days or parallel overlap).
+        var activeSub = member.Subscriptions
+            .Where(s => s.Status == SubscriptionStatus.Active)
+            .OrderByDescending(s => s.EndDate)
+            .FirstOrDefault();
+
+        var start = (activeSub is not null && activeSub.EndDate.Date >= today)
+            ? activeSub.EndDate.Date.AddDays(1)
+            : today;
         var end = start.AddDays(Math.Max(1, plan.DurationDays));
         var extraIrr = Math.Max(0, request.ExtraFeeIrr);
+
+        if (activeSub is not null && activeSub.RemainingSessions <= 0)
+        {
+            activeSub.Status = SubscriptionStatus.Completed;
+        }
 
         var sub = new MemberSubscription
         {
@@ -459,13 +544,17 @@ public sealed class ReceptionService : IReceptionService
         member.Status = MemberStatus.Active;
         member.UpdatedAtUtc = DateTime.UtcNow;
 
+        // Q07: Only settle unsettled grace extensions when an actual payment (> 0) is recorded
         var nowUtc = DateTime.UtcNow;
         var settledCount = 0;
-        foreach (var grace in member.GraceExtensions.Where(g => !g.IsSettled))
+        if (request.PaidAmountIrr > 0)
         {
-            grace.IsSettled = true;
-            grace.SettledAtUtc = nowUtc;
-            settledCount++;
+            foreach (var grace in member.GraceExtensions.Where(g => !g.IsSettled))
+            {
+                grace.IsSettled = true;
+                grace.SettledAtUtc = nowUtc;
+                settledCount++;
+            }
         }
 
         if (request.PaidAmountIrr > 0)
@@ -474,25 +563,49 @@ public sealed class ReceptionService : IReceptionService
                 ? $"پرداخت شهریه ({plan.Title})"
                 : $"پرداخت شهریه ({plan.Title}) + {request.ExtraFeeLabel}";
 
+            // Q06: Idempotency check so double-clicks cannot duplicate a payment row
+            var refKey = string.IsNullOrWhiteSpace(request.IdempotencyKey) ? null : request.IdempotencyKey.Trim();
+            if (refKey is not null)
+            {
+                var duplicatePay = await db.PaymentTransactions.AnyAsync(p => p.ReferenceNumber == refKey, cancellationToken).ConfigureAwait(false);
+                if (duplicatePay)
+                {
+                    throw new InvalidOperationException("این تراکنش پرداخت قبلاً با همین شناسه ثبت شده است (محافظت ضدتکرار Q06).");
+                }
+            }
+
             db.PaymentTransactions.Add(new PaymentTransaction
             {
                 MemberId = member.Id,
                 AmountIrr = request.PaidAmountIrr,
                 Method = request.Method,
                 Category = PaymentCategory.MembershipFee,
+                ReferenceNumber = refKey,
                 Description = feeDesc,
                 PaidAtUtc = nowUtc
             });
         }
 
+        var actor = string.IsNullOrWhiteSpace(request.OperatorName) ? "Reception" : request.OperatorName.Trim();
         db.AuditLogs.Add(new AuditLog
         {
             Category = "Subscription",
             Action = "SubscriptionAssigned",
-            Details = $"ثبت اشتراک {plan.Title} برای {member.FullName} ({member.MemberCode}) | پرداختی: {sub.PaidAmountIrr / 10:N0} ت | تخفیف: {sub.DiscountIrr / 10:N0} ت | مانده: {sub.DebtAmountIrr / 10:N0} ت | تسویه مهلت‌های قبلی: {settledCount}"
+            Actor = actor,
+            Details = $"ثبت اشتراک {plan.Title} برای {member.FullName} ({member.MemberCode}) توسط {actor} | پرداختی: {sub.PaidAmountIrr / 10:N0} ت | تخفیف: {sub.DiscountIrr / 10:N0} ت | مانده: {sub.DebtAmountIrr / 10:N0} ت | تسویه مهلت‌های قبلی: {settledCount}"
         });
 
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+        // Push to undo stack
+        await _undoService.PushAsync(
+            UndoOperationTypes.SubscriptionAssigned,
+            $"ثبت اشتراک {plan.Title} برای {member.FullName}",
+            "MemberSubscription",
+            sub.Id,
+            sub,
+            cancellationToken).ConfigureAwait(false);
+
         return sub;
     }
 
@@ -543,6 +656,17 @@ public sealed class ReceptionService : IReceptionService
             ? "تسویه بدهی شهریه"
             : $"تسویه بدهی شهریه ({PersianDateHelper.NormalizePersianText(request.Note)})";
 
+        // Q06: Idempotency guard against double-click debt settlement
+        var refKey = string.IsNullOrWhiteSpace(request.IdempotencyKey) ? null : request.IdempotencyKey.Trim();
+        if (refKey is not null)
+        {
+            var exists = await db.PaymentTransactions.AnyAsync(p => p.ReferenceNumber == refKey, cancellationToken).ConfigureAwait(false);
+            if (exists)
+            {
+                return new DebtSettlementResult(true, 0, totalDebtBefore, "این رسید تسویه قبلاً ثبت شده است (جلوگیری از ثبت تکراری).");
+            }
+        }
+
         db.PaymentTransactions.Add(new PaymentTransaction
         {
             MemberId = member.Id,
@@ -550,34 +674,66 @@ public sealed class ReceptionService : IReceptionService
             AmountIrr = appliedTotal,
             Method = request.Method,
             Category = PaymentCategory.MembershipFee,
+            ReferenceNumber = refKey,
             Description = noteText,
             PaidAtUtc = DateTime.UtcNow
         });
 
+        var actor = string.IsNullOrWhiteSpace(request.OperatorName) ? "Reception" : request.OperatorName.Trim();
         db.AuditLogs.Add(new AuditLog
         {
             Category = "Finance",
             Action = "DebtSettled",
-            Details = $"ثبت پرداخت بدهی برای {member.FullName} ({member.MemberCode}): {appliedTotal:N0} ریال | مانده جدید: {remainingDebtAfter:N0} ریال"
+            Actor = actor,
+            Details = $"ثبت پرداخت بدهی برای {member.FullName} ({member.MemberCode}) توسط {actor}: {appliedTotal:N0} ریال | مانده جدید: {remainingDebtAfter:N0} ریال"
         });
 
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+        // Push to undo stack
+        await _undoService.PushAsync(
+            UndoOperationTypes.DebtSettled,
+            $"تسویه بدهی: {member.FullName} ({appliedTotal / 10:N0} تومان)",
+            "PaymentTransaction",
+            member.Id,
+            new { MemberId = member.Id, Amount = appliedTotal, RemainingDebt = remainingDebtAfter },
+            cancellationToken).ConfigureAwait(false);
+
         return new DebtSettlementResult(true, appliedTotal, remainingDebtAfter, "پرداخت بدهی با موفقیت ثبت شد.");
     }
 
     public async Task<GraceExtensionRecord> GrantGraceExtensionAsync(GrantGraceExtensionRequest request, CancellationToken cancellationToken = default)
     {
-        if (request.DaysAdded < 1 || request.DaysAdded > 7)
+        // Q07: Enforce strict monthly grace cap (max 3 days/month), mandatory reason, and operator tracking
+        const int maxMonthlyGraceDays = 3;
+        if (request.DaysAdded < 1 || request.DaysAdded > maxMonthlyGraceDays)
         {
-            throw new ArgumentOutOfRangeException(nameof(request.DaysAdded), "تعداد روزهای مهلت موقت باید بین ۱ تا ۷ روز باشد.");
+            throw new ArgumentOutOfRangeException(nameof(request.DaysAdded), $"تعداد روزهای مهلت موقت در هر نوبت باید بین ۱ تا {maxMonthlyGraceDays} روز باشد.");
+        }
+
+        if (string.IsNullOrWhiteSpace(request.Reason))
+        {
+            throw new ArgumentException("ثبت دلیل برای اعطای مهلت موقت الزامی است.", nameof(request.Reason));
         }
 
         await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
 
         var member = await db.Members
             .Include(m => m.Subscriptions)
+            .Include(m => m.GraceExtensions)
             .FirstOrDefaultAsync(m => m.Id == request.MemberId, cancellationToken).ConfigureAwait(false)
             ?? throw new InvalidOperationException("عضو انتخاب‌شده یافت نشد.");
+
+        var monthWindowStartUtc = DateTime.UtcNow.AddDays(-30);
+        var usedGraceDaysLast30d = member.GraceExtensions
+            .Where(g => g.GrantedAtUtc >= monthWindowStartUtc)
+            .Sum(g => g.DaysAdded);
+
+        if (usedGraceDaysLast30d + request.DaysAdded > maxMonthlyGraceDays)
+        {
+            var remaining = Math.Max(0, maxMonthlyGraceDays - usedGraceDaysLast30d);
+            throw new InvalidOperationException($"سقف مجاز مهلت موقت ماهانه (حداکثر {maxMonthlyGraceDays} روز در ماه) برای این عضو تکمیل شده است (باقی‌مانده: {remaining} روز).");
+        }
 
         var today = PersianDateHelper.TehranToday;
         var latestSub = member.Subscriptions
@@ -585,57 +741,30 @@ public sealed class ReceptionService : IReceptionService
             .ThenByDescending(s => s.Id)
             .FirstOrDefault();
 
-        DateTime previousEndDate;
-        DateTime newEndDate;
-        var sessionsToAdd = Math.Max(0, request.SessionsAdded);
-
+        // Q07: Do NOT create a free zero-amount subscription if the member has no prior subscription
         if (latestSub is null)
         {
-            previousEndDate = today.AddDays(-1);
-            newEndDate = today.AddDays(request.DaysAdded);
-            latestSub = new MemberSubscription
-            {
-                MemberId = member.Id,
-                StartDate = today,
-                EndDate = newEndDate,
-                TotalSessions = Math.Max(1, sessionsToAdd == 0 ? request.DaysAdded : sessionsToAdd),
-                UsedSessions = 0,
-                TotalAmountIrr = 0,
-                PaidAmountIrr = 0,
-                Status = SubscriptionStatus.Active,
-                CreatedAtUtc = DateTime.UtcNow
-            };
-            db.MemberSubscriptions.Add(latestSub);
-            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-            sessionsToAdd = latestSub.TotalSessions;
+            throw new InvalidOperationException("این عضو هیچ اشتراک قبلی ندارد؛ ابتدا اشتراک ثبت کنید و سپس در صورت نیاز مهلت موقت بدهید.");
         }
-        else
+
+        var previousEndDate = latestSub.EndDate.Date;
+        var baseDate = previousEndDate >= today ? previousEndDate : today;
+        var newEndDate = baseDate.AddDays(request.DaysAdded);
+        latestSub.EndDate = newEndDate;
+
+        // Separate grace days from free sessions: allow at most 1 emergency session if requested
+        var sessionsToAdd = Math.Clamp(request.SessionsAdded, 0, 1);
+        if (sessionsToAdd > 0)
         {
-            previousEndDate = latestSub.EndDate.Date;
-            var baseDate = previousEndDate >= today ? previousEndDate : today;
-            newEndDate = baseDate.AddDays(request.DaysAdded);
-            latestSub.EndDate = newEndDate;
-
-            if (latestSub.RemainingSessions <= 0)
-            {
-                var added = Math.Max(1, sessionsToAdd == 0 ? request.DaysAdded : sessionsToAdd);
-                latestSub.TotalSessions += added;
-                sessionsToAdd = added;
-            }
-            else if (sessionsToAdd > 0)
-            {
-                latestSub.TotalSessions += sessionsToAdd;
-            }
-
-            latestSub.Status = SubscriptionStatus.Active;
+            latestSub.TotalSessions += sessionsToAdd;
         }
 
+        latestSub.Status = SubscriptionStatus.Active;
         member.Status = MemberStatus.Active;
         member.UpdatedAtUtc = DateTime.UtcNow;
 
-        var reason = string.IsNullOrWhiteSpace(request.Reason)
-            ? $"مهلت موقت {request.DaysAdded} روزه برای پرداخت شهریه"
-            : request.Reason.Trim();
+        var reason = request.Reason.Trim();
+        var operatorName = string.IsNullOrWhiteSpace(request.OperatorName) ? "Reception" : request.OperatorName.Trim();
 
         var record = new GraceExtensionRecord
         {
@@ -646,7 +775,7 @@ public sealed class ReceptionService : IReceptionService
             PreviousEndDate = previousEndDate,
             NewEndDate = newEndDate,
             Reason = reason,
-            GrantedBy = "Reception",
+            GrantedBy = operatorName,
             GrantedAtUtc = DateTime.UtcNow,
             IsSettled = false
         };
@@ -656,10 +785,21 @@ public sealed class ReceptionService : IReceptionService
         {
             Category = "GraceExtension",
             Action = "GraceDaysGranted",
-            Details = $"ثبت {request.DaysAdded} روز مهلت موقت (+{sessionsToAdd} جلسه) برای {member.FullName} ({member.MemberCode}) تا {newEndDate:yyyy-MM-dd} | علت: {reason}"
+            Actor = operatorName,
+            Details = $"ثبت {request.DaysAdded} روز مهلت موقت (+{sessionsToAdd} جلسه) توسط {operatorName} برای {member.FullName} ({member.MemberCode}) تا {newEndDate:yyyy-MM-dd} | علت: {reason}"
         });
 
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+        // Push to undo stack
+        await _undoService.PushAsync(
+            UndoOperationTypes.GraceGranted,
+            $"ثبت مهلت {request.DaysAdded} روزه: {member.FullName}",
+            "GraceExtensionRecord",
+            (int)record.Id,
+            record,
+            cancellationToken).ConfigureAwait(false);
+
         return record;
     }
 
@@ -670,7 +810,35 @@ public sealed class ReceptionService : IReceptionService
             throw new ArgumentException("نام و نام خانوادگی عضو الزامی است.");
         }
 
+        var normalizedPhone = string.IsNullOrWhiteSpace(request.PhoneNumber) ? null : PersianDateHelper.NormalizeDigits(request.PhoneNumber.Trim());
+        var normalizedNationalCode = string.IsNullOrWhiteSpace(request.NationalCode) ? null : PersianDateHelper.NormalizeDigits(request.NationalCode.Trim());
+
+        // Q10: Validate Iranian National Code checksum if supplied
+        if (!string.IsNullOrWhiteSpace(normalizedNationalCode) && !PersianDateHelper.IsValidIranianNationalCode(normalizedNationalCode))
+        {
+            throw new ArgumentException("کد ملی واردشده نامعتبر است (رقم کنترلی صحیح نیست).", nameof(request.NationalCode));
+        }
+
         await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+
+        // Q10: Block duplicate registration by NationalCode or PhoneNumber to prevent debt evasion
+        if (!string.IsNullOrWhiteSpace(normalizedNationalCode) || !string.IsNullOrWhiteSpace(normalizedPhone))
+        {
+            var duplicate = await db.Members
+                .Include(m => m.Subscriptions)
+                .FirstOrDefaultAsync(m =>
+                    (!string.IsNullOrWhiteSpace(normalizedNationalCode) && m.NationalCode == normalizedNationalCode) ||
+                    (!string.IsNullOrWhiteSpace(normalizedPhone) && m.PhoneNumber == normalizedPhone),
+                    cancellationToken)
+                .ConfigureAwait(false);
+
+            if (duplicate is not null)
+            {
+                var dupDebtToman = duplicate.Subscriptions.Sum(s => Math.Max(0L, s.TotalAmountIrr - s.DiscountIrr - s.PaidAmountIrr)) / 10;
+                throw new InvalidOperationException(
+                    $"عضو با این کد ملی یا شماره موبایل قبلاً ثبت شده است: {duplicate.FullName} ({duplicate.MemberCode}) | بدهی فعلی: {dupDebtToman:N0} تومان. لطفاً به‌جای ثبت‌نام مجدد، پرونده موجود را تمدید کنید.");
+            }
+        }
 
         var maxId = await db.Members.MaxAsync(m => (int?)m.Id, cancellationToken).ConfigureAwait(false) ?? 1000;
         var member = new Member
@@ -754,6 +922,16 @@ public sealed class ReceptionService : IReceptionService
         });
 
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+        // Push to undo stack
+        await _undoService.PushAsync(
+            UndoOperationTypes.MemberCreated,
+            $"ایجاد عضو: {member.FullName} ({member.MemberCode})",
+            "Member",
+            member.Id,
+            member,
+            cancellationToken).ConfigureAwait(false);
+
         return member;
     }
 
@@ -766,6 +944,16 @@ public sealed class ReceptionService : IReceptionService
         {
             return false;
         }
+
+        var before = new Member
+        {
+            Id = member.Id,
+            HasInsurance = member.HasInsurance,
+            InsuranceStartDate = member.InsuranceStartDate,
+            FirstName = member.FirstName,
+            LastName = member.LastName,
+            MemberCode = member.MemberCode
+        };
 
         member.HasInsurance = hasInsurance;
         member.InsuranceStartDate = hasInsurance ? (insuranceStartDate ?? PersianDateHelper.TehranToday) : null;
@@ -781,6 +969,16 @@ public sealed class ReceptionService : IReceptionService
         });
 
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+        // Push to undo stack
+        await _undoService.PushAsync(
+            UndoOperationTypes.InsuranceUpdated,
+            hasInsurance ? $"ثبت بیمه: {member.FullName}" : $"غیرفعال‌سازی بیمه: {member.FullName}",
+            "Member",
+            member.Id,
+            before,
+            cancellationToken).ConfigureAwait(false);
+
         return true;
     }
 
@@ -952,6 +1150,16 @@ public sealed class ReceptionService : IReceptionService
         });
 
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+        // Push to undo stack
+        await _undoService.PushAsync(
+            UndoOperationTypes.FingerprintEnrolled,
+            $"ثبت اثرانگشت اسلات {input.SlotIndex}: {member.FullName}",
+            "MemberFingerprint",
+            slot.Id,
+            slot,
+            cancellationToken).ConfigureAwait(false);
+
         return new MemberFingerprintDto(slot.SlotIndex, slot.FingerLabel, slot.TerminalFingerprintId, slot.TemplateBytes is { Length: > 0 }, slot.EnrolledAtUtc);
     }
 
@@ -968,6 +1176,7 @@ public sealed class ReceptionService : IReceptionService
         var target = member.Fingerprints.FirstOrDefault(f => f.SlotIndex == slotIndex);
         if (target is null) return false;
 
+        var before = target;
         db.MemberFingerprints.Remove(target);
         var remaining = member.Fingerprints.Where(f => f.SlotIndex != slotIndex).OrderBy(f => f.SlotIndex).FirstOrDefault();
         member.FingerprintSlotId = remaining?.TerminalFingerprintId;
@@ -982,6 +1191,16 @@ public sealed class ReceptionService : IReceptionService
         });
 
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+        // Push to undo stack
+        await _undoService.PushAsync(
+            UndoOperationTypes.FingerprintRemoved,
+            $"حذف اثرانگشت اسلات {slotIndex}: {member.FullName}",
+            "MemberFingerprint",
+            target.Id,
+            before,
+            cancellationToken).ConfigureAwait(false);
+
         return true;
     }
 
@@ -1032,7 +1251,7 @@ public sealed class ReceptionService : IReceptionService
             await logDb.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
             return new AccessScanOutcomeDto(
-                Decision: new AccessDecisionResponse(false, 0, 0, 0, 0),
+                Decision: new AccessDecisionResponse(false, 0, 0, 0, 0, null, BuzzerPattern.ErrorDenied),
                 MemberId: null,
                 MemberCode: "-",
                 FullName: "ناشناس",
@@ -1040,6 +1259,7 @@ public sealed class ReceptionService : IReceptionService
                 PlanTitle: "نامشخص",
                 RemainingSessions: 0,
                 TotalSessions: 0,
+                SubscriptionStartDate: PersianDateHelper.TehranToday,
                 SubscriptionEndDate: PersianDateHelper.TehranToday,
                 DebtAmountIrr: 0,
                 TotalGraceDaysHistory: 0,
@@ -1070,6 +1290,7 @@ public sealed class ReceptionService : IReceptionService
         var remaining = latestSub?.RemainingSessions ?? 0;
         var totalSessions = latestSub?.TotalSessions ?? 0;
         var subEndDate = latestSub?.EndDate ?? today;
+        var subStartDate = latestSub?.StartDate ?? today;
         var planTitle = latestSub?.Plan?.Title ?? (latestSub is not null ? "اشتراک" : "بدون اشتراک");
         var totalDebt = orderedSubs.Sum(s => s.DebtAmountIrr);
         var totalGraceDays = loaded.GraceExtensions.Sum(g => g.DaysAdded);
@@ -1097,7 +1318,7 @@ public sealed class ReceptionService : IReceptionService
                 var lockerNum = activeAssignment.Locker.LockerNumber;
                 await OpenLockerByNumberAsync(lockerNum, cancellationToken).ConfigureAwait(false);
                 return new AccessScanOutcomeDto(
-                    Decision: new AccessDecisionResponse(true, memberNumber, lockerNum, 0, remaining),
+                    Decision: new AccessDecisionResponse(true, memberNumber, lockerNum, 0, remaining, null, BuzzerPattern.LockerReopen),
                     MemberId: loaded.Id,
                     MemberCode: loaded.MemberCode,
                     FullName: loaded.FullName,
@@ -1105,6 +1326,7 @@ public sealed class ReceptionService : IReceptionService
                     PlanTitle: planTitle,
                     RemainingSessions: remaining,
                     TotalSessions: totalSessions,
+                    SubscriptionStartDate: subStartDate,
                     SubscriptionEndDate: subEndDate,
                     DebtAmountIrr: totalDebt,
                     TotalGraceDaysHistory: totalGraceDays,
@@ -1115,7 +1337,7 @@ public sealed class ReceptionService : IReceptionService
             }
 
             return new AccessScanOutcomeDto(
-                Decision: new AccessDecisionResponse(false, memberNumber, 0, 0, remaining),
+                Decision: new AccessDecisionResponse(false, memberNumber, 0, 0, remaining, null, BuzzerPattern.ErrorDenied),
                 MemberId: loaded.Id,
                 MemberCode: loaded.MemberCode,
                 FullName: loaded.FullName,
@@ -1123,6 +1345,7 @@ public sealed class ReceptionService : IReceptionService
                 PlanTitle: planTitle,
                 RemainingSessions: remaining,
                 TotalSessions: totalSessions,
+                SubscriptionStartDate: subStartDate,
                 SubscriptionEndDate: subEndDate,
                 DebtAmountIrr: totalDebt,
                 TotalGraceDaysHistory: totalGraceDays,
@@ -1141,7 +1364,7 @@ public sealed class ReceptionService : IReceptionService
             {
                 await OpenLockerByNumberAsync(heldLocker, cancellationToken).ConfigureAwait(false);
                 return new AccessScanOutcomeDto(
-                    Decision: new AccessDecisionResponse(true, memberNumber, heldLocker, 1, remaining),
+                    Decision: new AccessDecisionResponse(true, memberNumber, heldLocker, 1, remaining, null, BuzzerPattern.DoubleScanCooldown),
                     MemberId: loaded.Id,
                     MemberCode: loaded.MemberCode,
                     FullName: loaded.FullName,
@@ -1149,6 +1372,7 @@ public sealed class ReceptionService : IReceptionService
                     PlanTitle: planTitle,
                     RemainingSessions: remaining,
                     TotalSessions: totalSessions,
+                    SubscriptionStartDate: subStartDate,
                     SubscriptionEndDate: subEndDate,
                     DebtAmountIrr: totalDebt,
                     TotalGraceDaysHistory: totalGraceDays,
@@ -1160,7 +1384,7 @@ public sealed class ReceptionService : IReceptionService
 
             await CheckOutLockerAsync(heldLocker, cancellationToken).ConfigureAwait(false);
             return new AccessScanOutcomeDto(
-                Decision: new AccessDecisionResponse(true, memberNumber, heldLocker, 2, remaining),
+                Decision: new AccessDecisionResponse(true, memberNumber, heldLocker, 2, remaining, null, BuzzerPattern.SuccessExit),
                 MemberId: loaded.Id,
                 MemberCode: loaded.MemberCode,
                 FullName: loaded.FullName,
@@ -1168,6 +1392,7 @@ public sealed class ReceptionService : IReceptionService
                 PlanTitle: planTitle,
                 RemainingSessions: remaining,
                 TotalSessions: totalSessions,
+                SubscriptionStartDate: subStartDate,
                 SubscriptionEndDate: subEndDate,
                 DebtAmountIrr: totalDebt,
                 TotalGraceDaysHistory: totalGraceDays,
@@ -1202,7 +1427,7 @@ public sealed class ReceptionService : IReceptionService
             await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
             return new AccessScanOutcomeDto(
-                Decision: new AccessDecisionResponse(false, memberNumber, 0, 0, remaining),
+                Decision: new AccessDecisionResponse(false, memberNumber, 0, 0, remaining, null, BuzzerPattern.ErrorDenied),
                 MemberId: loaded.Id,
                 MemberCode: loaded.MemberCode,
                 FullName: loaded.FullName,
@@ -1210,6 +1435,7 @@ public sealed class ReceptionService : IReceptionService
                 PlanTitle: planTitle,
                 RemainingSessions: remaining,
                 TotalSessions: totalSessions,
+                SubscriptionStartDate: subStartDate,
                 SubscriptionEndDate: subEndDate,
                 DebtAmountIrr: totalDebt,
                 TotalGraceDaysHistory: totalGraceDays,
@@ -1246,7 +1472,7 @@ public sealed class ReceptionService : IReceptionService
         if (!targetLocker.HasValue)
         {
             return new AccessScanOutcomeDto(
-                Decision: new AccessDecisionResponse(false, memberNumber, 0, 0, remaining),
+                Decision: new AccessDecisionResponse(false, memberNumber, 0, 0, remaining, null, BuzzerPattern.ErrorNoLocker),
                 MemberId: loaded.Id,
                 MemberCode: loaded.MemberCode,
                 FullName: loaded.FullName,
@@ -1254,6 +1480,7 @@ public sealed class ReceptionService : IReceptionService
                 PlanTitle: planTitle,
                 RemainingSessions: remaining,
                 TotalSessions: totalSessions,
+                SubscriptionStartDate: subStartDate,
                 SubscriptionEndDate: subEndDate,
                 DebtAmountIrr: totalDebt,
                 TotalGraceDaysHistory: totalGraceDays,
@@ -1268,21 +1495,27 @@ public sealed class ReceptionService : IReceptionService
 
         var afterRemaining = att.RemainingSessionsSnapshot ?? Math.Max(0, remaining - 1);
         var graceTag = isGraceActive ? " (مهلت موقت)" : "";
+        var entryBuzzer = _buzzerService.ResolveForEntry(
+            totalDebt,
+            isGraceActive,
+            (subEndDate - today).Days,
+            afterRemaining);
 
         return new AccessScanOutcomeDto(
-            Decision: new AccessDecisionResponse(true, memberNumber, targetLocker.Value, 1, afterRemaining),
-            MemberId: loaded.Id,
-            MemberCode: loaded.MemberCode,
-            FullName: loaded.FullName,
-            PhoneNumber: loaded.PhoneNumber,
-            PlanTitle: planTitle,
-            RemainingSessions: afterRemaining,
-            TotalSessions: totalSessions,
-            SubscriptionEndDate: subEndDate,
-            DebtAmountIrr: totalDebt,
-            TotalGraceDaysHistory: totalGraceDays,
-            IsGraceActive: isGraceActive,
-            StatusHeadline: $"ورود مجاز{graceTag} • کمد {targetLocker.Value} باز شد",
+            Decision: new AccessDecisionResponse(true, memberNumber, targetLocker.Value, 1, afterRemaining, null, entryBuzzer),
+                MemberId: loaded.Id,
+                MemberCode: loaded.MemberCode,
+                FullName: loaded.FullName,
+                PhoneNumber: loaded.PhoneNumber,
+                PlanTitle: planTitle,
+                RemainingSessions: afterRemaining,
+                TotalSessions: totalSessions,
+                SubscriptionStartDate: subStartDate,
+                SubscriptionEndDate: subEndDate,
+                DebtAmountIrr: totalDebt,
+                TotalGraceDaysHistory: totalGraceDays,
+                IsGraceActive: isGraceActive,
+                StatusHeadline: $"ورود مجاز{graceTag} • کمد {targetLocker.Value} باز شد",
             TerminalName: scan.DeviceName,
             FingerprintSlotId: fpId);
     }
@@ -1330,77 +1563,132 @@ public sealed class ReceptionService : IReceptionService
     public async Task<AttendanceRecord> CheckInMemberToLockerAsync(int lockerNumber, int memberId, CancellationToken cancellationToken = default)
     {
         await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        // Q11: Single atomic Serializable transaction so a locker conflict rolls back session deduction cleanly
+        await using var tx = db.Database.IsRelational()
+            ? await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken).ConfigureAwait(false)
+            : null;
 
-        var locker = await db.Lockers.FirstOrDefaultAsync(l => l.LockerNumber == lockerNumber, cancellationToken).ConfigureAwait(false)
-            ?? throw new InvalidOperationException($"کمد شماره {lockerNumber} یافت نشد.");
-
-        if (!locker.IsEnabled || locker.IsMaintenance)
+        AttendanceRecord attendance;
+        string undoLabel;
+        try
         {
-            throw new InvalidOperationException($"کمد شماره {lockerNumber} غیرفعال است و قابل تحویل نیست.");
-        }
+            var locker = await db.Lockers.FirstOrDefaultAsync(l => l.LockerNumber == lockerNumber, cancellationToken).ConfigureAwait(false)
+                ?? throw new InvalidOperationException($"کمد شماره {lockerNumber} یافت نشد.");
 
-        if (locker.ReservedForMemberId.HasValue && locker.ReservedForMemberId.Value != memberId)
-        {
-            throw new InvalidOperationException($"کمد شماره {lockerNumber} به‌صورت اختصاصی برای عضو دیگری رزرو شده است.");
-        }
-
-        var alreadyOccupied = await db.LockerAssignments.AnyAsync(a => a.LockerId == locker.Id && a.IsActive, cancellationToken).ConfigureAwait(false);
-        if (alreadyOccupied)
-        {
-            throw new InvalidOperationException($"کمد شماره {lockerNumber} در حال حاضر در اختیار عضو دیگری است.");
-        }
-
-        var member = await db.Members.Include(m => m.Subscriptions).FirstOrDefaultAsync(m => m.Id == memberId, cancellationToken).ConfigureAwait(false)
-            ?? throw new InvalidOperationException("عضو انتخاب‌شده یافت نشد.");
-
-        var activeSub = member.Subscriptions
-            .Where(s => s.Status == SubscriptionStatus.Active && s.EndDate >= DateTime.UtcNow.Date)
-            .OrderByDescending(s => s.EndDate)
-            .FirstOrDefault();
-
-        int? remainingSnapshot = null;
-        if (activeSub is not null)
-        {
-            if (activeSub.RemainingSessions > 0)
+            if (!locker.IsEnabled || locker.IsMaintenance)
             {
-                activeSub.UsedSessions++;
+                throw new InvalidOperationException($"کمد شماره {lockerNumber} غیرفعال است و قابل تحویل نیست.");
             }
-            remainingSnapshot = activeSub.RemainingSessions;
+
+            if (locker.ReservedForMemberId.HasValue && locker.ReservedForMemberId.Value != memberId)
+            {
+                throw new InvalidOperationException($"کمد شماره {lockerNumber} به‌صورت اختصاصی برای عضو دیگری رزرو شده است.");
+            }
+
+            var alreadyOccupied = await db.LockerAssignments.AnyAsync(a => a.LockerId == locker.Id && a.IsActive, cancellationToken).ConfigureAwait(false);
+            if (alreadyOccupied)
+            {
+                throw new InvalidOperationException($"کمد شماره {lockerNumber} هم‌اکنون در اختیار عضو دیگری است (جلوگیری از تداخل Q11).");
+            }
+
+            var member = await db.Members.Include(m => m.Subscriptions).FirstOrDefaultAsync(m => m.Id == memberId, cancellationToken).ConfigureAwait(false)
+                ?? throw new InvalidOperationException("عضو انتخاب‌شده یافت نشد.");
+
+            var tehranToday = PersianDateHelper.TehranToday;
+            var activeSub = member.Subscriptions
+                .Where(s => s.Status == SubscriptionStatus.Active && s.EndDate.Date >= tehranToday)
+                .OrderByDescending(s => s.EndDate)
+                .FirstOrDefault();
+
+            int? remainingSnapshot = null;
+            if (activeSub is not null)
+            {
+                if (activeSub.RemainingSessions > 0)
+                {
+                    activeSub.UsedSessions++;
+                }
+                remainingSnapshot = activeSub.RemainingSessions;
+            }
+
+            var nowUtc = DateTime.UtcNow;
+            attendance = new AttendanceRecord
+            {
+                MemberId = member.Id,
+                SubscriptionId = activeSub?.Id,
+                LockerNumber = locker.LockerNumber,
+                EnteredAtUtc = nowUtc,
+                Direction = AttendanceDirection.Entry,
+                IsBlocked = false,
+                RemainingSessionsSnapshot = remainingSnapshot
+            };
+
+            db.AttendanceRecords.Add(attendance);
+            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+            db.LockerAssignments.Add(new LockerAssignment
+            {
+                LockerId = locker.Id,
+                MemberId = member.Id,
+                AttendanceId = attendance.Id,
+                AssignedAtUtc = nowUtc,
+                IsActive = true
+            });
+
+            db.AuditLogs.Add(new AuditLog
+            {
+                Category = "Attendance",
+                Action = "LockerCheckIn",
+                Details = $"ثبت ورود اتمیک {member.FullName} ({member.MemberCode}) و تحویل کمد {locker.LockerNumber}"
+            });
+
+            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            if (tx is not null)
+            {
+                await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            undoLabel = $"ورود {member.FullName} به کمد {locker.LockerNumber}";
+        }
+        catch (DbUpdateException)
+        {
+            if (tx is not null) await tx.RollbackAsync(cancellationToken).ConfigureAwait(false);
+            throw new InvalidOperationException($"کمد شماره {lockerNumber} همین لحظه توسط درخواست دیگری اشغال شد؛ جلسه‌ای از عضو کسر نشد.");
+        }
+        catch
+        {
+            if (tx is not null) await tx.RollbackAsync(cancellationToken).ConfigureAwait(false);
+            throw;
         }
 
-        var nowUtc = DateTime.UtcNow;
-        var attendance = new AttendanceRecord
-        {
-            MemberId = member.Id,
-            SubscriptionId = activeSub?.Id,
-            LockerNumber = locker.LockerNumber,
-            EnteredAtUtc = nowUtc,
-            Direction = AttendanceDirection.Entry,
-            IsBlocked = false,
-            RemainingSessionsSnapshot = remainingSnapshot
-        };
+        // Push to undo stack (after commit so a rolled-back check-in is never undoable)
+        await _undoService.PushAsync(
+            UndoOperationTypes.LockerCheckIn,
+            undoLabel,
+            "AttendanceRecord",
+            (int)attendance.Id,
+            attendance,
+            cancellationToken).ConfigureAwait(false);
 
-        db.AttendanceRecords.Add(attendance);
-        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-
-        db.LockerAssignments.Add(new LockerAssignment
-        {
-            LockerId = locker.Id,
-            MemberId = member.Id,
-            AttendanceId = attendance.Id,
-            AssignedAtUtc = nowUtc,
-            IsActive = true
-        });
-
-        db.AuditLogs.Add(new AuditLog
-        {
-            Category = "Attendance",
-            Action = "LockerCheckIn",
-            Details = $"ثبت ورود {member.FullName} ({member.MemberCode}) و تحویل کمد {locker.LockerNumber}"
-        });
-
-        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         return attendance;
+    }
+
+    /// <summary>
+    /// Q21: Smart Spaced Locker Selection — picks an available locker maximizing distance from currently occupied lockers
+    /// to avoid crowding one row of the locker room.
+    /// </summary>
+    public static int? SelectSpacedAvailableLocker(IReadOnlyCollection<int> availableLockerNumbers, IReadOnlyCollection<int> occupiedLockerNumbers)
+    {
+        if (availableLockerNumbers.Count == 0) return null;
+        if (occupiedLockerNumbers.Count == 0)
+        {
+            // Spread starting from middle of first zone or lowest available
+            return availableLockerNumbers.OrderBy(n => n).First();
+        }
+
+        return availableLockerNumbers
+            .OrderByDescending(candidate => occupiedLockerNumbers.Min(occ => Math.Abs(candidate - occ)))
+            .ThenBy(candidate => candidate)
+            .First();
     }
 
     public async Task<bool> CheckOutLockerAsync(int lockerNumber, CancellationToken cancellationToken = default)
@@ -1436,6 +1724,7 @@ public sealed class ReceptionService : IReceptionService
         }
 
         var memberName = activeAssignments[0].Member?.FullName ?? "عضو";
+        var attendanceId = (int)(activeAssignments[0].AttendanceId ?? 0);
         db.AuditLogs.Add(new AuditLog
         {
             Category = "Attendance",
@@ -1444,6 +1733,16 @@ public sealed class ReceptionService : IReceptionService
         });
 
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+        // Push to undo stack
+        await _undoService.PushAsync(
+            UndoOperationTypes.LockerCheckOut,
+            $"خروج {memberName} از کمد {lockerNumber}",
+            "AttendanceRecord",
+            attendanceId,
+            new { LockerNumber = lockerNumber, MemberName = memberName },
+            cancellationToken).ConfigureAwait(false);
+
         return true;
     }
 
@@ -1466,6 +1765,7 @@ public sealed class ReceptionService : IReceptionService
             }
         }
 
+        var beforeEnabled = locker.IsEnabled;
         locker.IsEnabled = isEnabled;
         db.AuditLogs.Add(new AuditLog
         {
@@ -1475,6 +1775,16 @@ public sealed class ReceptionService : IReceptionService
         });
 
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+        // Push to undo stack
+        await _undoService.PushAsync(
+            isEnabled ? UndoOperationTypes.LockerEnabled : UndoOperationTypes.LockerDisabled,
+            $"کمد {lockerNumber} {(isEnabled ? "فعال" : "غیرفعال")} شد",
+            "Locker",
+            lockerNumber,
+            new { LockerNumber = lockerNumber, WasEnabled = beforeEnabled },
+            cancellationToken).ConfigureAwait(false);
+
         return true;
     }
 
@@ -1540,6 +1850,16 @@ public sealed class ReceptionService : IReceptionService
         });
 
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+        // Push to undo stack
+        await _undoService.PushAsync(
+            UndoOperationTypes.LockerReserved,
+            $"رزرو کمد {lockerNumber} برای {member.FullName}",
+            "Locker",
+            lockerNumber,
+            new { LockerNumber = lockerNumber, MemberId = memberId },
+            cancellationToken).ConfigureAwait(false);
+
         return true;
     }
 
@@ -1553,6 +1873,7 @@ public sealed class ReceptionService : IReceptionService
             return false;
         }
 
+        var lockerNumbers = reserved.Select(l => l.LockerNumber).ToList();
         foreach (var l in reserved)
         {
             l.ReservedForMemberId = null;
@@ -1566,6 +1887,16 @@ public sealed class ReceptionService : IReceptionService
         });
 
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+        // Push to undo stack
+        await _undoService.PushAsync(
+            UndoOperationTypes.LockerUnreserved,
+            $"لغو رزرو کمد(های) {string.Join(", ", lockerNumbers)} برای عضو {memberId}",
+            "Locker",
+            memberId,
+            new { LockerNumbers = lockerNumbers, MemberId = memberId },
+            cancellationToken).ConfigureAwait(false);
+
         return true;
     }
 
@@ -1610,15 +1941,177 @@ public sealed class ReceptionService : IReceptionService
 
         return active.Count;
     }
+
+    public async Task<IReadOnlyList<LongOccupiedLockerDto>> GetLongOccupiedLockersAsync(
+        int thresholdHours = 8,
+        CancellationToken cancellationToken = default)
+    {
+        var safeThreshold = Math.Clamp(thresholdHours, 1, 720);
+        var nowUtc = DateTime.UtcNow;
+
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var brand = await db.BrandProfiles.AsNoTracking().FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        var overdueHours = brand?.OverdueLockerAlertHours ?? 4;
+
+        var active = await db.LockerAssignments
+            .AsNoTracking()
+            .Include(a => a.Locker).ThenInclude(l => l!.Board)
+            .Include(a => a.Member)
+            .Where(a => a.IsActive && a.Locker != null)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+
+        return active
+            .GroupBy(a => a.LockerId)
+            .Select(g => g.OrderByDescending(x => x.AssignedAtUtc).First())
+            .Select(a =>
+            {
+                var elapsed = Math.Max(0d, (nowUtc - a.AssignedAtUtc).TotalHours);
+                var roundedHours = Math.Round(elapsed, 2);
+                return new LongOccupiedLockerDto(
+                    LockerId: a.LockerId,
+                    LockerNumber: a.Locker!.LockerNumber,
+                    BoardIp: a.Locker.Board?.IpAddress ?? "-",
+                    BoardPortZeroBased: a.Locker.BoardPortZeroBased,
+                    AssignedMemberId: a.MemberId,
+                    AssignedMemberName: a.Member?.FullName ?? "عضو",
+                    EnteredAtUtc: a.AssignedAtUtc,
+                    HoursOccupied: roundedHours,
+                    IsOverdue: roundedHours >= overdueHours);
+            })
+            .Where(x => x.HoursOccupied >= safeThreshold)
+            .OrderByDescending(x => x.HoursOccupied)
+            .ThenBy(x => x.LockerNumber)
+            .ToList();
+    }
+
+    public async Task<LongOccupiedCloseResultDto> CloseLongOccupiedLockersAsync(
+        IReadOnlyCollection<int>? lockerNumbers = null,
+        int thresholdHours = 8,
+        string reason = "LongOccupiedAutoRelease",
+        CancellationToken cancellationToken = default)
+    {
+        var safeThreshold = Math.Clamp(thresholdHours, 1, 720);
+        var safeReason = string.IsNullOrWhiteSpace(reason) ? "LongOccupiedAutoRelease" : reason.Trim();
+        var nowUtc = DateTime.UtcNow;
+
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var active = await db.LockerAssignments
+            .Include(a => a.Locker)
+            .Include(a => a.Member)
+            .Where(a => a.IsActive && a.Locker != null)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+
+        var activeByLockerNumber = active
+            .GroupBy(a => a.Locker!.LockerNumber)
+            .ToDictionary(g => g.Key, g => g.ToList());
+
+        var closed = new List<int>();
+        var failed = new List<LongOccupiedCloseFailureDto>();
+        var assignmentsToRelease = new List<LockerAssignment>();
+
+        if (lockerNumbers is { Count: > 0 })
+        {
+            foreach (var num in lockerNumbers.Where(n => n > 0).Distinct().OrderBy(n => n))
+            {
+                if (!activeByLockerNumber.TryGetValue(num, out var list) || list.Count == 0)
+                {
+                    failed.Add(new LongOccupiedCloseFailureDto(num, "کمد اشغال نیست."));
+                    continue;
+                }
+
+                var currentAssignment = list.OrderByDescending(x => x.AssignedAtUtc).First();
+                var roundedHours = Math.Round(Math.Max(0d, (nowUtc - currentAssignment.AssignedAtUtc).TotalHours), 2);
+                if (roundedHours < safeThreshold)
+                {
+                    failed.Add(new LongOccupiedCloseFailureDto(num, $"مدت حضور کمتر از آستانه {safeThreshold} ساعت است."));
+                    continue;
+                }
+
+                assignmentsToRelease.AddRange(list);
+                closed.Add(num);
+            }
+        }
+        else
+        {
+            foreach (var kv in activeByLockerNumber.OrderBy(x => x.Key))
+            {
+                var currentAssignment = kv.Value.OrderByDescending(x => x.AssignedAtUtc).First();
+                var roundedHours = Math.Round(Math.Max(0d, (nowUtc - currentAssignment.AssignedAtUtc).TotalHours), 2);
+                if (roundedHours >= safeThreshold)
+                {
+                    assignmentsToRelease.AddRange(kv.Value);
+                    closed.Add(kv.Key);
+                }
+            }
+        }
+
+        if (assignmentsToRelease.Count > 0)
+        {
+            var attIds = assignmentsToRelease
+                .Where(a => a.AttendanceId.HasValue)
+                .Select(a => a.AttendanceId!.Value)
+                .Distinct()
+                .ToList();
+
+            var attendances = attIds.Count > 0
+                ? await db.AttendanceRecords.Where(a => attIds.Contains(a.Id)).ToDictionaryAsync(a => a.Id, cancellationToken).ConfigureAwait(false)
+                : new Dictionary<long, AttendanceRecord>();
+
+            foreach (var assignment in assignmentsToRelease)
+            {
+                assignment.IsActive = false;
+                assignment.ReleasedAtUtc = nowUtc;
+                assignment.ReleaseReason = safeReason;
+
+                if (assignment.AttendanceId.HasValue &&
+                    attendances.TryGetValue(assignment.AttendanceId.Value, out var attendance) &&
+                    !attendance.ExitedAtUtc.HasValue)
+                {
+                    attendance.ExitedAtUtc = nowUtc;
+                }
+            }
+
+            var lockerListText = string.Join("، ", closed);
+            db.AuditLogs.Add(new AuditLog
+            {
+                Category = "Locker",
+                Action = "LongOccupiedBulkRelease",
+                Details = $"تعداد {closed.Count} کمد طولانی‌مدت‌پر (آستانه {safeThreshold} ساعت) آزاد شد: [{lockerListText}] | دلیل: {safeReason}"
+            });
+
+            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        return new LongOccupiedCloseResultDto(closed, failed);
+    }
+
+    public async Task<IReadOnlyList<UndoStackItem>> GetUndoStackAsync(CancellationToken cancellationToken = default)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        return await db.UndoOperations
+            .AsNoTracking()
+            .Where(u => !u.IsReverted)
+            .OrderByDescending(u => u.CreatedAtUtc)
+            .Take(20)
+            .Select(u => new UndoStackItem(u.Id, u.ActionType, u.Description, u.EntityType, u.EntityId, u.CreatedAtUtc))
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<(bool Success, string? Message, UndoStackItem? UndoneItem)> UndoLastAsync(CancellationToken cancellationToken = default)
+    {
+        return await _undoService.RevertLastAsync(cancellationToken).ConfigureAwait(false);
+    }
 }
 
 public sealed class BrandSettingsService : IBrandSettingsService
 {
     private readonly IDbContextFactory<ClubOsDbContext> _dbFactory;
+    private readonly UndoService _undoService;
 
-    public BrandSettingsService(IDbContextFactory<ClubOsDbContext> dbFactory)
+    public BrandSettingsService(IDbContextFactory<ClubOsDbContext> dbFactory, UndoService undoService)
     {
         _dbFactory = dbFactory;
+        _undoService = undoService;
     }
 
     public async Task<BrandProfile> GetBrandProfileAsync(CancellationToken cancellationToken = default)
@@ -1655,9 +2148,35 @@ public sealed class BrandSettingsService : IBrandSettingsService
         profile.DefaultLockerOpenSeconds = Math.Clamp(request.DefaultLockerOpenSeconds, 3, 120);
         profile.OverdueLockerAlertHours = Math.Clamp(request.OverdueLockerAlertHours, 1, 24);
         profile.DoubleScanCooldownSeconds = Math.Clamp(request.DoubleScanCooldownSeconds, 5, 3600);
+        var before = new BrandProfile
+        {
+            Id = profile.Id,
+            ClubName = profile.ClubName,
+            Subtitle = profile.Subtitle,
+            PrimaryAccentHex = profile.PrimaryAccentHex,
+            SecondaryAccentHex = profile.SecondaryAccentHex,
+            IsDarkModeDefault = profile.IsDarkModeDefault,
+            LogoFilePath = profile.LogoFilePath,
+            ActiveSkinKey = profile.ActiveSkinKey,
+            ReceiptFooterText = profile.ReceiptFooterText,
+            DefaultLockerOpenSeconds = profile.DefaultLockerOpenSeconds,
+            OverdueLockerAlertHours = profile.OverdueLockerAlertHours,
+            DoubleScanCooldownSeconds = profile.DoubleScanCooldownSeconds
+        };
+
         profile.UpdatedAtUtc = DateTime.UtcNow;
 
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+        // Push to undo stack
+        await _undoService.PushAsync(
+            UndoOperationTypes.BrandUpdated,
+            "بروزرسانی تنظیمات برند",
+            "BrandProfile",
+            profile.Id,
+            before,
+            cancellationToken).ConfigureAwait(false);
+
         return profile;
     }
 }

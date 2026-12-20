@@ -24,6 +24,7 @@ public sealed class ClubOsDbContext : DbContext
     public DbSet<GraceExtensionRecord> GraceExtensionRecords => Set<GraceExtensionRecord>();
     public DbSet<MemberFingerprint> MemberFingerprints => Set<MemberFingerprint>();
     public DbSet<BackupPolicySettings> BackupPolicySettings => Set<BackupPolicySettings>();
+    public DbSet<UndoOperation> UndoOperations => Set<UndoOperation>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -131,6 +132,8 @@ public sealed class ClubOsDbContext : DbContext
             e.HasOne(x => x.Locker).WithMany(l => l.Assignments).HasForeignKey(x => x.LockerId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(x => x.Member).WithMany(m => m.LockerAssignments).HasForeignKey(x => x.MemberId).OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(x => new { x.IsActive, x.LockerId });
+            // Q11: Guarantees at the SQL Server engine level that one locker can never have two active assignments
+            e.HasIndex(x => x.LockerId).IsUnique().HasFilter("[IsActive] = 1");
         });
 
         modelBuilder.Entity<PaymentTransaction>(e =>
@@ -142,6 +145,8 @@ public sealed class ClubOsDbContext : DbContext
             e.HasOne(x => x.Member).WithMany(m => m.Payments).HasForeignKey(x => x.MemberId).OnDelete(DeleteBehavior.SetNull);
             e.HasIndex(x => x.PaidAtUtc);
             e.HasIndex(x => x.LegacyTransactionId).IsUnique().HasFilter("[LegacyTransactionId] IS NOT NULL");
+            // Q06: Idempotency guard against double-click duplicate payment recording
+            e.HasIndex(x => x.ReferenceNumber).IsUnique().HasFilter("[ReferenceNumber] IS NOT NULL");
         });
 
         modelBuilder.Entity<HardwareDevice>(e =>
@@ -190,6 +195,18 @@ public sealed class ClubOsDbContext : DbContext
             e.HasKey(x => x.Id);
             e.Property(x => x.PrimaryDirectory).HasMaxLength(500).IsRequired();
             e.Property(x => x.SecondaryMirrorDirectory).HasMaxLength(500);
+        });
+
+        modelBuilder.Entity<UndoOperation>(e =>
+        {
+            e.ToTable("UndoOperations");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.ActionType).HasMaxLength(80).IsRequired();
+            e.Property(x => x.Description).HasMaxLength(300).IsRequired();
+            e.Property(x => x.EntityType).HasMaxLength(80).IsRequired();
+            e.Property(x => x.SnapshotJson).HasMaxLength(4000).IsRequired();
+            e.HasIndex(x => x.CreatedAtUtc);
+            e.HasIndex(x => new { x.IsReverted, x.CreatedAtUtc });
         });
     }
 }

@@ -5,6 +5,7 @@ namespace ClubOS.Core.Utilities;
 public static class PersianDateHelper
 {
     private static readonly PersianCalendar Calendar = new();
+    private static readonly TimeSpan TehranFixedOffset = TimeSpan.FromHours(3.5);
     private static readonly TimeZoneInfo TehranTimeZone = ResolveTehranTimeZone();
 
     private static readonly string[] PersianWeekDays =
@@ -14,26 +15,21 @@ public static class PersianDateHelper
 
     private static TimeZoneInfo ResolveTehranTimeZone()
     {
-        foreach (var id in new[] { "Iran Standard Time", "Asia/Tehran" })
-        {
-            try
-            {
-                return TimeZoneInfo.FindSystemTimeZoneById(id);
-            }
-            catch (TimeZoneNotFoundException)
-            {
-            }
-            catch (InvalidTimeZoneException)
-            {
-            }
-        }
-
-        return TimeZoneInfo.CreateCustomTimeZone("TehranFixed", TimeSpan.FromHours(3.5), "Iran Standard Time", "Iran Standard Time");
+        // Iran permanently abolished DST in 1401/2022; always use fixed UTC+03:30
+        // so offline or unpatched Windows PCs never drift by +1 hour.
+        return TimeZoneInfo.CreateCustomTimeZone(
+            "TehranFixed",
+            TehranFixedOffset,
+            "Iran Standard Time (UTC+03:30 Fixed)",
+            "Iran Standard Time (UTC+03:30 Fixed)");
     }
 
     public static DateTime TehranNow => TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, TehranTimeZone);
 
     public static DateTime TehranToday => TehranNow.Date;
+
+    public static DateTime TehranTodayStartUtc =>
+        DateTime.SpecifyKind(TehranToday - TehranFixedOffset, DateTimeKind.Utc);
 
     public static DateTime ToTehranTime(DateTime dateTime)
     {
@@ -47,11 +43,84 @@ public static class PersianDateHelper
         return TimeZoneInfo.ConvertTimeFromUtc(utc, TehranTimeZone);
     }
 
-    public static DateTime? GetInsuranceExpiryDate(DateTime? startDate) =>
-        startDate.HasValue ? startDate.Value.Date.AddYears(1) : null;
+    /// <summary>
+    /// برچسب ساعت مثل برنا: اگر در «امروزِ تهران» باشد فقط HH:mm، وگرنه «ماه/روز HH:mm» شمسی
+    /// تا ورود چندروزه با ساعت امروز اشتباه گرفته نشود. ورودی UTC (یا Unspecified که UTC فرض می‌شود).
+    /// </summary>
+    public static string ToClockLabel(DateTime storedUtc)
+    {
+        var tehran = ToTehranTime(storedUtc);
+        return tehran.Date == TehranToday
+            ? tehran.ToString("HH:mm", CultureInfo.InvariantCulture)
+            : $"{Calendar.GetMonth(tehran):00}/{Calendar.GetDayOfMonth(tehran):00} {tehran.ToString("HH:mm", CultureInfo.InvariantCulture)}";
+    }
 
-    public static bool IsInsuranceValid(bool hasInsurance, DateTime? startDate) =>
-        hasInsurance && startDate.HasValue && startDate.Value.Date.AddYears(1) >= TehranToday;
+    /// <summary>
+    /// ساعت خروج نسبت به ورود: هم‌روز با ورود فقط HH:mm (مثل ستون ExitTime برنا)، وگرنه با تاریخ شمسی کوتاه.
+    /// </summary>
+    public static string ToExitLabel(DateTime enteredUtc, DateTime exitedUtc)
+    {
+        var enter = ToTehranTime(enteredUtc);
+        var exit = ToTehranTime(exitedUtc);
+        var hhmm = exit.ToString("HH:mm", CultureInfo.InvariantCulture);
+        return exit.Date == enter.Date
+            ? hhmm
+            : $"{Calendar.GetMonth(exit):00}/{Calendar.GetDayOfMonth(exit):00} {hhmm}";
+    }
+
+    /// <summary>ISO-8601 با پسوند Z تا مرورگر ساعت UTC را به‌اشتباه محلی تفسیر نکند.</summary>
+    public static string ToUtcIso(DateTime storedUtc)
+    {
+        var utc = storedUtc.Kind switch
+        {
+            DateTimeKind.Utc => storedUtc,
+            DateTimeKind.Local => storedUtc.ToUniversalTime(),
+            _ => DateTime.SpecifyKind(storedUtc, DateTimeKind.Utc)
+        };
+        return utc.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
+    }
+
+    public static DateTime? GetInsuranceExpiryDate(DateTime? startDate) =>
+        startDate.HasValue ? Calendar.AddYears(startDate.Value.Date, 1) : null;
+
+    public static bool IsInsuranceValid(bool hasInsurance, DateTime? startDate)
+    {
+        var expiry = GetInsuranceExpiryDate(startDate);
+        return hasInsurance && expiry.HasValue && expiry.Value >= TehranToday;
+    }
+
+    /// <summary>
+    /// Validates a 10-digit Iranian National Code (کد ملی) using the official Mod-11 checksum.
+    /// </summary>
+    public static bool IsValidIranianNationalCode(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return false;
+        }
+
+        var code = NormalizeDigits(raw.Trim()).Replace("-", string.Empty).Replace(" ", string.Empty);
+        if (code.Length != 10 || !code.All(char.IsDigit))
+        {
+            return false;
+        }
+
+        // Reject trivial repeated digits (0000000000 .. 9999999999)
+        if (code.Distinct().Count() == 1)
+        {
+            return false;
+        }
+
+        var sum = 0;
+        for (var i = 0; i < 9; i++)
+        {
+            sum += (code[i] - '0') * (10 - i);
+        }
+
+        var remainder = sum % 11;
+        var checkDigit = code[9] - '0';
+        return remainder < 2 ? checkDigit == remainder : checkDigit == 11 - remainder;
+    }
 
     public static string ToPersianDate(DateTime dateTime)
     {

@@ -206,7 +206,7 @@ public sealed class LegacyBakMigrationService : ILegacyBakMigrator
             }
             await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
-            // 3. Import Members & 498-byte Fingerprints (tbl_Members + tbl_memberFinger)
+            // 3. Import & Reconcile Members & 498-byte Fingerprints (tbl_Members + tbl_memberFinger)
             var existingMembers = await db.Members
                 .Include(m => m.Fingerprints)
                 .ToListAsync(cancellationToken).ConfigureAwait(false);
@@ -214,6 +214,53 @@ public sealed class LegacyBakMigrationService : ILegacyBakMigrator
                 .Where(m => m.LegacyMemberId.HasValue)
                 .ToDictionary(m => m.LegacyMemberId!.Value, m => m);
             var usedCodes = new HashSet<string>(existingMembers.Select(m => m.MemberCode), StringComparer.OrdinalIgnoreCase);
+
+            // Phase 3a: Release stale or reassigned legacy slot-1 TerminalFingerprintIds before assigning new/updated IDs
+            // so unique index IX_MemberFingerprints_TerminalFingerprintId never collides when Borna reuses a freed FingerPrintID.
+            var legacyRowById = memberRows.ToDictionary(r => r.LegacyId);
+            var needFlushRelease = false;
+            foreach (var already in existingMembers)
+            {
+                if (!already.LegacyMemberId.HasValue || !legacyRowById.TryGetValue(already.LegacyMemberId.Value, out var mr))
+                {
+                    continue;
+                }
+
+                var hasLegacyFp = (mr.FingerPrintFeature is { Length: > 0 }) || (mr.FingerPrintId is > 0);
+                int? desiredId = mr.FingerPrintId is > 0 ? mr.FingerPrintId : null;
+                var slot1 = already.Fingerprints.FirstOrDefault(f => f.SlotIndex == 1);
+
+                if (!hasLegacyFp)
+                {
+                    if (slot1 is not null)
+                    {
+                        db.MemberFingerprints.Remove(slot1);
+                        already.Fingerprints.Remove(slot1);
+                        needFlushRelease = true;
+                    }
+
+                    var remainingPrimary = already.Fingerprints.OrderBy(f => f.SlotIndex).FirstOrDefault();
+                    if (already.FingerprintSlotId != remainingPrimary?.TerminalFingerprintId ||
+                        already.FingerprintTemplate != remainingPrimary?.TemplateBytes)
+                    {
+                        already.FingerprintSlotId = remainingPrimary?.TerminalFingerprintId;
+                        already.FingerprintTemplate = remainingPrimary?.TemplateBytes;
+                        needFlushRelease = true;
+                    }
+                }
+                else if (slot1 is not null && slot1.TerminalFingerprintId.HasValue && slot1.TerminalFingerprintId != desiredId)
+                {
+                    slot1.TerminalFingerprintId = null;
+                    already.FingerprintSlotId = null;
+                    needFlushRelease = true;
+                }
+            }
+
+            if (needFlushRelease)
+            {
+                await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            }
+
             var usedTerminalFpIds = new HashSet<int>(
                 await db.MemberFingerprints
                     .Where(f => f.TerminalFingerprintId.HasValue)
@@ -224,26 +271,55 @@ public sealed class LegacyBakMigrationService : ILegacyBakMigrator
             foreach (var mr in memberRows)
             {
                 var hasFpBytes = mr.FingerPrintFeature is { Length: > 0 };
+                int? desiredId = mr.FingerPrintId is > 0 ? mr.FingerPrintId : null;
                 if (memberByLegacyId.TryGetValue(mr.LegacyId, out var already))
                 {
-                    // Ensure all legacy fingerprints (slot 1 from tbl_Members + slots 1..3 from tbl_memberFinger) are synced into existing profiles.
-                    if ((hasFpBytes || (mr.FingerPrintId is > 0)) && !already.Fingerprints.Any(f => f.SlotIndex == 1))
+                    already.Status = mr.Active ? MemberStatus.Active : MemberStatus.Archived;
+
+                    // Phase 3b: Ensure all legacy fingerprints (slot 1 from tbl_Members + slots 1..3 from tbl_memberFinger) are 100% synced.
+                    if (hasFpBytes || desiredId.HasValue)
                     {
+                        var slot1 = already.Fingerprints.FirstOrDefault(f => f.SlotIndex == 1);
                         int? syncedId = null;
-                        if (mr.FingerPrintId.HasValue && mr.FingerPrintId.Value > 0 && usedTerminalFpIds.Add(mr.FingerPrintId.Value))
+                        if (desiredId.HasValue)
                         {
-                            syncedId = mr.FingerPrintId.Value;
+                            if (slot1?.TerminalFingerprintId == desiredId.Value || usedTerminalFpIds.Add(desiredId.Value))
+                            {
+                                syncedId = desiredId.Value;
+                            }
                         }
-                        already.FingerprintSlotId ??= syncedId;
-                        already.FingerprintTemplate ??= mr.FingerPrintFeature;
-                        already.Fingerprints.Add(new MemberFingerprint
+
+                        if (syncedId.HasValue)
                         {
-                            SlotIndex = 1,
-                            FingerLabel = "شست راست (برنا)",
-                            TerminalFingerprintId = syncedId,
-                            TemplateBytes = mr.FingerPrintFeature,
-                            EnrolledAtUtc = already.CreatedAtUtc
-                        });
+                            already.FingerprintSlotId = syncedId;
+                        }
+                        if (hasFpBytes)
+                        {
+                            already.FingerprintTemplate = mr.FingerPrintFeature;
+                        }
+
+                        if (slot1 is null)
+                        {
+                            already.Fingerprints.Add(new MemberFingerprint
+                            {
+                                SlotIndex = 1,
+                                FingerLabel = "شست راست (برنا)",
+                                TerminalFingerprintId = syncedId,
+                                TemplateBytes = mr.FingerPrintFeature,
+                                EnrolledAtUtc = already.CreatedAtUtc
+                            });
+                        }
+                        else
+                        {
+                            if (syncedId.HasValue && slot1.TerminalFingerprintId != syncedId)
+                            {
+                                slot1.TerminalFingerprintId = syncedId;
+                            }
+                            if (hasFpBytes && (slot1.TemplateBytes is null || !slot1.TemplateBytes.AsSpan().SequenceEqual(mr.FingerPrintFeature!)))
+                            {
+                                slot1.TemplateBytes = mr.FingerPrintFeature;
+                            }
+                        }
                     }
                     AttachExtraMemberFingers(already, extraFingerRows.GetValueOrDefault(mr.LegacyId));
                     continue;
@@ -507,10 +583,35 @@ public sealed class LegacyBakMigrationService : ILegacyBakMigrator
     {
         await using var conn = new SqlConnection(_isolatedMasterConnectionString);
         await conn.OpenAsync(ct).ConfigureAwait(false);
-        var tempDir = Path.Combine(Path.GetTempPath(), "ClubOS_Stage");
-        Directory.CreateDirectory(tempDir);
-        var mdf = Path.Combine(tempDir, $"{dbName}.mdf");
-        var ldf = Path.Combine(tempDir, $"{dbName}_log.ldf");
+
+        string? dataDir = null;
+        string? logDir = null;
+        await using (var pathCmd = conn.CreateCommand())
+        {
+            pathCmd.CommandText = """
+                SELECT CAST(SERVERPROPERTY('InstanceDefaultDataPath') AS nvarchar(512)),
+                       CAST(SERVERPROPERTY('InstanceDefaultLogPath') AS nvarchar(512))
+                """;
+            await using var r = await pathCmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            if (await r.ReadAsync(ct).ConfigureAwait(false))
+            {
+                dataDir = r.IsDBNull(0) ? null : r.GetString(0)?.Trim();
+                logDir = r.IsDBNull(1) ? null : r.GetString(1)?.Trim();
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(dataDir))
+        {
+            dataDir = Path.Combine(Path.GetTempPath(), "ClubOS_Stage");
+            Directory.CreateDirectory(dataDir);
+        }
+        if (string.IsNullOrWhiteSpace(logDir))
+        {
+            logDir = dataDir;
+        }
+
+        var mdf = Path.Combine(dataDir, $"{dbName}.mdf");
+        var ldf = Path.Combine(logDir, $"{dbName}_log.ldf");
 
         var moveLog = string.IsNullOrWhiteSpace(logName) ? "" : $", MOVE N'{logName.Replace("'", "''")}' TO N'{ldf.Replace("'", "''")}'";
         var sql = $"""
@@ -823,6 +924,11 @@ public sealed class LegacyBakMigrationService : ILegacyBakMigrator
                 DateTime? exitedAtUtc = !string.IsNullOrWhiteSpace(exitTimeStr)
                     ? CombineTehranDateAndTimeToUtc(dateLocal, exitTimeStr)
                     : null;
+                // برنا فقط ساعت خروج را نگه می‌دارد؛ اگر از ساعت ورود کوچک‌تر باشد یعنی بعد از نیمه‌شب خارج شده است.
+                if (exitedAtUtc.HasValue && exitedAtUtc.Value < enteredAtUtc)
+                {
+                    exitedAtUtc = exitedAtUtc.Value.AddDays(1);
+                }
 
                 db.AttendanceRecords.Add(new AttendanceRecord
                 {

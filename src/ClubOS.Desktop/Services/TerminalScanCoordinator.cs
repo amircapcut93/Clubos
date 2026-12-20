@@ -4,6 +4,7 @@ using ClubOS.Core.Interfaces;
 using ClubOS.Core.Utilities;
 using ClubOS.Hardware.Drivers;
 using ClubOS.Hardware.Options;
+using ClubOS.Hardware.Services;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace ClubOS.Desktop.Services;
@@ -11,6 +12,7 @@ namespace ClubOS.Desktop.Services;
 /// <summary>
 /// Connects background terminal scans (.101 entry/exit, .102 lockers) to reception check-in/locker logic,
 /// supports live fingerprint enrollment capture on .101, and pushes notifications to Reception UI.
+/// Also coordinates 3-step fingerprint enrollment with FingerprintEnrollmentCoordinator.
 /// </summary>
 public sealed class TerminalScanCoordinator : IDisposable
 {
@@ -21,6 +23,7 @@ public sealed class TerminalScanCoordinator : IDisposable
     private readonly object _sync = new();
     private bool _attached;
     private TaskCompletionSource<AccessScanEvent>? _pendingEnrollmentTcs;
+    private FingerprintEnrollmentCoordinator? _enrollmentCoordinator;
 
     public AccessScanOutcomeDto? LastOutcome { get; private set; }
     public DateTime? LastOutcomeAtUtc { get; private set; }
@@ -34,17 +37,20 @@ public sealed class TerminalScanCoordinator : IDisposable
             }
         }
     }
+    public bool IsEnrollmentInProgress => _enrollmentCoordinator?.IsEnrollmentInProgress ?? false;
 
     public TerminalScanCoordinator(
         ResilientAccessTerminalListener listener,
         IServiceScopeFactory scopeFactory,
         HardwareRuntimeOptions hwOptions,
-        LiveCheckInState liveCheckInState)
+        LiveCheckInState liveCheckInState,
+        FingerprintEnrollmentCoordinator enrollmentCoordinator)
     {
         _listener = listener;
         _scopeFactory = scopeFactory;
         _hwOptions = hwOptions;
         _liveCheckInState = liveCheckInState;
+        _enrollmentCoordinator = enrollmentCoordinator;
     }
 
     public void Attach()
@@ -113,6 +119,7 @@ public sealed class TerminalScanCoordinator : IDisposable
             PlanTitle: outcome.PlanTitle,
             RemainingSessions: outcome.RemainingSessions,
             TotalSessions: outcome.TotalSessions,
+            SubscriptionStartDate: outcome.SubscriptionStartDate,
             SubscriptionEndDate: outcome.SubscriptionEndDate,
             DebtAmountIrr: outcome.DebtAmountIrr,
             AssignedLockerNumber: outcome.Decision.LockerNumber > 0 ? outcome.Decision.LockerNumber : null,
@@ -127,6 +134,18 @@ public sealed class TerminalScanCoordinator : IDisposable
 
     private async Task<AccessDecisionResponse> HandleScanAsync(AccessScanEvent scan)
     {
+        // ۱. اولویت با ثبت‌نام ۳مرحله‌ای (FingerprintEnrollmentCoordinator)
+        if (_enrollmentCoordinator is not null && _enrollmentCoordinator.IsEnrollmentInProgress)
+        {
+            var stepResult = await _enrollmentCoordinator.ProcessEnrollmentScanAsync(scan).ConfigureAwait(false);
+            if (stepResult is not null)
+            {
+                // اسکن مربوط به ثبت‌نام بود، پردازش شده - پاسخ پیش‌فرض بفرست
+                return new AccessDecisionResponse(true, 0, 0, 0, 0);
+            }
+        }
+
+        // ۲. ثبت‌نام تک‌مرحله‌ای قدیمی (CaptureNextEnrollmentScanAsync)
         TaskCompletionSource<AccessScanEvent>? enrollmentTcs = null;
         lock (_sync)
         {
@@ -142,6 +161,7 @@ public sealed class TerminalScanCoordinator : IDisposable
             return new AccessDecisionResponse(true, 0, 0, 0, 0);
         }
 
+        // ۳. پردازش معمولی ورود/خروج/کمد
         try
         {
             var outcome = await HandleScanManualOrSimulatedAsync(scan, CancellationToken.None).ConfigureAwait(false);

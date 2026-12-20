@@ -4,9 +4,11 @@ using System.Windows;
 using System.Windows.Interop;
 using ClubOS.Application.Services;
 using ClubOS.Core.Interfaces;
+using ClubOS.Core.Services;
 using ClubOS.Desktop.Services;
 using ClubOS.Hardware.Drivers;
 using ClubOS.Hardware.Options;
+using ClubOS.Hardware.Services;
 using ClubOS.Infrastructure.Persistence;
 using ClubOS.Infrastructure.Services;
 using ClubOS.Migration.Services;
@@ -49,6 +51,7 @@ public partial class MainWindow : Window
             await InitializeDatabaseSafelyAsync(provider, useDemoInMemory);
             var server = provider.GetRequiredService<EmbeddedMcpHttpServer>();
             server.TryStart();
+            provider.GetRequiredService<AutoBackupScheduler>().Start();
 
             var hwOpts = provider.GetRequiredService<HardwareRuntimeOptions>();
             var coordinator = provider.GetRequiredService<TerminalScanCoordinator>();
@@ -78,6 +81,7 @@ public partial class MainWindow : Window
         {
             provider.GetRequiredService<TerminalScanCoordinator>().Dispose();
             provider.GetRequiredService<ResilientAccessTerminalListener>().Dispose();
+            provider.GetRequiredService<AutoBackupScheduler>().Dispose();
             provider.GetRequiredService<EmbeddedMcpHttpServer>().Dispose();
         };
     }
@@ -157,7 +161,9 @@ public partial class MainWindow : Window
         services.AddSingleton<ClubOsMcpEngine>();
         services.AddSingleton<ClubOsWebApiRouter>();
         services.AddSingleton<EmbeddedMcpHttpServer>();
+        services.AddSingleton<AutoBackupScheduler>();
         services.AddSingleton<InAppAiAssistantService>();
+        services.AddSingleton<IBuzzerService, ClubOS.Core.Services.BuzzerPatternService>();
 
         services.AddWpfBlazorWebView();
         services.AddMudServices();
@@ -177,7 +183,9 @@ public partial class MainWindow : Window
         services.AddSingleton<ResilientAccessTerminalListener>();
         services.AddSingleton<IAccessReader>(sp => sp.GetRequiredService<ResilientAccessTerminalListener>());
         services.AddSingleton<TerminalScanCoordinator>();
+        services.AddSingleton<FingerprintEnrollmentCoordinator>();
         services.AddSingleton<HardwareAutoConnectService>();
+        services.AddSingleton<LiveBornaReadOnlyProbeService>();
         services.AddSingleton<IWebcamService, PlaceholderWebcamService>();
         if (useDemoInMemory)
         {
@@ -200,6 +208,7 @@ public partial class MainWindow : Window
         services.AddScoped<IReceptionService, ReceptionService>();
         services.AddScoped<IBrandSettingsService, BrandSettingsService>();
         services.AddScoped<IReportsService, ReportsService>();
+        services.AddScoped<UndoService>();
     }
 
     private static string? ResolveArgValue(string flag)

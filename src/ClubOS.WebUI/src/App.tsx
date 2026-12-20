@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import type { BootstrapData, LiveCheckInSheet, Locker, RouteKey, RuntimeModulesConfig } from './types/clubos';
 import { DEFAULT_MODULES_CONFIG, SKINS } from './types/clubos';
-import { apiGet, apiPost, faNum, fetchBootstrap, fetchRuntimeConfig } from './api/client';
+import { apiGet, apiPost, fetchBootstrap, fetchRuntimeConfig } from './api/client';
+import { UndoProvider, useUndo } from './context/UndoContext';
 import { SidebarDrawer } from './components/SidebarDrawer';
 import { TopBar } from './components/TopBar';
 import { CheckinModal } from './components/CheckinModal';
@@ -46,6 +47,7 @@ export const App: React.FC = () => {
   });
   const [menuOpen, setMenuOpen] = useState(false);
   const [selectedMemberId, setSelectedMemberId] = useState<number | null>(null);
+  const [autoOpenDossierMemberId, setAutoOpenDossierMemberId] = useState<number | null>(null);
   const [highlightLocker, setHighlightLocker] = useState<number | null>(null);
   const [liveSheet, setLiveSheet] = useState<LiveCheckInSheet | null>(null);
   const [toast, setToast] = useState<{ text: string; kind: 'ok' | 'err' } | null>(null);
@@ -136,24 +138,135 @@ export const App: React.FC = () => {
     );
   }
 
+  return (
+    <UndoProvider onRefresh={refresh} onNotify={showToast}>
+      <AppContent
+        data={data}
+        setData={setData}
+        refresh={refresh}
+        showToast={showToast}
+        connLost={connLost}
+        modulesConfig={modulesConfig}
+        route={route}
+        setRoute={setRoute}
+        settingsTab={settingsTab}
+        setSettingsTab={setSettingsTab}
+        menuOpen={menuOpen}
+        setMenuOpen={setMenuOpen}
+        selectedMemberId={selectedMemberId}
+        setSelectedMemberId={setSelectedMemberId}
+        autoOpenDossierMemberId={autoOpenDossierMemberId}
+        setAutoOpenDossierMemberId={setAutoOpenDossierMemberId}
+        highlightLocker={highlightLocker}
+        setHighlightLocker={setHighlightLocker}
+        liveSheet={liveSheet}
+        setLiveSheet={setLiveSheet}
+        busyLocker={busyLocker}
+        setBusyLocker={setBusyLocker}
+        syncingLockers={syncingLockers}
+        setSyncingLockers={setSyncingLockers}
+        toast={toast}
+      />
+    </UndoProvider>
+  );
+};
+
+const AppContent: React.FC<{
+  data: BootstrapData;
+  setData: React.Dispatch<React.SetStateAction<BootstrapData | null>>;
+  refresh: () => Promise<void>;
+  showToast: (text: string, kind?: 'ok' | 'err') => void;
+  connLost: boolean;
+  modulesConfig: RuntimeModulesConfig;
+  route: RouteKey;
+  setRoute: React.Dispatch<React.SetStateAction<RouteKey>>;
+  settingsTab: SettingsTabKey;
+  setSettingsTab: React.Dispatch<React.SetStateAction<SettingsTabKey>>;
+  menuOpen: boolean;
+  setMenuOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  selectedMemberId: number | null;
+  setSelectedMemberId: React.Dispatch<React.SetStateAction<number | null>>;
+  autoOpenDossierMemberId: number | null;
+  setAutoOpenDossierMemberId: React.Dispatch<React.SetStateAction<number | null>>;
+  highlightLocker: number | null;
+  setHighlightLocker: React.Dispatch<React.SetStateAction<number | null>>;
+  liveSheet: LiveCheckInSheet | null;
+  setLiveSheet: React.Dispatch<React.SetStateAction<LiveCheckInSheet | null>>;
+  busyLocker: number | null;
+  setBusyLocker: React.Dispatch<React.SetStateAction<number | null>>;
+  syncingLockers: boolean;
+  setSyncingLockers: React.Dispatch<React.SetStateAction<boolean>>;
+  toast: { text: string; kind: 'ok' | 'err' } | null;
+}> = ({
+  data,
+  setData,
+  refresh,
+  showToast,
+  connLost,
+  modulesConfig,
+  route,
+  setRoute,
+  settingsTab,
+  setSettingsTab,
+  menuOpen,
+  setMenuOpen,
+  selectedMemberId,
+  setSelectedMemberId,
+  autoOpenDossierMemberId,
+  setAutoOpenDossierMemberId,
+  highlightLocker,
+  setHighlightLocker,
+  liveSheet,
+  setLiveSheet,
+  busyLocker,
+  setBusyLocker,
+  syncingLockers,
+  setSyncingLockers,
+  toast,
+}) => {
+  const { pushUndo, syncFromBackend } = useUndo();
+
   const activeSkinMeta = SKINS.find((s) => s.key === data.settings.activeSkin) || SKINS[0];
   const occupiedCount = data.lockers.filter(
     (l) => l.status === 'Occupied' || l.status === 'Overdue'
   ).length;
 
-  const setSkin = async (skinKey: string) => {
+  const setSkin = async (skinKey: string, recordUndo = true) => {
+    const prevSkin = data.settings.activeSkin;
     document.documentElement.setAttribute('data-skin', skinKey);
     setData((prev) =>
       prev ? { ...prev, settings: { ...prev.settings, activeSkin: skinKey } } : prev
     );
     await apiPost('/api/settings', { skin: skinKey }).catch(() => {});
+    if (recordUndo && prevSkin && prevSkin !== skinKey) {
+      pushUndo({
+        label: `تغییر پوسته ظاهری به ${skinKey}`,
+        undo: async () => {
+          document.documentElement.setAttribute('data-skin', prevSkin);
+          setData((prev) =>
+            prev ? { ...prev, settings: { ...prev.settings, activeSkin: prevSkin } } : prev
+          );
+          await apiPost('/api/settings', { skin: prevSkin }).catch(() => {});
+        },
+      });
+    }
     showToast(`پوسته ظاهری به ${skinKey} تغییر یافت`);
   };
 
-  const saveDensity = async (compact: boolean) => {
+  const saveDensity = async (compact: boolean, recordUndo = true) => {
+    const prevSize = data.settings.lockerSize;
     const lockerSize = compact ? 'compact' : 'standard';
     setData((prev) => (prev ? { ...prev, settings: { ...prev.settings, lockerSize } } : prev));
     await apiPost('/api/settings', { lockerSize }).catch(() => {});
+    if (recordUndo && prevSize !== lockerSize) {
+      pushUndo({
+        label: compact ? 'تغییر نمای کمدها به فشرده' : 'تغییر نمای کمدها به استاندارد',
+        undo: async () => {
+          setData((prev) => (prev ? { ...prev, settings: { ...prev.settings, lockerSize: prevSize } } : prev));
+          await apiPost('/api/settings', { lockerSize: prevSize }).catch(() => {});
+        },
+      });
+    }
   };
 
   const toggleTheme = () =>
@@ -193,60 +306,6 @@ export const App: React.FC = () => {
     refresh();
   };
 
-  const openTestSimulation = (mode: 'allowed' | 'blocked') => {
-    const nowFa = new Date().toLocaleTimeString('fa-IR', { hour12: false });
-    if (mode === 'allowed') {
-      const m = data.members.find((x) => x.status === 'Active') || data.members[0];
-      const freeLocker = data.lockers.find((l) => l.status === 'Available')?.number ?? 12;
-      setLiveSheet({
-        isAllowed: true,
-        isGraceActive: false,
-        actionType: 'checkin',
-        memberId: m?.id ?? null,
-        memberCode: m?.memberCode || 'M-01042',
-        fullName: m?.fullName || 'امیرحسین کریمی',
-        phoneNumber: m?.phone || '09123456789',
-        fingerprintSlotId: 42,
-        terminalName: 'ترمینال ورودی (.۱۰۱)',
-        planTitle: m?.planName || 'بدنسازی هر روز',
-        remainingSessions: m ? m.sessionsRemaining : 18,
-        totalSessions: m ? m.sessionsTotal : 26,
-        subscriptionEndJalali: m?.expiryShamsi || '۱۴۰۵/۱۰/۲۰',
-        debtToman: m ? m.debtAmount : 0,
-        hasInsurance: m ? m.hasInsurance : true,
-        assignedLockerNumber: freeLocker,
-        scannedAt: nowFa,
-        totalGraceDaysHistory: m ? m.graceDaysUsed : 0,
-        statusHeadline: `ورود مجاز • کمد ${faNum(freeLocker)} باز شد`,
-        autoDismissSeconds: 6,
-      });
-    } else {
-      const m = data.members.find((x) => x.status === 'Expired') || data.members[0];
-      setLiveSheet({
-        isAllowed: false,
-        isGraceActive: false,
-        actionType: 'blocked',
-        memberId: m?.id ?? null,
-        memberCode: m?.memberCode || 'M-01108',
-        fullName: m?.fullName || 'سعید رضایی',
-        phoneNumber: m?.phone || '09352204411',
-        fingerprintSlotId: 108,
-        terminalName: 'ترمینال ورودی (.۱۰۱)',
-        planTitle: m?.planName || 'بدنسازی ۳ روز در هفته',
-        remainingSessions: m ? m.sessionsRemaining : 0,
-        totalSessions: m ? m.sessionsTotal : 12,
-        subscriptionEndJalali: m?.expiryShamsi || '۱۴۰۵/۰۹/۲۰',
-        debtToman: m ? m.debtAmount : 1500000,
-        hasInsurance: m ? m.hasInsurance : false,
-        assignedLockerNumber: null,
-        scannedAt: nowFa,
-        totalGraceDaysHistory: m ? m.graceDaysUsed : 1,
-        statusHeadline: 'ورود مسدود — شهریه یا جلسات به پایان رسیده است',
-        autoDismissSeconds: 6,
-      });
-    }
-  };
-
   const toggleCheckin = async (l: Locker, memberId?: number) => {
     if (busyLocker === l.number) return;
     setBusyLocker(l.number);
@@ -270,6 +329,7 @@ export const App: React.FC = () => {
       setBusyLocker(null);
     }
     refresh();
+    void syncFromBackend();
   };
 
   const toggleEnable = async (num: number) => {
@@ -284,6 +344,7 @@ export const App: React.FC = () => {
       setBusyLocker(null);
     }
     refresh();
+    void syncFromBackend();
   };
 
   const exportCsv = () => {
@@ -341,8 +402,9 @@ export const App: React.FC = () => {
           setRoute('dashboard');
           setTimeout(() => setHighlightLocker(null), 3000);
         }}
-        onTestPopup={openTestSimulation}
         onNavigate={setRoute}
+        onNotify={showToast}
+        onRefresh={refresh}
       />
 
       {/* 100% Width Workspace */}
@@ -378,12 +440,15 @@ export const App: React.FC = () => {
                 onToggleCheckin={toggleCheckin}
                 onToggleEnable={toggleEnable}
                 onSaveDensity={saveDensity}
+                onNotify={showToast}
               />
             )}
             {route === 'members' && (
               <MembersPage
                 data={data}
                 selectedMemberId={selectedMemberId}
+                autoOpenDossierMemberId={autoOpenDossierMemberId}
+                onDossierAutoOpened={() => setAutoOpenDossierMemberId(null)}
                 onSelectMember={setSelectedMemberId}
                 onNavigate={setRoute}
                 onRenew={async (id) => {
@@ -394,6 +459,7 @@ export const App: React.FC = () => {
                     showToast(e?.message || 'خطا در تمدید اشتراک');
                   }
                   await refresh();
+                  void syncFromBackend();
                 }}
                 onReserveLocker={async (id, lockerNumber) => {
                   try {
@@ -405,6 +471,7 @@ export const App: React.FC = () => {
                     showToast(e?.message || 'خطا در ثبت رزرو');
                   }
                   await refresh();
+                  void syncFromBackend();
                 }}
                 onUnreserveLocker={async (id) => {
                   try {
@@ -414,6 +481,7 @@ export const App: React.FC = () => {
                     showToast(e?.message || 'خطا در لغو رزرو');
                   }
                   await refresh();
+                  void syncFromBackend();
                 }}
                 onToggleInsurance={async (id, hasInsurance) => {
                   try {
@@ -423,6 +491,7 @@ export const App: React.FC = () => {
                     showToast(e?.message || 'خطا در بروزرسانی بیمه');
                   }
                   await refresh();
+                  void syncFromBackend();
                 }}
                 onSettleDebt={async (id, amountToman) => {
                   try {
@@ -434,6 +503,7 @@ export const App: React.FC = () => {
                     showToast(e?.message || 'خطا در تسویه بدهی');
                   }
                   await refresh();
+                  void syncFromBackend();
                 }}
                 onGrantGrace={async (id, days) => {
                   try {
@@ -443,6 +513,7 @@ export const App: React.FC = () => {
                     showToast(e?.message || 'خطا در ثبت مهلت موقت', 'err');
                   }
                   await refresh();
+                  void syncFromBackend();
                 }}
                 onRefreshMemberData={refresh}
                 onNotify={showToast}
@@ -456,6 +527,7 @@ export const App: React.FC = () => {
                   const r = await apiPost('/api/members', payload);
                   showToast(r.message || 'عضو جدید ثبت شد');
                   await refresh();
+                  void syncFromBackend();
                   setRoute('members');
                 }}
               />
@@ -510,6 +582,7 @@ export const App: React.FC = () => {
         onOpenLocker={(lockerNum) => openRelay(lockerNum)}
         onViewMember={(id) => {
           setSelectedMemberId(id);
+          setAutoOpenDossierMemberId(id);
           setRoute('members');
         }}
         onGrantGrace={async (memberId, days) => {

@@ -15,6 +15,8 @@ import { SKINS } from '../types/clubos';
 import { apiGet, apiPost, faNum } from '../api/client';
 import { cn } from '../utils/cn';
 import { HardwareAutoConnectPanel } from '../components/HardwareAutoConnectPanel';
+import { BeepPatternPreview } from '../components/BeepPatternPreview';
+import { BuzzerFrameComparator } from '../components/BuzzerFrameComparator';
 
 export type SettingsTabKey = 'appearance' | 'hardware';
 
@@ -171,7 +173,11 @@ export const SettingsPage: React.FC<Props> = ({
       </div>
 
       {activeTab === 'hardware' ? (
-        <HardwareAutoConnectPanel onTestBoardRelay={onTestBoardRelay} onNotify={onNotify} />
+        <div className="flex flex-col gap-4">
+          <HardwareAutoConnectPanel onTestBoardRelay={onTestBoardRelay} onNotify={onNotify} />
+          <BeepPatternPreview />
+          <BuzzerFrameComparator onNotify={onNotify} />
+        </div>
       ) : (
         <>
       {/* Brand Identity Header */}

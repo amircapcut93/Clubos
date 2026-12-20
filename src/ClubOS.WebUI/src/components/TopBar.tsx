@@ -1,17 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import {
-  Menu,
-  Search,
-  Sun,
-  Moon,
-  UserPlus,
-  Radio,
-  ShieldCheck,
-  ShieldX,
-} from 'lucide-react';
+import { Menu, Search, Sun, Moon, UserPlus, Undo2 } from 'lucide-react';
 import type { Locker, Member, RouteKey } from '../types/clubos';
 import { NAV_ITEMS } from './SidebarDrawer';
+import { LiveTestControl } from './LiveTestControl';
+import { useUndo } from '../context/UndoContext';
 import { faNum, getTehranClock, getTehranShamsiDate, normFa } from '../api/client';
+import { fuzzyMatchMember } from '../utils/fuzzySearch';
 
 interface TopBarProps {
   route: RouteKey;
@@ -24,8 +18,9 @@ interface TopBarProps {
   onToggleTheme: () => void;
   onJumpMember: (id: number) => void;
   onJumpLocker: (num: number) => void;
-  onTestPopup: (mode: 'allowed' | 'blocked') => void;
   onNavigate: (r: RouteKey) => void;
+  onNotify?: (msg: string, kind?: 'ok' | 'err') => void;
+  onRefresh?: () => void;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -39,15 +34,16 @@ export const TopBar: React.FC<TopBarProps> = ({
   onToggleTheme,
   onJumpMember,
   onJumpLocker,
-  onTestPopup,
   onNavigate,
+  onNotify,
+  onRefresh,
 }) => {
   const [query, setQuery] = useState('');
   const [openSearch, setOpenSearch] = useState(false);
-  const [openSim, setOpenSim] = useState(false);
   const [clock, setClock] = useState(() => getTehranClock());
   const [todayDate] = useState(() => getTehranShamsiDate());
   const inputRef = useRef<HTMLInputElement>(null);
+  const { undoCount, maxHistory, canUndo, busy: undoBusy, entries: undoEntries, performUndo } = useUndo();
 
   const currentNav = NAV_ITEMS.find((n) => n.key === route) || NAV_ITEMS[0];
 
@@ -61,7 +57,6 @@ export const TopBar: React.FC<TopBarProps> = ({
       }
       if (e.key === 'Escape') {
         setOpenSearch(false);
-        setOpenSim(false);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -74,14 +69,10 @@ export const TopBar: React.FC<TopBarProps> = ({
   const nq = normFa(query);
   const hitMembers = nq
     ? members
-        .filter(
-          (m) =>
-            normFa(m.fullName).includes(nq) ||
-            normFa(m.phone).includes(nq) ||
-            String(m.id).includes(nq) ||
-            normFa(m.memberCode || '').includes(nq)
-        )
-        .slice(0, 4)
+        .map((m) => ({ member: m, match: fuzzyMatchMember(query, m) }))
+        .filter((x): x is { member: Member; match: NonNullable<typeof x.match> } => x.match !== null)
+        .sort((a, b) => b.match.score - a.match.score || a.member.id - b.member.id)
+        .slice(0, 6)
     : [];
   const hitLockers = nq
     ? lockers
@@ -155,7 +146,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                 <div className="text-[12px] text-club-muted py-3 text-center">موردی یافت نشد</div>
               ) : (
                 <div className="flex flex-col gap-1">
-                  {hitMembers.map((m) => (
+                  {hitMembers.map(({ member: m, match }) => (
                     <button
                       key={`m-${m.id}`}
                       type="button"
@@ -166,8 +157,15 @@ export const TopBar: React.FC<TopBarProps> = ({
                       }}
                       className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-club-surface2 text-[12px] transition-colors"
                     >
-                      <span className="font-extrabold">{m.fullName}</span>
-                      <span className="text-club-muted tnum text-[11px]">
+                      <span className="font-extrabold inline-flex items-center gap-1.5 min-w-0">
+                        <span className="truncate">{m.fullName}</span>
+                        {match.type === 'fuzzy' && (
+                          <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/35 text-amber-300 text-[9.5px] font-bold shrink-0 tnum">
+                            تقریبی {faNum(match.score)}٪
+                          </span>
+                        )}
+                      </span>
+                      <span className="text-club-muted tnum text-[11px] shrink-0">
                         کد {faNum(m.id)} • {m.phone}
                       </span>
                     </button>
@@ -197,7 +195,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           )}
         </div>
 
-        {/* Left: Live Status Indicator, Quick Check-In Simulator, New Member & Theme */}
+        {/* Left: Live Status Indicator, New Member & Theme */}
         <div className="flex items-center gap-2 shrink-0">
           <div className="hidden xl:flex items-center gap-2 px-3 h-9 rounded-xl bg-club-recessed border border-club-border text-[11px] font-bold text-club-muted tnum">
             <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]" />
@@ -206,44 +204,38 @@ export const TopBar: React.FC<TopBarProps> = ({
             <span className="text-club-text font-extrabold">{clock}</span>
           </div>
 
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => setOpenSim((v) => !v)}
-              title="شبیه‌ساز پاپ‌آپ تردد اثر انگشت"
-              className="h-9 px-2.5 rounded-xl bg-club-surface2 border border-club-border hover:border-club-primary/50 text-[11.5px] font-bold flex items-center gap-1.5 transition-colors"
-            >
-              <Radio className="w-3.5 h-3.5 text-club-primary" />
-              <span className="hidden md:inline">وضعیت تردد</span>
-            </button>
+          <LiveTestControl onNotify={onNotify} onRefresh={onRefresh} />
 
-            {openSim && (
-              <div className="absolute left-0 top-full mt-2 w-48 hw-panel p-1.5 z-50 flex flex-col gap-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    onTestPopup('allowed');
-                    setOpenSim(false);
-                  }}
-                  className="flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-emerald-500/10 text-emerald-400 text-[12px] font-bold"
-                >
-                  <ShieldCheck className="w-4 h-4" />
-                  <span>شبیه‌سازی ورود مجاز</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onTestPopup('blocked');
-                    setOpenSim(false);
-                  }}
-                  className="flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-rose-500/10 text-rose-400 text-[12px] font-bold"
-                >
-                  <ShieldX className="w-4 h-4" />
-                  <span>شبیه‌سازی ورود منقضی</span>
-                </button>
-              </div>
-            )}
-          </div>
+          <button
+            type="button"
+            data-undo-btn
+            disabled={!canUndo || undoBusy}
+            onClick={() => void performUndo()}
+            title={
+              canUndo
+                ? `بازگردانی آخرین عملیات (Ctrl+Z): ${undoEntries[0]?.label || ''} — ${faNum(undoCount)} از ${faNum(maxHistory)}`
+                : `عملیاتی برای بازگردانی نیست (Ctrl+Z • سقف ${faNum(maxHistory)} عملیات)`
+            }
+            aria-label="بازگردانی آخرین عملیات با Ctrl+Z"
+            className={`relative h-9 px-2.5 rounded-xl border text-[11px] font-extrabold inline-flex items-center gap-1.5 transition-colors ${
+              canUndo && !undoBusy
+                ? 'bg-club-surface2 border-club-primary/45 text-club-text hover:border-club-primary hover:bg-club-primary/10'
+                : 'bg-club-recessed border-club-border text-club-muted opacity-65 cursor-not-allowed'
+            }`}
+          >
+            <Undo2 className={`w-3.5 h-3.5 ${canUndo ? 'text-club-primary' : ''} ${undoBusy ? 'animate-pulse' : ''}`} />
+            <span className="hidden md:inline">بازگردانی</span>
+            <span
+              data-undo-count
+              className={`min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-black tnum inline-flex items-center justify-center ${
+                canUndo
+                  ? 'bg-club-primary text-slate-950'
+                  : 'bg-club-surface2 text-club-muted border border-club-border'
+              }`}
+            >
+              {faNum(undoCount)}
+            </span>
+          </button>
 
           {showNewMemberShortcut && (
             <button

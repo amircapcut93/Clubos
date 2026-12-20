@@ -408,7 +408,8 @@ public sealed class HardwareAutoConnectService
             DefaultLockerOpenDurationMs = Math.Clamp(req.OpenDurationSeconds, 3, 120) * 1000,
             AccessTerminal101Port = Math.Clamp(req.Port101, 1024, 65535),
             AccessTerminal102Port = Math.Clamp(req.Port102, 1024, 65535),
-            EnableBackgroundTerminalListeners = true
+            EnableBackgroundTerminalListeners = true,
+            UseCustomBuzzerFrames = _hwOptions.UseCustomBuzzerFrames
         };
 
         _hwOptions.ApplyFrom(nextOpts);
@@ -529,7 +530,8 @@ public sealed class HardwareAutoConnectService
                 DefaultLockerOpenDurationMs = opts.DefaultLockerOpenDurationMs,
                 AccessTerminal101Port = opts.AccessTerminal101Port,
                 AccessTerminal102Port = opts.AccessTerminal102Port,
-                EnableBackgroundTerminalListeners = opts.EnableBackgroundTerminalListeners
+                EnableBackgroundTerminalListeners = opts.EnableBackgroundTerminalListeners,
+                UseCustomBuzzerFrames = opts.UseCustomBuzzerFrames
             }
         };
 

@@ -93,7 +93,7 @@ public sealed class SqlBackupService : IBackupService
         entity.AutoBackupEnabled = policy.AutoBackupEnabled;
         entity.AutoBackupHour = Math.Clamp(policy.AutoBackupHour, 0, 23);
         entity.PrimaryDirectory = string.IsNullOrWhiteSpace(policy.PrimaryDirectory)
-            ? @"C:\Users\alpha\OpenBot\Shared\ClubOS\backups"
+            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ClubOS", "backups")
             : policy.PrimaryDirectory.Trim();
         entity.SecondaryMirrorDirectory = string.IsNullOrWhiteSpace(policy.SecondaryMirrorDirectory)
             ? null
@@ -164,13 +164,15 @@ public sealed class SqlBackupService : IBackupService
             var hashFile = fullPath + ".sha256";
             await File.WriteAllTextAsync(hashFile, $"{sha256}  {fileName}{Environment.NewLine}", cancellationToken).ConfigureAwait(false);
 
+            // Q19: Encrypt off-machine mirror backup with AES-256 (.bak.enc) + SHA-256 manifest
             string? copiedMirrorPath = null;
             if (!string.IsNullOrWhiteSpace(mirrorDir) && !string.Equals(Path.GetFullPath(mirrorDir), Path.GetFullPath(primaryDir), StringComparison.OrdinalIgnoreCase))
             {
                 Directory.CreateDirectory(mirrorDir);
-                copiedMirrorPath = Path.Combine(mirrorDir, fileName);
-                File.Copy(fullPath, copiedMirrorPath, overwrite: true);
-                File.Copy(hashFile, copiedMirrorPath + ".sha256", overwrite: true);
+                copiedMirrorPath = Path.Combine(mirrorDir, fileName + ".enc");
+                await EncryptBackupFileAsync(fullPath, copiedMirrorPath, cancellationToken).ConfigureAwait(false);
+                var encSha = await ComputeSha256Async(copiedMirrorPath, cancellationToken).ConfigureAwait(false);
+                await File.WriteAllTextAsync(copiedMirrorPath + ".sha256", $"{encSha}  {fileName}.enc{Environment.NewLine}", cancellationToken).ConfigureAwait(false);
                 PruneOldBackups(mirrorDir, dbName, keepCount);
             }
 
@@ -304,6 +306,111 @@ public sealed class SqlBackupService : IBackupService
         }
 
         return pruned;
+    }
+
+    private static async Task EncryptBackupFileAsync(string sourcePath, string destinationPath, CancellationToken cancellationToken)
+    {
+        var keyDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ClubOS");
+        Directory.CreateDirectory(keyDir);
+        var keyPath = Path.Combine(keyDir, "backup-mirror.key");
+
+        byte[] keyBytes;
+        var envPass = Environment.GetEnvironmentVariable("CLUBOS_BACKUP_PASSPHRASE");
+        if (!string.IsNullOrWhiteSpace(envPass))
+        {
+            keyBytes = SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(envPass));
+        }
+        else if (File.Exists(keyPath))
+        {
+            keyBytes = Convert.FromBase64String((await File.ReadAllTextAsync(keyPath, cancellationToken).ConfigureAwait(false)).Trim());
+        }
+        else
+        {
+            keyBytes = RandomNumberGenerator.GetBytes(32);
+            await File.WriteAllTextAsync(keyPath, Convert.ToBase64String(keyBytes), cancellationToken).ConfigureAwait(false);
+        }
+
+        using var aes = Aes.Create();
+        aes.KeySize = 256;
+        aes.Key = keyBytes;
+        aes.GenerateIV();
+
+        await using var input = File.OpenRead(sourcePath);
+        await using var output = File.Create(destinationPath);
+        // Header magic "CLUBOSENC1" (10 bytes) + 16-byte IV
+        var magic = System.Text.Encoding.ASCII.GetBytes("CLUBOSENC1");
+        await output.WriteAsync(magic, cancellationToken).ConfigureAwait(false);
+        await output.WriteAsync(aes.IV, cancellationToken).ConfigureAwait(false);
+
+        await using var crypto = new CryptoStream(output, aes.CreateEncryptor(), CryptoStreamMode.Write);
+        await input.CopyToAsync(crypto, cancellationToken).ConfigureAwait(false);
+        await crypto.FlushFinalBlockAsync(cancellationToken).ConfigureAwait(false);
+    }
+}
+
+/// <summary>
+/// Q19: Background scheduler that runs verified + encrypted mirror backups once per day
+/// at the configured Tehran hour (AutoBackupHour).
+/// </summary>
+public sealed class AutoBackupScheduler : IDisposable
+{
+    private readonly IBackupService _backupService;
+    private CancellationTokenSource? _cts;
+    private Task? _loopTask;
+
+    public AutoBackupScheduler(IBackupService backupService)
+    {
+        _backupService = backupService;
+    }
+
+    public void Start()
+    {
+        if (_cts is not null) return;
+        _cts = new CancellationTokenSource();
+        _loopTask = Task.Run(() => RunLoopAsync(_cts.Token));
+    }
+
+    private async Task RunLoopAsync(CancellationToken ct)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(15));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(ct).ConfigureAwait(false))
+            {
+                try
+                {
+                    var policy = await _backupService.GetPolicyAsync(ct).ConfigureAwait(false);
+                    if (!policy.AutoBackupEnabled) continue;
+
+                    var tehranNow = ClubOS.Core.Utilities.PersianDateHelper.TehranNow;
+                    if (tehranNow.Hour < policy.AutoBackupHour) continue;
+
+                    var alreadyRanToday = policy.LastAutoBackupUtc.HasValue &&
+                        ClubOS.Core.Utilities.PersianDateHelper.ToTehranTime(policy.LastAutoBackupUtc.Value).Date == tehranNow.Date;
+                    if (alreadyRanToday) continue;
+
+                    await _backupService.CreateVerifiedBackupAsync(
+                        policy.PrimaryDirectory,
+                        policy.SecondaryMirrorDirectory,
+                        policy.RetentionCount,
+                        ct).ConfigureAwait(false);
+                }
+                catch
+                {
+                    // Never crash background loop on transient I/O errors; next tick retries.
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    public void Dispose()
+    {
+        try { _cts?.Cancel(); } catch { }
+        _cts?.Dispose();
+        _cts = null;
     }
 }
 

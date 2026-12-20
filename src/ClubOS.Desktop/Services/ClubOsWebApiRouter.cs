@@ -25,6 +25,10 @@ public sealed class ClubOsWebApiRouter
     private readonly UiLayoutService _layoutService;
     private readonly InAppAiAssistantService _aiService;
     private readonly ClubOsMcpEngine _mcpEngine;
+    private readonly FingerprintEnrollmentSessionService _enrollmentSessions;
+    // Q08: Active shift operator state (name + role, no PIN required in Phase 2)
+    private string _activeOperatorName = "پذیرش شیفت";
+    private string _activeOperatorRole = "reception";
 
     public ClubOsWebApiRouter(
         IServiceScopeFactory scopeFactory,
@@ -36,6 +40,7 @@ public sealed class ClubOsWebApiRouter
         _layoutService = layoutService;
         _aiService = aiService;
         _mcpEngine = mcpEngine;
+        _enrollmentSessions = new FingerprintEnrollmentSessionService(scopeFactory);
     }
 
     public async Task<(int StatusCode, string Json)> HandleAsync(
@@ -117,13 +122,15 @@ public sealed class ClubOsWebApiRouter
                         memberId = t.AssignedMemberId,
                         memberName = t.AssignedMemberName ?? string.Empty,
                         reservedFor = t.ReservedForMemberName ?? string.Empty,
+                         enteredAtUtc = t.EnteredAtUtc.HasValue ? PersianDateHelper.ToUtcIso(t.EnteredAtUtc.Value) : null,
+                         exitedAtUtc = t.ExitedAtUtc.HasValue ? PersianDateHelper.ToUtcIso(t.ExitedAtUtc.Value) : null,
                         enteredAt = t.EnteredAtUtc.HasValue
-                            ? PersianDateHelper.ToPersianDigits(PersianDateHelper.ToTehranTime(t.EnteredAtUtc.Value).ToString("HH:mm"))
+                            ? PersianDateHelper.ToPersianDigits(PersianDateHelper.ToClockLabel(t.EnteredAtUtc.Value))
                             : "—",
                         exitedAt = t.State is LockerState.Occupied or LockerState.Overdue
                             ? "حاضر"
                             : (t.ExitedAtUtc.HasValue
-                                ? PersianDateHelper.ToPersianDigits(PersianDateHelper.ToTehranTime(t.ExitedAtUtc.Value).ToString("HH:mm"))
+                                ? PersianDateHelper.ToPersianDigits(t.EnteredAtUtc.HasValue ? PersianDateHelper.ToExitLabel(t.EnteredAtUtc.Value, t.ExitedAtUtc.Value) : PersianDateHelper.ToClockLabel(t.ExitedAtUtc.Value))
                                 : "—")
                     }),
                     members = members.Select(m =>
@@ -194,6 +201,7 @@ public sealed class ClubOsWebApiRouter
                 var treatAsDiscount = GetBool(obj, "treatRemainderAsDiscount", GetBool(obj, "treatDiffAsDiscount", false));
                 var fpCount = (int)Math.Clamp(GetLong(obj, "fingerprintsCount", GetLong(obj, "fingerprints", 0)), 0, 3);
                 var fps = new List<FingerprintEnrollmentInput>();
+                var committedSessionIds = new List<string>();
                 string[] fpLabels = ["شست راست", "اشاره راست", "اشاره چپ"];
 
                 if (obj is not null && obj.TryGetPropertyValue("fingerprints", out var fpNode) && fpNode is JsonArray fpArr && fpArr.Count > 0)
@@ -201,11 +209,51 @@ public sealed class ClubOsWebApiRouter
                     foreach (var item in fpArr)
                     {
                         if (item is not JsonObject fObj) continue;
-                        var slot = (int)Math.Clamp(GetLong(fObj, "slotIndex", 0), 1, 3);
+                        var enrollmentSessionId = GetStr(fObj, "enrollmentSessionId", string.Empty).Trim();
+                        if (!string.IsNullOrWhiteSpace(enrollmentSessionId))
+                        {
+                            if (!_enrollmentSessions.TryResolveCompletedTemplate(
+                                enrollmentSessionId,
+                                out var sessTpl,
+                                out var sessTid,
+                                out var sessSlot,
+                                out var sessLabel,
+                                out var sessErr))
+                            {
+                                return (400, JsonSerializer.Serialize(new { ok = false, message = sessErr ?? "جلسه ثبت ۳مرحله‌ای اثرانگشت نامعتبر است." }, JsonOpts));
+                            }
+
+                            var explicitSlot = (int)GetLong(fObj, "slotIndex", 0);
+                            var slotVal = explicitSlot is >= 1 and <= 3 ? explicitSlot : sessSlot;
+                            var lblVal = GetStr(fObj, "fingerLabel", sessLabel);
+                            fps.Add(new FingerprintEnrollmentInput(slotVal, lblVal, sessTid, sessTpl));
+                            committedSessionIds.Add(enrollmentSessionId);
+                            continue;
+                        }
+
+                        var slot = (int)Math.Clamp(GetLong(fObj, "slotIndex", 1), 1, 3);
                         var lbl = GetStr(fObj, "fingerLabel", fpLabels[slot - 1]);
                         var tid = (int)GetLong(fObj, "terminalFingerprintId", 0);
-                        var tpl = new byte[498];
-                        Random.Shared.NextBytes(tpl);
+                        byte[] tpl;
+                        var tplB64 = GetStr(fObj, "templateBase64", string.Empty).Trim();
+                        if (!string.IsNullOrWhiteSpace(tplB64))
+                        {
+                            try
+                            {
+                                tpl = Convert.FromBase64String(tplB64);
+                                if (tpl.Length != FingerprintEnrollmentSessionService.BornaTemplateLengthBytes)
+                                    return (400, """{"ok":false,"message":"اندازه قالب اثرانگشت باید دقیقاً ۴۹۸ بایت باشد."}""");
+                            }
+                            catch (FormatException)
+                            {
+                                return (400, """{"ok":false,"message":"فرمت قالب Base64 نامعتبر است."}""");
+                            }
+                        }
+                        else
+                        {
+                            tpl = new byte[FingerprintEnrollmentSessionService.BornaTemplateLengthBytes];
+                            Random.Shared.NextBytes(tpl);
+                        }
                         fps.Add(new FingerprintEnrollmentInput(slot, lbl, tid > 0 ? tid : null, tpl));
                     }
                 }
@@ -213,7 +261,7 @@ public sealed class ClubOsWebApiRouter
                 {
                     for (var i = 0; i < fpCount; i++)
                     {
-                        var tpl = new byte[498];
+                        var tpl = new byte[FingerprintEnrollmentSessionService.BornaTemplateLengthBytes];
                         Random.Shared.NextBytes(tpl);
                         fps.Add(new FingerprintEnrollmentInput(i + 1, fpLabels[i], null, tpl));
                     }
@@ -225,6 +273,11 @@ public sealed class ClubOsWebApiRouter
                     string.IsNullOrWhiteSpace(nationalCode) ? null : nationalCode,
                     null, gender, null, fps, hasInsurance,
                     hasInsurance ? PersianDateHelper.TehranToday : null), ct).ConfigureAwait(false);
+
+                foreach (var sid in committedSessionIds)
+                {
+                    _enrollmentSessions.MarkCommittedForNewMember(sid, created.Id);
+                }
 
                 var plans = await reception.GetMembershipPlansAsync(ct).ConfigureAwait(false);
                 var chosenPlan = plans.FirstOrDefault(p => planName.Contains("۳ روز") ? p.Title.Contains("۳ روز") : p.Title.Contains("هر روز"))
@@ -248,6 +301,82 @@ public sealed class ClubOsWebApiRouter
                     ok = true,
                     id = created.Id,
                     message = $"عضو {created.FullName} با موفقیت در SQL Server ثبت شد."
+                }, JsonOpts));
+            }
+
+            // GET /api/lockers/long-occupied?hours=8
+            if (method == "GET" && string.Equals(path, "/api/lockers/long-occupied", StringComparison.OrdinalIgnoreCase))
+            {
+                var hoursRaw = ParseQueryParam(queryString, "hours");
+                var hours = int.TryParse(hoursRaw, out var parsedHours) ? Math.Clamp(parsedHours, 1, 720) : 8;
+                var items = await reception.GetLongOccupiedLockersAsync(hours, ct).ConfigureAwait(false);
+                var tehranToday = PersianDateHelper.TehranToday;
+
+                return (200, JsonSerializer.Serialize(new
+                {
+                    ok = true,
+                    hours,
+                    count = items.Count,
+                    lockers = items.Select(x =>
+                    {
+                        var enteredTehran = PersianDateHelper.ToTehranTime(x.EnteredAtUtc);
+                        var enteredLabel = enteredTehran.Date == tehranToday
+                            ? enteredTehran.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture)
+                            : PersianDateHelper.ToPersianDateTime(enteredTehran);
+                        return new
+                        {
+                            lockerId = x.LockerId,
+                            number = x.LockerNumber,
+                            boardIp = x.BoardIp,
+                            port = x.BoardPortZeroBased + 1,
+                            memberId = x.AssignedMemberId,
+                            memberName = x.AssignedMemberName,
+                            enteredAt = PersianDateHelper.ToPersianDigits(enteredLabel),
+                            enteredAtUtc = PersianDateHelper.ToUtcIso(x.EnteredAtUtc),
+                            hoursOccupied = x.HoursOccupied,
+                            isOverdue = x.IsOverdue
+                        };
+                    })
+                }, JsonOpts));
+            }
+
+            // POST /api/lockers/long-occupied/close
+            if (method == "POST" && string.Equals(path, "/api/lockers/long-occupied/close", StringComparison.OrdinalIgnoreCase))
+            {
+                var obj = ParseObj(body);
+                var hours = (int)Math.Clamp(GetLong(obj, "hours", 8), 1, 720);
+                var reason = GetStr(obj, "reason", "LongOccupiedAutoRelease");
+                List<int>? lockerNumbers = null;
+                if (obj is not null && obj.TryGetPropertyValue("lockerNumbers", out var numsNode) && numsNode is JsonArray numsArr)
+                {
+                    lockerNumbers = new List<int>();
+                    foreach (var n in numsArr)
+                    {
+                        if (n is not null && int.TryParse(n.ToString(), out var parsedNum) && parsedNum > 0)
+                        {
+                            lockerNumbers.Add(parsedNum);
+                        }
+                    }
+                }
+
+                var result = await reception.CloseLongOccupiedLockersAsync(lockerNumbers, hours, reason, ct).ConfigureAwait(false);
+                var closedCount = result.ClosedLockerNumbers.Count;
+                var failedCount = result.Failed.Count;
+                var msg = closedCount > 0 && failedCount == 0
+                    ? $"{closedCount} کمد طولانی‌مدت‌پر آزاد شد."
+                    : (closedCount > 0 && failedCount > 0
+                        ? $"{closedCount} کمد آزاد شد؛ {failedCount} کمد آزاد نشد."
+                        : (failedCount > 0
+                            ? $"هیچ کمدی آزاد نشد: {result.Failed[0].Reason}"
+                            : $"کمدی با سابقه بیش از {hours} ساعت برای آزادسازی یافت نشد."));
+
+                return (200, JsonSerializer.Serialize(new
+                {
+                    ok = true,
+                    hours,
+                    closed = result.ClosedLockerNumbers,
+                    failed = result.Failed.Select(f => new { number = f.LockerNumber, reason = f.Reason }),
+                    message = msg
                 }, JsonOpts));
             }
 
@@ -351,6 +480,98 @@ public sealed class ClubOsWebApiRouter
                 }
             }
 
+            // GET /api/members/search?q=...&limit=50 (Ranked Persian fuzzy search)
+            if (method == "GET" && path == "/api/members/search")
+            {
+                var q = ParseQueryParam(queryString, "q") ?? string.Empty;
+                var limit = int.TryParse(ParseQueryParam(queryString, "limit"), out var lim)
+                    ? Math.Clamp(lim, 1, 500)
+                    : 50;
+
+                var matched = await reception.SearchMembersAsync(q, limit, ct).ConfigureAwait(false);
+                var matchedIds = matched.Select(m => m.Id).ToList();
+                var dbFactorySearch = scope.ServiceProvider.GetRequiredService<IDbContextFactory<ClubOsDbContext>>();
+                Dictionary<int, List<int>> fpIdsMap = new();
+                Dictionary<int, (string FirstName, string LastName, string? NationalCode)> memberMeta = new();
+
+                if (matchedIds.Count > 0)
+                {
+                    await using var roDb = await dbFactorySearch.CreateDbContextAsync(ct).ConfigureAwait(false);
+                    var fpRows = await roDb.MemberFingerprints
+                        .AsNoTracking()
+                        .Where(f => matchedIds.Contains(f.MemberId))
+                        .OrderBy(f => f.SlotIndex)
+                        .Select(f => new { f.MemberId, f.TerminalFingerprintId })
+                        .ToListAsync(ct)
+                        .ConfigureAwait(false);
+                    fpIdsMap = fpRows
+                        .GroupBy(x => x.MemberId)
+                        .ToDictionary(
+                            g => g.Key,
+                            g => g.Where(x => x.TerminalFingerprintId.HasValue).Select(x => x.TerminalFingerprintId!.Value).ToList());
+
+                    var metaRows = await roDb.Members
+                        .AsNoTracking()
+                        .Where(m => matchedIds.Contains(m.Id))
+                        .Select(m => new { m.Id, m.FirstName, m.LastName, m.NationalCode })
+                        .ToListAsync(ct)
+                        .ConfigureAwait(false);
+                    memberMeta = metaRows.ToDictionary(x => x.Id, x => (x.FirstName, x.LastName, x.NationalCode));
+                }
+
+                var results = matched.Select(m =>
+                {
+                    var fpIds = fpIdsMap.TryGetValue(m.Id, out var ids) ? ids : new List<int>();
+                    var meta = memberMeta.TryGetValue(m.Id, out var mv) ? mv : (m.FullName, string.Empty, (string?)null);
+                    var scoreInfo = PersianFuzzyMatcher.ScoreMember(
+                        q, meta.Item1, meta.Item2, m.MemberCode, m.PhoneNumber, m.CardNumber, meta.Item3, fpIds);
+
+                    var insExp = PersianDateHelper.GetInsuranceExpiryDate(m.InsuranceStartDate);
+                    var insValid = PersianDateHelper.IsInsuranceValid(m.HasInsurance, m.InsuranceStartDate);
+                    var statusStr = m.IsSubscriptionExpired && !m.HasActiveGraceExtension
+                        ? "expired"
+                        : ((m.HasActiveGraceExtension || m.RemainingSessions <= 3) ? "expiring" : "active");
+
+                    return new
+                    {
+                        id = m.Id,
+                        memberCode = m.MemberCode,
+                        fullName = m.FullName,
+                        phone = m.PhoneNumber ?? string.Empty,
+                        gender = m.Gender == Gender.Female ? "خانم" : "آقا",
+                        planName = string.IsNullOrWhiteSpace(m.ActivePlanTitle) ? "بدون اشتراک" : m.ActivePlanTitle,
+                        sessionsLeft = m.RemainingSessions,
+                        sessionsTotal = m.TotalSessions > 0 ? m.TotalSessions : (m.RemainingSessions > 12 ? 26 : 12),
+                        expiryShamsi = m.SubscriptionEndDate.HasValue
+                            ? PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDate(m.SubscriptionEndDate.Value))
+                            : "بدون اشتراک",
+                        status = statusStr,
+                        hasInsurance = insValid,
+                        insuranceExpiry = insExp.HasValue
+                            ? PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDate(insExp.Value))
+                            : string.Empty,
+                        paidToman = m.TotalPaidIrr / 10,
+                        debtToman = m.DebtAmountIrr / 10,
+                        discountToman = m.TotalDiscountIrr / 10,
+                        graceDays = m.TotalGraceDaysTaken,
+                        fingerprints = m.FingerprintsCount,
+                        fingerprintIds = fpIds,
+                        cardNumber = m.CardNumber ?? string.Empty,
+                        reservedLocker = m.ReservedLockerNumber,
+                        matchScore = scoreInfo.Score,
+                        matchType = scoreInfo.MatchType
+                    };
+                });
+
+                return (200, JsonSerializer.Serialize(new
+                {
+                    ok = true,
+                    query = q,
+                    count = matched.Count,
+                    members = results
+                }, JsonOpts));
+            }
+
             // GET /api/members/{id}/file
             if (method == "GET" && path.StartsWith("/api/members/", StringComparison.OrdinalIgnoreCase))
             {
@@ -404,7 +625,121 @@ public sealed class ClubOsWebApiRouter
                             a.LockerNumber,
                             enteredAt = PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDateTime(PersianDateHelper.ToTehranTime(a.EnteredAtUtc))),
                             exitedAt = a.ExitedAtUtc.HasValue
-                                ? PersianDateHelper.ToPersianDigits(PersianDateHelper.ToTehranTime(a.ExitedAtUtc.Value).ToString("HH:mm"))
+                                ? PersianDateHelper.ToPersianDigits(PersianDateHelper.ToExitLabel(a.EnteredAtUtc, a.ExitedAtUtc.Value))
+                                : "حاضر"
+                        })
+                    }, JsonOpts));
+                }
+
+                // GET /api/members/{id}/report
+                if (segs.Length >= 2 && int.TryParse(segs[0], out var reportMemberId) && segs[1].Equals("report", StringComparison.OrdinalIgnoreCase))
+                {
+                    var allowSample = string.Equals(ParseQueryParam(queryString, "sample"), "true", StringComparison.OrdinalIgnoreCase);
+                    if (reportMemberId <= 0 && !allowSample)
+                        return (400, """{"ok":false,"message":"شناسه عضو برای گزارش فردی نامعتبر است."}""");
+
+                    var rep = await reports.GetMemberGraphicalReportAsync(reportMemberId, ct).ConfigureAwait(false);
+                    if (rep is null) return (404, """{"ok":false,"message":"عضو یافت نشد."}""");
+
+                    var latestSub = rep.Subscriptions.FirstOrDefault();
+                    var totalSess = latestSub?.TotalSessions ?? 0;
+                    var remSess = latestSub is null ? 0 : Math.Max(0, Math.Min(totalSess, latestSub.RemainingSessions));
+                    var usedSess = Math.Max(0, totalSess - remSess);
+                    var remPct = totalSess > 0 ? Math.Round(remSess * 100.0 / totalSess, 1) : 0.0;
+                    var insValid = PersianDateHelper.IsInsuranceValid(rep.HasInsurance, rep.InsuranceStartDate);
+                    var insExp = PersianDateHelper.GetInsuranceExpiryDate(rep.InsuranceStartDate);
+                    var paidToman = rep.TotalPaidIrr / 10;
+                    var discountToman = rep.TotalDiscountIrr / 10;
+                    var debtToman = rep.TotalDebtIrr / 10;
+
+                    return (200, JsonSerializer.Serialize(new
+                    {
+                        ok = true,
+                        memberId = rep.MemberId,
+                        isSamplePreview = rep.IsSamplePreview,
+                        fullName = rep.FullName,
+                        memberCode = rep.MemberCode,
+                        phoneNumber = rep.PhoneNumber ?? string.Empty,
+                        registeredAtJalali = PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDate(PersianDateHelper.ToTehranTime(rep.RegisteredAtUtc))),
+                        fingerprintsCount = rep.FingerprintsCount,
+                        reservedLockerNumber = rep.ReservedLockerNumber,
+                        hasInsurance = insValid,
+                        insuranceValid = insValid,
+                        insuranceExpiry = insExp.HasValue
+                            ? PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDate(insExp.Value))
+                            : string.Empty,
+                        currentStatusLabel = rep.CurrentStatusLabel,
+                        totalAttendances = rep.TotalAttendances,
+                        thisMonthAttendances = rep.ThisMonthAttendances,
+                        averageDurationMinutes = rep.AverageDurationMinutes,
+                        totalPaidToman = paidToman,
+                        totalDiscountToman = discountToman,
+                        totalDebtToman = debtToman,
+                        totalGraceDays = rep.TotalGraceDays,
+                        subscriptionsCount = rep.SubscriptionsCount,
+                        sessionBreakdown = new
+                        {
+                            planTitle = latestSub?.PlanTitle ?? "بدون اشتراک",
+                            total = totalSess,
+                            used = usedSess,
+                            remaining = remSess,
+                            remainingPercent = remPct
+                        },
+                        financeBreakdown = new[]
+                        {
+                            new { name = "پرداختی", value = paidToman, color = "#10b981" },
+                            new { name = "تخفیف", value = discountToman, color = "#38bdf8" },
+                            new { name = "بدهی", value = debtToman, color = "#f43f5e" }
+                        },
+                        monthlyAttendances = rep.MonthlyAttendances.Select(p => new
+                        {
+                            label = p.Label,
+                            value = (int)p.Value,
+                            formattedValue = p.FormattedValue
+                        }),
+                        weekdayPattern = rep.WeekdayPattern.Select(p => new
+                        {
+                            label = p.Label,
+                            value = (int)p.Value,
+                            formattedValue = p.FormattedValue
+                        }),
+                        lockerDistribution = (rep.LockerDistribution ?? Array.Empty<ChartPointDto>()).Select(p => new
+                        {
+                            label = p.Label,
+                            value = (int)p.Value,
+                            formattedValue = p.FormattedValue
+                        }),
+                        subscriptions = rep.Subscriptions.Select(s => new
+                        {
+                            s.Id,
+                            s.PlanTitle,
+                            startJalali = PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDate(s.StartDate)),
+                            endJalali = PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDate(s.EndDate)),
+                            s.TotalSessions,
+                            s.UsedSessions,
+                            s.RemainingSessions,
+                            paidToman = s.PaidAmountIrr / 10,
+                            discountToman = s.DiscountIrr / 10,
+                            debtToman = s.DebtAmountIrr / 10,
+                            status = s.Status.ToString()
+                        }),
+                        graceExtensions = rep.GraceExtensions.Select(g => new
+                        {
+                            g.Id,
+                            g.DaysAdded,
+                            g.SessionsAdded,
+                            g.IsSettled,
+                            newEndJalali = PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDate(g.NewEndDate)),
+                            g.Reason
+                        }),
+                        attendances = rep.Attendances.Select(a => new
+                        {
+                            a.LockerNumber,
+                            a.DurationMinutes,
+                            a.IsBlocked,
+                            enteredAt = PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDateTime(PersianDateHelper.ToTehranTime(a.EnteredAtUtc))),
+                            exitedAt = a.ExitedAtUtc.HasValue
+                                ? PersianDateHelper.ToPersianDigits(PersianDateHelper.ToExitLabel(a.EnteredAtUtc, a.ExitedAtUtc.Value))
                                 : "حاضر"
                         })
                     }, JsonOpts));
@@ -422,9 +757,32 @@ public sealed class ClubOsWebApiRouter
                 var obj = ParseObj(body);
                 switch (action)
                 {
+                    case "report":
+                        if (segs.Length >= 3 && segs[2].Equals("export", StringComparison.OrdinalIgnoreCase))
+                        {
+                            if (memberId <= 0)
+                                return (400, """{"ok":false,"message":"شناسه عضو نامعتبر است."}""");
+                            var memberRep = await reports.GetMemberGraphicalReportAsync(memberId, ct).ConfigureAwait(false);
+                            if (memberRep is null)
+                                return (404, """{"ok":false,"message":"عضو یافت نشد."}""");
+                            var exportDir = ClubOsMcpEngine.ResolveExportsDirectory();
+                            var csvPath = await reports.ExportMemberReportCsvAsync(memberRep, exportDir, ct).ConfigureAwait(false);
+                            return (200, JsonSerializer.Serialize(new
+                            {
+                                ok = true,
+                                fileName = System.IO.Path.GetFileName(csvPath),
+                                filePath = csvPath,
+                                message = $"گزارش CSV عضو «{memberRep.FullName}» ذخیره شد."
+                            }, JsonOpts));
+                        }
+                        break;
+
                     case "grace":
                         var days = (int)Math.Clamp(GetLong(obj, "days", 1), 1, 7);
-                        var gr = await reception.GrantGraceExtensionAsync(new GrantGraceExtensionRequest(memberId, days, days), ct).ConfigureAwait(false);
+                        var reason = GetStr(obj, "reason", string.Empty).Trim();
+                        var operatorName = GetStr(obj, "operatorName", "Reception").Trim();
+                        var sessionsAdded = (int)GetLong(obj, "sessionsAdded", 0);
+                        var gr = await reception.GrantGraceExtensionAsync(new GrantGraceExtensionRequest(memberId, days, sessionsAdded, reason, operatorName), ct).ConfigureAwait(false);
                         return (200, JsonSerializer.Serialize(new { ok = true, message = $"{days} روز مهلت موقت تا {PersianDateHelper.ToPersianDate(gr.NewEndDate)} در پرونده ثبت شد." }, JsonOpts));
 
                     case "settle-debt":
@@ -433,22 +791,47 @@ public sealed class ClubOsWebApiRouter
                             return (200, """{"ok":false,"message":"این عضو بدهی باز ندارد."}""");
                         var reqToman = GetLong(obj, "amountToman", 0);
                         var payIrr = reqToman > 0 ? reqToman * 10 : file.TotalDebtIrr;
-                        var settled = await reception.SettleMemberDebtAsync(new SettleDebtRequest(memberId, payIrr, PaymentMethod.CardPos, "تسویه از پذیرش"), ct).ConfigureAwait(false);
+                        var settleMethod = ParsePaymentMethod(GetStr(obj, "method", "card_pos"));
+                        var settleKey = GetStr(obj, "idempotencyKey", string.Empty).Trim();
+                        var settleOp = GetStr(obj, "operatorName", _activeOperatorName).Trim();
+                        var settled = await reception.SettleMemberDebtAsync(
+                            new SettleDebtRequest(memberId, payIrr, settleMethod, "تسویه از پذیرش", string.IsNullOrWhiteSpace(settleKey) ? null : settleKey, settleOp), ct).ConfigureAwait(false);
                         return (200, JsonSerializer.Serialize(new { ok = settled.Succeeded, message = settled.Message ?? "بدهی تسویه شد." }, JsonOpts));
 
                     case "renew":
+                        // Q06: End fake payment — never fabricate full POS payment unless explicitly submitted
                         var plans = await reception.GetMembershipPlansAsync(ct).ConfigureAwait(false);
+                        var requestedPlanId = (int)GetLong(obj, "planId", 0);
                         var requestedPlan = GetStr(obj, "planName", string.Empty);
                         var existingFile = await reception.GetMemberFileAsync(memberId, ct).ConfigureAwait(false);
                         var prevTitle = existingFile?.Subscriptions.FirstOrDefault()?.PlanTitle ?? string.Empty;
                         var targetTitle = !string.IsNullOrWhiteSpace(requestedPlan) ? requestedPlan : prevTitle;
-                        var p = (!string.IsNullOrWhiteSpace(targetTitle)
+                        var p = (requestedPlanId > 0 ? plans.FirstOrDefault(x => x.Id == requestedPlanId) : null)
+                            ?? (!string.IsNullOrWhiteSpace(targetTitle)
                                 ? plans.FirstOrDefault(x => targetTitle.Contains("۳ روز") ? x.Title.Contains("۳ روز") : x.Title.Contains("هر روز"))
                                 : plans.FirstOrDefault(x => x.Title.Contains("هر روز")))
                             ?? plans.FirstOrDefault()
                             ?? throw new InvalidOperationException("پکیج ورزشی یافت نشد.");
-                        await reception.AssignSubscriptionAsync(new AssignSubscriptionRequest(memberId, p.Id, p.PriceIrr, 0, PaymentMethod.CardPos), ct).ConfigureAwait(false);
-                        return (200, JsonSerializer.Serialize(new { ok = true, message = $"اشتراک {p.Title} ({p.TotalSessions} جلسه) تمدید و مهلت‌های قبلی تسویه شد." }, JsonOpts));
+                        if (obj is null || !obj.ContainsKey("paidToman"))
+                        {
+                            return (400, """{"ok":false,"message":"ثبت مبلغ پرداختی واقعی (paidToman) و روش پرداخت هنگام تمدید الزامی است (رفع پرداخت جعلی Q06)."}""");
+                        }
+                        var paidToman = Math.Max(0, GetLong(obj, "paidToman", 0));
+                        var discountToman = Math.Max(0, GetLong(obj, "discountToman", 0));
+                        var renewMethod = ParsePaymentMethod(GetStr(obj, "method", "card_pos"));
+                        var renewKey = GetStr(obj, "idempotencyKey", string.Empty).Trim();
+                        var renewOp = GetStr(obj, "operatorName", _activeOperatorName).Trim();
+                        await reception.AssignSubscriptionAsync(
+                            new AssignSubscriptionRequest(memberId, p.Id, paidToman * 10, discountToman * 10, renewMethod, 0, null, string.IsNullOrWhiteSpace(renewKey) ? null : renewKey, renewOp), ct).ConfigureAwait(false);
+                        return (200, JsonSerializer.Serialize(new
+                        {
+                            ok = true,
+                            paidToman,
+                            discountToman,
+                            method = renewMethod.ToString(),
+                            operatorName = renewOp,
+                            message = $"اشتراک {p.Title} ({p.TotalSessions} جلسه) با پرداختی {paidToman:N0} تومان ثبت شد."
+                        }, JsonOpts));
 
                     case "reserve-locker":
                         var lnum = (int)GetLong(obj, "locker_number", GetLong(obj, "lockerNumber", 0));
@@ -486,6 +869,13 @@ public sealed class ClubOsWebApiRouter
 
                     case "fingerprints":
                         var fpSubAction = segs.Length >= 3 ? segs[2].ToLowerInvariant() : "enroll";
+                        var fpStepAction = segs.Length >= 4 ? segs[3].ToLowerInvariant() : string.Empty;
+
+                        if (fpSubAction == "enroll" && !string.IsNullOrWhiteSpace(fpStepAction))
+                        {
+                            return await HandleFingerprintEnrollRouteAsync(fpStepAction, memberId, obj, ct).ConfigureAwait(false);
+                        }
+
                         if (fpSubAction == "remove")
                         {
                             var rmSlot = (int)GetLong(obj, "slotIndex", 1);
@@ -519,6 +909,22 @@ public sealed class ClubOsWebApiRouter
                             }, JsonOpts));
                         }
                 }
+            }
+
+            // GET /api/hardware/fingerprint/enroll/status?sessionId=...
+            if (method == "GET" && string.Equals(path, "/api/hardware/fingerprint/enroll/status", StringComparison.OrdinalIgnoreCase))
+            {
+                var sessionId = ParseQueryParam(queryString, "sessionId") ?? string.Empty;
+                var (code, dto) = _enrollmentSessions.GetSessionStatus(sessionId);
+                return (code, JsonSerializer.Serialize(dto, JsonOpts));
+            }
+
+            // POST /api/hardware/fingerprint/enroll/{start|step|commit|cancel}
+            if (method == "POST" && path.StartsWith("/api/hardware/fingerprint/enroll/", StringComparison.OrdinalIgnoreCase))
+            {
+                var stepAction = path["/api/hardware/fingerprint/enroll/".Length..].Trim('/').ToLowerInvariant();
+                var obj = ParseObj(body);
+                return await HandleFingerprintEnrollRouteAsync(stepAction, null, obj, ct).ConfigureAwait(false);
             }
 
             // POST /api/hardware/fingerprint/capture
@@ -721,6 +1127,35 @@ public sealed class ClubOsWebApiRouter
                 }, JsonOpts));
             }
 
+            // GET /api/hardware/buzzer/patterns (read-only core multi-mode buzzer contract)
+            if (method == "GET" && path == "/api/hardware/buzzer/patterns")
+            {
+                var hwOpts = scope.ServiceProvider.GetRequiredService<HardwareRuntimeOptions>();
+                var buzzer = scope.ServiceProvider.GetService<IBuzzerService>() ?? new ClubOS.Core.Services.BuzzerPatternService();
+                return (200, JsonSerializer.Serialize(new
+                {
+                    ok = true,
+                    allowNonLoopbackHardware = hwOpts.AllowNonLoopbackTargets,
+                    patterns = buzzer.GetPatterns().Select(p => new
+                    {
+                        id = p.Key,
+                        pattern = p.Pattern.ToString(),
+                        code = (int)p.Pattern,
+                        title = p.Title,
+                        when = p.TriggerDescription,
+                        summary = p.ToneSummary,
+                        totalDurationMs = p.TotalDurationMs,
+                        beepCount = p.BeepCount,
+                        segments = p.Segments.Select(s => new
+                        {
+                            freq = s.FrequencyHz,
+                            ms = s.DurationMs,
+                            gapMs = s.PauseAfterMs
+                        })
+                    })
+                }, JsonOpts));
+            }
+
             // GET /api/hardware/diagnostics
             if (method == "GET" && path == "/api/hardware/diagnostics")
             {
@@ -789,6 +1224,141 @@ public sealed class ClubOsWebApiRouter
                 var loopbackTest = GetBool(obj, "runLoopbackSelfTest", true);
                 var rep = await autoSvc.RunFullDiagnosticsAsync(probeDevices, loopbackTest, ct).ConfigureAwait(false);
                 return (200, JsonSerializer.Serialize(rep, JsonOpts));
+            }
+
+            // GET /api/live-test/status (read-only status; never connects to live hardware or live Borna DB)
+            if (method == "GET" && path == "/api/live-test/status")
+            {
+                var hwOpts = scope.ServiceProvider.GetRequiredService<HardwareRuntimeOptions>();
+                var listener = scope.ServiceProvider.GetService<ResilientAccessTerminalListener>();
+                var bornaProbe = scope.ServiceProvider.GetService<LiveBornaReadOnlyProbeService>()
+                    ?? new LiveBornaReadOnlyProbeService(scope.ServiceProvider.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>());
+                var safetyOpts = scope.ServiceProvider.GetRequiredService<DatabaseSafetyOptions>();
+
+                return (200, JsonSerializer.Serialize(new
+                {
+                    ok = true,
+                    hardwareLiveEnabled = hwOpts.AllowNonLoopbackTargets,
+                    useCustomBuzzerFrames = hwOpts.UseCustomBuzzerFrames,
+                    localBindIp = hwOpts.LocalBindIp ?? string.Empty,
+                    listenerRunning = listener?.IsListening ?? false,
+                    listenerBoundAddress = listener?.BoundAddressLabel ?? string.Empty,
+                    bornaConnectionConfigured = bornaProbe.IsConfiguredInSettings,
+                    bornaTargetLabel = bornaProbe.ConfiguredTargetLabel,
+                    bornaReadOnlyEnforced = true,
+                    lastBornaProbe = bornaProbe.LastResult,
+                    safety = new
+                    {
+                        allowProductionInstance = safetyOpts.AllowProductionInstance,
+                        expectedIsolatedInstance = safetyOpts.ExpectedIsolatedInstance,
+                        writeToBornaBlocked = true
+                    }
+                }, JsonOpts));
+            }
+
+            // POST /api/live-test/connect (single-button live test: live hardware + strictly read-only Borna DB probe)
+            if (method == "POST" && path == "/api/live-test/connect")
+            {
+                var obj = ParseObj(body);
+                var confirmLiveTest = GetBool(obj, "confirmLiveTest", false);
+                if (!confirmLiveTest)
+                {
+                    return (400, """{"ok":false,"requiresConfirmation":true,"message":"برای تست اتصال به دستگاه‌های زنده و دیتابیس زنده برنا، تأیید صریح کاربر (confirmLiveTest=true) الزامی است."}""");
+                }
+
+                var connectHardware = GetBool(obj, "connectHardware", true);
+                var testBornaReadOnly = GetBool(obj, "testBornaReadOnly", true);
+                var persistLocalConfig = GetBool(obj, "persistLocalConfig", false);
+                var bornaOverride = GetStr(obj, "bornaConnectionString", string.Empty);
+
+                var hwOpts = scope.ServiceProvider.GetRequiredService<HardwareRuntimeOptions>();
+                var autoSvc = scope.ServiceProvider.GetRequiredService<HardwareAutoConnectService>();
+                var bornaProbe = scope.ServiceProvider.GetService<LiveBornaReadOnlyProbeService>()
+                    ?? new LiveBornaReadOnlyProbeService(scope.ServiceProvider.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>());
+
+                HardwareAutoDiagnosticReportDto? hardwareReport = null;
+                if (connectHardware)
+                {
+                    var req = new HardwareAutoSetupRequest(
+                        Mode: "live",
+                        LocalBindIp: GetStr(obj, "localBindIp", "auto"),
+                        Port101: (int)GetLong(obj, "port101", hwOpts.AccessTerminal101Port),
+                        Port102: (int)GetLong(obj, "port102", hwOpts.AccessTerminal102Port),
+                        LockerBoardPort: (int)GetLong(obj, "lockerBoardPort", hwOpts.DefaultLockerBoardPort),
+                        OpenDurationSeconds: (int)GetLong(obj, "openDurationSeconds", Math.Max(3, hwOpts.DefaultLockerOpenDurationMs / 1000)),
+                        ConfigureFirewall: GetBool(obj, "configureFirewall", true),
+                        ElevateFirewall: GetBool(obj, "elevateFirewall", false),
+                        PersistConfig: persistLocalConfig,
+                        ProbeDevices: true,
+                        RunLoopbackSelfTest: true);
+                    hardwareReport = await autoSvc.ApplyAutoConnectAsync(req, ct).ConfigureAwait(false);
+                }
+
+                BornaLiveProbeResultDto? bornaResult = null;
+                if (testBornaReadOnly)
+                {
+                    bornaResult = await bornaProbe.ProbeAsync(
+                        confirmLiveTest: true,
+                        overrideConnectionString: string.IsNullOrWhiteSpace(bornaOverride) ? null : bornaOverride,
+                        ct).ConfigureAwait(false);
+                }
+
+                var hwOk = !connectHardware || (hardwareReport?.Ok == true);
+                var bornaOk = !testBornaReadOnly || (bornaResult?.Ok == true);
+                var parts = new List<string>();
+                if (connectHardware)
+                {
+                    parts.Add(hwOk ? "سخت‌افزار: متصل/آماده" : "سخت‌افزار: نیازمند بررسی");
+                }
+                if (testBornaReadOnly)
+                {
+                    parts.Add(bornaOk ? "برنا (فقط‌خواندنی): متصل" : "برنا (فقط‌خواندنی): خطا");
+                }
+
+                return (200, JsonSerializer.Serialize(new
+                {
+                    ok = hwOk && bornaOk,
+                    hardwareLiveEnabled = hwOpts.AllowNonLoopbackTargets,
+                    persistedToLocalFile = persistLocalConfig,
+                    useCustomBuzzerFrames = hwOpts.UseCustomBuzzerFrames,
+                    bornaReadOnlyEnforced = true,
+                    message = string.Join(" | ", parts),
+                    hardware = hardwareReport,
+                    borna = bornaResult
+                }, JsonOpts));
+            }
+
+            // POST /api/live-test/disconnect (one-click return to safe isolated Loopback-Only mode)
+            if (method == "POST" && path == "/api/live-test/disconnect")
+            {
+                var obj = ParseObj(body);
+                var persistLocalConfig = GetBool(obj, "persistLocalConfig", false);
+                var hwOpts = scope.ServiceProvider.GetRequiredService<HardwareRuntimeOptions>();
+                var autoSvc = scope.ServiceProvider.GetRequiredService<HardwareAutoConnectService>();
+                var bornaProbe = scope.ServiceProvider.GetService<LiveBornaReadOnlyProbeService>();
+                bornaProbe?.ClearLastResult();
+
+                var report = await autoSvc.ApplyAutoConnectAsync(new HardwareAutoSetupRequest(
+                    Mode: "isolated",
+                    LocalBindIp: "auto",
+                    Port101: hwOpts.AccessTerminal101Port,
+                    Port102: hwOpts.AccessTerminal102Port,
+                    LockerBoardPort: hwOpts.DefaultLockerBoardPort,
+                    OpenDurationSeconds: Math.Max(3, hwOpts.DefaultLockerOpenDurationMs / 1000),
+                    ConfigureFirewall: false,
+                    ElevateFirewall: false,
+                    PersistConfig: persistLocalConfig,
+                    ProbeDevices: false,
+                    RunLoopbackSelfTest: true), ct).ConfigureAwait(false);
+
+                return (200, JsonSerializer.Serialize(new
+                {
+                    ok = true,
+                    hardwareLiveEnabled = hwOpts.AllowNonLoopbackTargets,
+                    bornaReadOnlyEnforced = true,
+                    message = "به حالت ایزوله امن (Loopback-Only) برگشت و نتیجه تست زنده برنا پاک شد.",
+                    hardware = report
+                }, JsonOpts));
             }
 
             // POST /api/hardware/auto-setup/apply
@@ -862,7 +1432,10 @@ public sealed class ClubOsWebApiRouter
                         sheet.PlanTitle,
                         sheet.RemainingSessions,
                         sheet.TotalSessions,
+                        subscriptionStartJalali = PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDate(sheet.SubscriptionStartDate)),
                         subscriptionEndJalali = PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDate(sheet.SubscriptionEndDate)),
+                        startJalali = PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDate(sheet.SubscriptionStartDate)),
+                        endJalali = PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDate(sheet.SubscriptionEndDate)),
                         debtToman = sheet.DebtAmountIrr / 10,
                         sheet.AssignedLockerNumber,
                         scannedAt = PersianDateHelper.ToPersianDigits(sheet.ScannedAtLocal.ToString("HH:mm:ss")),
@@ -1026,19 +1599,156 @@ public sealed class ClubOsWebApiRouter
                 return (okTool ? 200 : 400, payloadJson);
             }
 
-            // GET /api/update/check & POST /api/update/apply (GitHub 1-Click Auto-Updater)
+            // Q03: Unsigned GitHub Auto-Updater disabled from API until signed release pipeline is built
             if (method == "GET" && path == "/api/update/check")
             {
-                var updater = new GitHubUpdateService();
-                var res = await updater.CheckForUpdatesAsync(ct).ConfigureAwait(false);
-                return (200, JsonSerializer.Serialize(res, JsonOpts));
+                return (200, JsonSerializer.Serialize(new
+                {
+                    ok = true,
+                    autoApplyDisabled = true,
+                    message = "بررسی و نصب خودکار آپدیت بی‌امضا طبق سیاست امنیتی Q03 غیرفعال است. فقط نسخه‌های Release تاییدشده را دستی نصب کنید."
+                }, JsonOpts));
             }
 
             if (method == "POST" && path == "/api/update/apply")
             {
-                var updater = new GitHubUpdateService();
-                var res = await updater.ApplyUpdateAsync(ct).ConfigureAwait(false);
-                return (200, JsonSerializer.Serialize(res, JsonOpts));
+                return (403, JsonSerializer.Serialize(new
+                {
+                    ok = false,
+                    autoApplyDisabled = true,
+                    error = "آپدیت خودکار بی‌امضا از مخزن عمومی غیرفعال شده است (Q03)."
+                }, JsonOpts));
+            }
+
+            // Q08: Shift Operator Selector (no PIN in Phase 2) & Audit Log Viewer
+            if (method == "GET" && path == "/api/operator/current")
+            {
+                return (200, JsonSerializer.Serialize(new
+                {
+                    ok = true,
+                    operatorName = _activeOperatorName,
+                    role = _activeOperatorRole
+                }, JsonOpts));
+            }
+
+            if (method == "POST" && path == "/api/operator/select")
+            {
+                var obj = ParseObj(body);
+                var name = GetStr(obj, "operatorName", string.Empty).Trim();
+                if (string.IsNullOrWhiteSpace(name))
+                    return (400, """{"ok":false,"message":"نام اپراتور شیفت الزامی است."}""");
+                _activeOperatorName = name;
+                _activeOperatorRole = GetStr(obj, "role", "reception").Trim().ToLowerInvariant();
+                return (200, JsonSerializer.Serialize(new
+                {
+                    ok = true,
+                    operatorName = _activeOperatorName,
+                    role = _activeOperatorRole,
+                    message = $"اپراتور فعال شیفت به «{_activeOperatorName}» تغییر یافت."
+                }, JsonOpts));
+            }
+
+            // Q21: Smart Spaced Next Locker Recommendation
+            if (method == "GET" && path == "/api/lockers/smart-next")
+            {
+                var summary = await reception.GetDashboardSummaryAsync(ct).ConfigureAwait(false);
+                var available = summary.LockerTiles
+                    .Where(t => t.IsEnabled && t.State == LockerState.Available)
+                    .Select(t => t.LockerNumber)
+                    .ToList();
+                var occupied = summary.LockerTiles
+                    .Where(t => t.State is LockerState.Occupied or LockerState.Overdue)
+                    .Select(t => t.LockerNumber)
+                    .ToList();
+                var recommended = ClubOS.Infrastructure.Services.ReceptionService.SelectSpacedAvailableLocker(available, occupied);
+                return (200, JsonSerializer.Serialize(new
+                {
+                    ok = recommended.HasValue,
+                    recommendedLockerNumber = recommended,
+                    availableCount = available.Count,
+                    occupiedCount = occupied.Count,
+                    strategy = "max_min_distance_spacing"
+                }, JsonOpts));
+            }
+
+            // Q22: Nightly Owner Report (22:30 Tehran) + Anti-Fraud Anomaly Radar
+            if (method == "GET" && path == "/api/reports/nightly-owner")
+            {
+                var summary = await reception.GetDashboardSummaryAsync(ct).ConfigureAwait(false);
+                var members = await reception.SearchMembersAsync(null, 500, ct).ConfigureAwait(false);
+                var totalDebtToman = members.Sum(m => m.DebtAmountIrr) / 10;
+                var totalDiscountToman = members.Sum(m => m.TotalDiscountIrr) / 10;
+                var unsettledGraces = members.Sum(m => m.UnsettledGraceCount);
+                var todayRevToman = summary.TodayRevenueIrr / 10;
+
+                var anomalies = new List<object>();
+                if (summary.OverdueLockersCount >= 3)
+                {
+                    anomalies.Add(new { code = "OVERDUE_LOCKERS", severity = "warning", message = $"{summary.OverdueLockersCount} کمد معوق باز مانده است." });
+                }
+                if (unsettledGraces >= 5)
+                {
+                    anomalies.Add(new { code = "HIGH_UNSETTLED_GRACE", severity = "warning", message = $"{unsettledGraces} مهلت موقت تسویه‌نشده در سیستم ثبت شده است." });
+                }
+
+                var tehranNow = PersianDateHelper.TehranNow;
+                var formatted = $"📊 گزارش شبانه ALPHA FITNESS GYM ({PersianDateHelper.ToPersianDate(tehranNow)} - {tehranNow:HH:mm})\n" +
+                                $"• ورودی امروز: {summary.TodayEntriesCount} نفر | اعضا فعال: {summary.ActiveMembersCount}\n" +
+                                $"• درآمد امروز: {todayRevToman:N0} تومان\n" +
+                                $"• کل مانده بدهی اعضا: {totalDebtToman:N0} تومان | تخفیف کل: {totalDiscountToman:N0} تومان\n" +
+                                $"• هشدارهای رادار ضدتقلب: {anomalies.Count} مورد";
+
+                return (200, JsonSerializer.Serialize(new
+                {
+                    ok = true,
+                    scheduledHourTehran = "22:30",
+                    generatedAtTehran = PersianDateHelper.ToPersianDateTime(tehranNow),
+                    activeOperator = _activeOperatorName,
+                    todayEntries = summary.TodayEntriesCount,
+                    todayRevenueToman = todayRevToman,
+                    totalDebtToman,
+                    totalDiscountToman,
+                    unsettledGraces,
+                    anomalies,
+                    formattedMessage = formatted
+                }, JsonOpts));
+            }
+
+            // POST /api/shift/close-blind (Q09: Blind Shift Close using fixed Tehran clock)
+            if (method == "POST" && path == "/api/shift/close-blind")
+            {
+                var obj = ParseObj(body);
+                var operatorName = GetStr(obj, "operatorName", "Reception").Trim();
+                var countedPosToman = Math.Max(0, GetLong(obj, "countedPosToman", 0));
+                var countedCardToman = Math.Max(0, GetLong(obj, "countedCardToCardToman", 0));
+                var countedCashToman = Math.Max(0, GetLong(obj, "countedCashToman", 0));
+                var notes = GetStr(obj, "notes", string.Empty).Trim();
+
+                var summary = await reception.GetDashboardSummaryAsync(ct).ConfigureAwait(false);
+                var expectedTotalToman = summary.TodayRevenueIrr / 10;
+                var countedTotalToman = countedPosToman + countedCardToman + countedCashToman;
+                var varianceToman = countedTotalToman - expectedTotalToman;
+                var tehranNow = PersianDateHelper.TehranNow;
+
+                return (200, JsonSerializer.Serialize(new
+                {
+                    ok = true,
+                    operatorName = string.IsNullOrWhiteSpace(operatorName) ? "Reception" : operatorName,
+                    closedAtTehran = PersianDateHelper.ToPersianDateTime(tehranNow),
+                    expectedTotalToman,
+                    countedTotalToman,
+                    countedPosToman,
+                    countedCardToCardToman = countedCardToman,
+                    countedCashToman,
+                    varianceToman,
+                    varianceStatus = varianceToman == 0 ? "matched" : (varianceToman > 0 ? "surplus" : "shortage"),
+                    notes,
+                    message = varianceToman == 0
+                        ? "صندوق شیفت بدون مغایرت بسته شد."
+                        : (varianceToman > 0
+                            ? $"صندوق شیفت با {varianceToman:N0} تومان مازاد ثبت شد."
+                            : $"صندوق شیفت با {Math.Abs(varianceToman):N0} تومان کسری ثبت شد.")
+                }, JsonOpts));
             }
 
             // GET /api/mcp/info
@@ -1050,7 +1760,9 @@ public sealed class ClubOsWebApiRouter
                     healthUrl = mcpServer.HealthUrl,
                     isRunning = mcpServer.IsRunning,
                     requireAuthToken = mcpServer.Config.RequireAuthToken,
-                    configJson = mcpServer.BuildExternalMcpConfigJson(),
+                    tokenProtectedByDpapi = true,
+                    tokenPreview = mcpServer.GetMaskedTokenPreview(),
+                    configJson = mcpServer.BuildExternalMcpConfigJson(includeSecret: false),
                     toolsCount = _mcpEngine.Tools.Count,
                     tools = _mcpEngine.Tools.Select(t => new
                     {
@@ -1063,11 +1775,130 @@ public sealed class ClubOsWebApiRouter
                 }, JsonOpts));
             }
 
+            // GET /api/undo - Get undo stack (max 20)
+            if (method == "GET" && path == "/api/undo")
+            {
+                var undoStack = await reception.GetUndoStackAsync(ct).ConfigureAwait(false);
+                return (200, JsonSerializer.Serialize(new
+                {
+                    ok = true,
+                    items = undoStack.Select(u => new
+                    {
+                        id = u.Id,
+                        actionType = u.ActionType,
+                        description = u.Description,
+                        entityType = u.EntityType,
+                        entityId = u.EntityId,
+                        createdAtUtc = u.CreatedAtUtc
+                    }),
+                    count = undoStack.Count
+                }, JsonOpts));
+            }
+
+            // POST /api/undo - Undo last operation
+            if (method == "POST" && path == "/api/undo")
+            {
+                var result = await reception.UndoLastAsync(ct).ConfigureAwait(false);
+                if (result.Success)
+                {
+                    return (200, JsonSerializer.Serialize(new
+                    {
+                        ok = true,
+                        message = result.Message,
+                        undone = result.UndoneItem is not null ? new
+                        {
+                            id = result.UndoneItem.Id,
+                            label = result.UndoneItem.Description,
+                            description = result.UndoneItem.Description,
+                            title = result.UndoneItem.Description,
+                            actionType = result.UndoneItem.ActionType,
+                            entityType = result.UndoneItem.EntityType,
+                            entityId = result.UndoneItem.EntityId,
+                            createdAtUtc = result.UndoneItem.CreatedAtUtc
+                        } : null
+                    }, JsonOpts));
+                }
+                else
+                {
+                    return (400, JsonSerializer.Serialize(new
+                    {
+                        ok = false,
+                        message = result.Message
+                    }, JsonOpts));
+                }
+            }
+
             return (404, """{"ok":false,"error":"API route not found"}""");
         }
         catch (Exception ex)
         {
             return (400, JsonSerializer.Serialize(new { ok = false, message = ex.Message, error = ex.Message }, JsonOpts));
+        }
+    }
+
+    private async Task<(int StatusCode, string Json)> HandleFingerprintEnrollRouteAsync(
+        string stepAction,
+        int? routeMemberId,
+        JsonObject? obj,
+        CancellationToken ct)
+    {
+        switch (stepAction)
+        {
+            case "start":
+            {
+                var bodyMemberId = (int)GetLong(obj, "memberId", 0);
+                int? memberId = routeMemberId is > 0 ? routeMemberId : (bodyMemberId > 0 ? bodyMemberId : null);
+                var slotIndex = (int)Math.Clamp(GetLong(obj, "slotIndex", 1), 1, 3);
+                var fingerLabel = GetStr(obj, "fingerLabel", string.Empty);
+                var termId = (int)GetLong(obj, "terminalFingerprintId", 0);
+                var mode = GetStr(obj, "mode", "auto");
+                var (code, dto) = await _enrollmentSessions.StartSessionAsync(
+                    new StartFingerprintEnrollmentRequest(
+                        memberId,
+                        slotIndex,
+                        string.IsNullOrWhiteSpace(fingerLabel) ? null : fingerLabel,
+                        termId > 0 ? termId : null,
+                        mode),
+                    ct).ConfigureAwait(false);
+                return (code, JsonSerializer.Serialize(dto, JsonOpts));
+            }
+            case "step":
+            {
+                var sessionId = GetStr(obj, "sessionId", string.Empty);
+                var timeoutSeconds = (int)Math.Clamp(GetLong(obj, "timeoutSeconds", 12), 2, 30);
+                var autoCommit = GetBool(obj, "autoCommit", true);
+                var simFpId = (int)GetLong(obj, "simulatedFingerprintId", 0);
+                var tplB64 = GetStr(obj, "templateBase64", string.Empty);
+                var forceDup = GetBool(obj, "forceDuplicateTest", false);
+                var (code, dto) = await _enrollmentSessions.AdvanceStepAsync(
+                    new AdvanceFingerprintEnrollmentRequest(
+                        sessionId,
+                        timeoutSeconds,
+                        autoCommit,
+                        simFpId > 0 ? simFpId : null,
+                        string.IsNullOrWhiteSpace(tplB64) ? null : tplB64,
+                        forceDup),
+                    ct).ConfigureAwait(false);
+                return (code, JsonSerializer.Serialize(dto, JsonOpts));
+            }
+            case "commit":
+            {
+                var sessionId = GetStr(obj, "sessionId", string.Empty);
+                var bodyMemberId = (int)GetLong(obj, "memberId", 0);
+                var targetMemberId = routeMemberId is > 0 ? routeMemberId.Value : bodyMemberId;
+                var (code, dto) = await _enrollmentSessions.CommitToMemberAsync(
+                    new CommitFingerprintEnrollmentRequest(sessionId, targetMemberId),
+                    ct).ConfigureAwait(false);
+                return (code, JsonSerializer.Serialize(dto, JsonOpts));
+            }
+            case "cancel":
+            {
+                var sessionId = GetStr(obj, "sessionId", string.Empty);
+                var (code, dto) = _enrollmentSessions.CancelSession(sessionId);
+                return (code, JsonSerializer.Serialize(dto, JsonOpts));
+            }
+            default:
+                return (404, """{"ok":false,"message":"عملیات ثبت ۳مرحله‌ای اثرانگشت یافت نشد."}""");
         }
     }
 
@@ -1077,6 +1908,7 @@ public sealed class ClubOsWebApiRouter
         var totalSessions = latestSub?.TotalSessions ?? 0;
         var remaining = latestSub?.RemainingSessions ?? 0;
         var endDate = latestSub?.EndDate ?? PersianDateHelper.TehranToday;
+        var startDate = latestSub?.StartDate ?? PersianDateHelper.TehranToday;
         var planTitle = string.IsNullOrWhiteSpace(latestSub?.PlanTitle) ? "بدون اشتراک" : latestSub!.PlanTitle;
         var insValid = PersianDateHelper.IsInsuranceValid(file.HasInsurance, file.InsuranceStartDate);
 
@@ -1094,7 +1926,10 @@ public sealed class ClubOsWebApiRouter
             planTitle,
             remainingSessions = remaining,
             totalSessions,
+            subscriptionStartJalali = PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDate(startDate)),
             subscriptionEndJalali = PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDate(endDate)),
+            startJalali = PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDate(startDate)),
+            endJalali = PersianDateHelper.ToPersianDigits(PersianDateHelper.ToPersianDate(endDate)),
             debtToman = file.TotalDebtIrr / 10,
             hasInsurance = insValid,
             assignedLockerNumber = lockerNum,
@@ -1133,6 +1968,16 @@ public sealed class ClubOsWebApiRouter
         if (obj is null || !obj.TryGetPropertyValue(key, out var n) || n is null) return fallback;
         if (n.GetValueKind() == JsonValueKind.Number) return n.GetValue<long>();
         return long.TryParse(n.ToString(), out var v) ? v : fallback;
+    }
+
+    private static PaymentMethod ParsePaymentMethod(string raw)
+    {
+        return raw.Trim().ToLowerInvariant() switch
+        {
+            "cash" or "نقد" => PaymentMethod.Cash,
+            "card_to_card" or "cardtocard" or "کارت به کارت" => PaymentMethod.BankTransfer,
+            _ => PaymentMethod.CardPos
+        };
     }
 
     private static string? ParseQueryParam(string? queryString, string key)

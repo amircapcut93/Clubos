@@ -18,6 +18,7 @@ import {
 import type { LiveCheckInSheet } from '../types/clubos';
 import { faNum } from '../api/client';
 import { cn } from '../utils/cn';
+import { SubscriptionTimeline } from './SubscriptionTimeline';
 
 interface CheckinModalProps {
   sheet: LiveCheckInSheet | null;
@@ -45,7 +46,7 @@ export const CheckinModal: React.FC<CheckinModalProps> = ({
 
   useEffect(() => {
     if (!sheet) return;
-    const ms = Math.max(3, sheet.autoDismissSeconds || 6) * 1000;
+    const ms = sheet.actionType === 'checkout' ? 3000 : Math.max(3, sheet.autoDismissSeconds || 6) * 1000;
     setTotalMs(ms);
     setRemainingMs(ms);
     setPaused(false);
@@ -84,8 +85,93 @@ export const CheckinModal: React.FC<CheckinModalProps> = ({
 
   return (
     <AnimatePresence>
-      {sheet && (
+      {sheet && isCheckout && (
         <motion.div
+          key="checkout-toast"
+          data-checkin-modal
+          data-checkout-toast="true"
+          dir="rtl"
+          initial={{ opacity: 0, y: 18, scale: 0.96 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={{ opacity: 0, y: 14, scale: 0.96 }}
+          transition={{ duration: 0.16, ease: 'easeOut' }}
+          onMouseEnter={() => setPaused(true)}
+          onMouseLeave={() => setPaused(false)}
+          className="fixed bottom-5 right-5 z-50 w-[336px] max-w-[calc(100vw-2rem)] hw-panel border-2 border-sky-500/70 overflow-hidden shadow-[0_18px_42px_rgba(0,0,0,0.55)]"
+        >
+          <div className="px-3.5 py-2.5 flex items-center justify-between gap-2 bg-sky-500/14 border-b border-club-border">
+            <div className="flex items-center gap-2 font-black text-[12.5px] text-club-secondary min-w-0">
+              <LogOut className="w-4 h-4 shrink-0" />
+              <span className="truncate">{sheet.statusHeadline || 'خروج ثبت شد'}</span>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <span className="px-2 py-0.5 rounded-full bg-club-recessed border border-club-border text-[10px] font-extrabold text-club-muted inline-flex items-center gap-1 tnum">
+                <Timer className="w-2.5 h-2.5" />
+                <span>{paused ? 'مکث' : `${faNum(remainSecs)}ث`}</span>
+              </span>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="بستن اعلان خروج"
+                className="p-1 rounded-md hover:bg-club-surface2 text-club-muted hover:text-club-text transition-colors"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+
+          <div className="h-1 w-full bg-club-recessed">
+            <div
+              className="h-full bg-sky-400 transition-[width] duration-100 ease-linear"
+              style={{ width: `${countdownPct}%` }}
+            />
+          </div>
+
+          <div className="p-3 flex items-center justify-between gap-3">
+            <div className="min-w-0 flex flex-col gap-1">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <User className="w-3.5 h-3.5 text-club-secondary shrink-0" />
+                <span data-checkin-member-name className="text-[13px] font-black truncate">
+                  {sheet.fullName}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10.5px] text-club-muted tnum">
+                <span>ساعت {sheet.scannedAt}</span>
+                {sheet.debtToman > 0 && (
+                  <span className="px-1.5 py-0.5 rounded bg-rose-500/15 text-club-danger font-extrabold">
+                    بدهی: {faNum(sheet.debtToman)} ت
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              {sheet.memberId && onViewMember && (
+                <button
+                  type="button"
+                  data-open-member-dossier
+                  onClick={() => {
+                    onViewMember(sheet.memberId!);
+                    onClose();
+                  }}
+                  title="باز کردن پرونده عضو"
+                  className="w-8 h-8 rounded-lg bg-club-primary/15 border border-club-primary/40 text-club-primary hover:bg-club-primary/25 flex items-center justify-center transition-colors"
+                >
+                  <FolderOpen className="w-3.5 h-3.5" />
+                </button>
+              )}
+              <div className="w-11 h-11 rounded-xl flex items-center justify-center font-black text-[18px] tnum lk-anodized lk-anodized--Available">
+                {sheet.assignedLockerNumber ? faNum(sheet.assignedLockerNumber) : '—'}
+              </div>
+            </div>
+          </div>
+        </motion.div>
+      )}
+
+      {sheet && !isCheckout && (
+        <motion.div
+          key="checkin-full-modal"
           data-checkin-modal
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
@@ -283,7 +369,7 @@ export const CheckinModal: React.FC<CheckinModalProps> = ({
                       {sheet.planTitle}
                     </span>
                     <span className="text-[11px] font-bold text-club-muted tnum shrink-0">
-                      پایان: {sheet.subscriptionEndJalali}
+                      جلسات باقی‌مانده
                     </span>
                   </div>
 
@@ -315,6 +401,13 @@ export const CheckinModal: React.FC<CheckinModalProps> = ({
                   </div>
                 </div>
               </div>
+
+              {/* Graphical Subscription Start/End Timeline */}
+              <SubscriptionTimeline
+                startJalali={sheet.subscriptionStartJalali ?? sheet.startJalali}
+                endJalali={sheet.subscriptionEndJalali}
+                compact
+              />
 
               {/* Financial Debt Alert */}
               {sheet.debtToman > 0 && (
@@ -363,14 +456,15 @@ export const CheckinModal: React.FC<CheckinModalProps> = ({
                   {sheet.memberId && onViewMember && (
                     <button
                       type="button"
+                      data-open-member-dossier
                       onClick={() => {
                         onViewMember(sheet.memberId!);
                         onClose();
                       }}
-                      className="hw-btn-ghost h-9 px-3.5 text-[12px] inline-flex items-center gap-1.5"
+                      className="h-9 px-3.5 rounded-xl bg-club-primary/15 border border-club-primary/45 text-club-primary hover:bg-club-primary/25 text-[12px] font-extrabold inline-flex items-center gap-1.5 transition-colors"
                     >
                       <FolderOpen className="w-3.5 h-3.5" />
-                      <span>مشاهده پرونده عضو</span>
+                      <span>باز کردن پرونده</span>
                     </button>
                   )}
                 </div>

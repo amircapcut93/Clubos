@@ -99,7 +99,11 @@ public sealed class Phase1FoundationTests
         listener.Stop();
         await serverTask;
 
-        Assert.All(results, r => Assert.True(r.Succeeded));
+        var succeeded = results.Where(r => r.Succeeded).ToList();
+        var debounced = results.Where(r => !r.Succeeded && r.WasDebounced).ToList();
+        Assert.Single(succeeded);
+        Assert.Equal(5, debounced.Count);
+        Assert.All(debounced, r => Assert.Equal("Debounced", r.CommandOutcome));
         Assert.Single(receivedFrames);
         Assert.True(receivedFrames.TryDequeue(out var frame));
         Assert.StartsWith("?port=14;status=0;time=30000;rnd=", frame);
@@ -172,8 +176,9 @@ public sealed class Phase1FoundationTests
         await DatabaseInitializer.EnsureInitializedAsync(factory);
 
         using var controller = new ResilientWifiLockerController();
-        var reception = new ReceptionService(factory, controller);
-        var brandService = new BrandSettingsService(factory);
+        var undoService = new UndoService(factory);
+        var reception = new ReceptionService(factory, controller, undoService);
+        var brandService = new BrandSettingsService(factory, undoService);
 
         var summary = await reception.GetDashboardSummaryAsync();
         Assert.Equal(6, summary.TotalBoardsCount);
@@ -259,9 +264,23 @@ public sealed class Phase1FoundationTests
         var locker12Free = (await reception.GetAllLockerTilesAsync()).Single(t => t.LockerNumber == 12);
         Assert.Equal(LockerState.Available, locker12Free.State);
 
-        // Expired member grace extension (+2 days) -> persisted in member file -> settled on renewal
+        var plans = await reception.GetMembershipPlansAsync();
+        Assert.Equal(2, plans.Count);
+        Assert.Contains(plans, p => p.Title == "بدنسازی هر روز" && p.TotalSessions == 26 && p.PriceIrr == 25_000_000);
+        Assert.Contains(plans, p => p.Title.StartsWith("بدنسازی ۳ روز") && p.TotalSessions == 12 && p.PriceIrr == 20_000_000);
+
+        // Q07: grace extension must be rejected when the member has no prior subscription
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            reception.GrantGraceExtensionAsync(new GrantGraceExtensionRequest(created.Id, 2, 1, "بدون اشتراک قبلی")));
+
+        // Seed an initial paid prior subscription so grace extension applies to an existing subscription
+        await reception.AssignSubscriptionAsync(new AssignSubscriptionRequest(
+            created.Id, plans[0].Id, plans[0].PriceIrr, 0, PaymentMethod.CardPos, 0, "اشتراک اولیه"));
+
+        // Grace extension (+2 days, capped to 1 emergency session under Q07) -> persisted in member file -> settled on renewal
         var grace = await reception.GrantGraceExtensionAsync(new GrantGraceExtensionRequest(created.Id, 2, 2, "پرداخت پس‌فردا"));
         Assert.Equal(2, grace.DaysAdded);
+        Assert.Equal(1, grace.SessionsAdded);
         Assert.False(grace.IsSettled);
 
         var fileAfterGrace = await reception.GetMemberFileAsync(created.Id);
@@ -270,11 +289,6 @@ public sealed class Phase1FoundationTests
         Assert.Equal(2, fileAfterGrace.TotalGraceDaysTaken);
         Assert.Equal(1, fileAfterGrace.UnsettledGraceCount);
         Assert.Single(fileAfterGrace.GraceExtensions);
-
-        var plans = await reception.GetMembershipPlansAsync();
-        Assert.Equal(2, plans.Count);
-        Assert.Contains(plans, p => p.Title == "بدنسازی هر روز" && p.TotalSessions == 26 && p.PriceIrr == 25_000_000);
-        Assert.Contains(plans, p => p.Title.StartsWith("بدنسازی ۳ روز") && p.TotalSessions == 12 && p.PriceIrr == 20_000_000);
 
         // Assign with insurance (+210,000 Toman = 2,100,000 IRR) and partial payment -> verify debt & insurance update
         Assert.True(await reception.UpdateMemberInsuranceAsync(created.Id, true, DateTime.Today));
@@ -319,7 +333,7 @@ public sealed class Phase1FoundationTests
         var reportsService = new ReportsService(factory);
         var report = await reportsService.GetComprehensiveReportAsync(ReportPeriod.Last30Days, allowSampleFallback: false);
         Assert.False(report.IsSampleData);
-        Assert.Equal(plans[0].PriceIrr + insuranceFeeIrr + (plans[1].PriceIrr - 3_000_000), report.TotalRevenueIrr);
+        Assert.Equal((plans[0].PriceIrr * 2) + insuranceFeeIrr + (plans[1].PriceIrr - 3_000_000), report.TotalRevenueIrr);
         Assert.Equal(3_000_000, report.TotalDiscountIrr);
         Assert.Equal(1, report.ActiveInsuranceCount);
         Assert.NotNull(report.SportPlanSlices);

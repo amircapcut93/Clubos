@@ -49,6 +49,25 @@ export const DEFAULT_MODULES_CONFIG: RuntimeModulesConfig = {
 
 export type LockerStatus = 'Available' | 'Occupied' | 'Overdue' | 'Reserved' | 'Disabled';
 
+export interface LongOccupiedLocker {
+  number: number;
+  memberName: string;
+  checkInTime: string;
+  /** لحظهٔ دقیق ورود (ISO با Z) برای نمایش تاریخ/مدت دقیق */
+  enteredAtUtc?: string;
+  /** ساعت‌های سپری‌شده از ورود؛ اگر از هسته نیامده باشد تقریبی است */
+  hoursOccupied: number | null;
+  /** منبع تشخیص: سرور (دقیق) یا تخمین رابط از ساعت ورود */
+  source: 'server' | 'estimated';
+}
+
+export interface CloseLongOccupiedResult {
+  closed: number[];
+  failed: { number: number; reason: string }[];
+  message: string;
+  viaBatchApi: boolean;
+}
+
 export interface Locker {
   number: number;
   boardIp?: string;
@@ -59,6 +78,9 @@ export interface Locker {
   memberId?: number | null;
   checkInTime?: string;
   checkOutTime?: string;
+  /** لحظهٔ دقیق ورود/خروج (ISO با Z) برای محاسبهٔ مدت؛ برچسب‌های بالا فقط نمایشی‌اند */
+  enteredAtUtc?: string;
+  exitedAtUtc?: string;
   isReserved?: boolean;
   reservedOwner?: string;
 }
@@ -142,6 +164,8 @@ export interface LiveCheckInSheet {
   planTitle: string;
   remainingSessions: number;
   totalSessions: number;
+  subscriptionStartJalali?: string;
+  startJalali?: string;
   subscriptionEndJalali: string;
   debtToman: number;
   hasInsurance?: boolean;
@@ -224,6 +248,100 @@ export interface HardwareAutoDiagnosticReport {
   listenerBoundAddress: string;
   listenerLastError: string;
   overallMessage: string;
+}
+
+export interface BornaLiveProbeResult {
+  ok: boolean;
+  readOnlyEnforced?: boolean;
+  targetLabel?: string;
+  membersCount?: number | null;
+  fingerprintsCount?: number | null;
+  elapsedMs?: number | null;
+  message?: string;
+  error?: string | null;
+  checkedAtUtc?: string | null;
+}
+
+export interface LiveTestStatus {
+  ok: boolean;
+  hardwareLiveEnabled: boolean;
+  useCustomBuzzerFrames: boolean;
+  localBindIp: string;
+  listenerRunning: boolean;
+  listenerBoundAddress: string;
+  bornaConnectionConfigured: boolean;
+  bornaTargetLabel: string;
+  bornaReadOnlyEnforced: boolean;
+  lastBornaProbe: BornaLiveProbeResult | null;
+  safety: {
+    allowProductionInstance: boolean;
+    expectedIsolatedInstance: string;
+    writeToBornaBlocked: boolean;
+  };
+}
+
+export interface LiveTestConnectPayload {
+  confirmLiveTest: boolean;
+  connectHardware: boolean;
+  testBornaReadOnly: boolean;
+  persistLocalConfig: boolean;
+  localBindIp?: string;
+  configureFirewall?: boolean;
+  bornaConnectionString?: string;
+}
+
+export interface LiveTestConnectResponse {
+  ok: boolean;
+  hardwareLiveEnabled: boolean;
+  persistedToLocalFile: boolean;
+  useCustomBuzzerFrames: boolean;
+  bornaReadOnlyEnforced: boolean;
+  message: string;
+  hardware?: HardwareAutoDiagnosticReport | null;
+  borna?: BornaLiveProbeResult | null;
+}
+
+export interface LiveTestDisconnectResponse {
+  ok: boolean;
+  hardwareLiveEnabled: boolean;
+  bornaReadOnlyEnforced: boolean;
+  message: string;
+  hardware?: HardwareAutoDiagnosticReport | null;
+}
+
+export interface FingerprintEnrollmentStepDto {
+  stepNumber: number;
+  title: string;
+  status: string;
+  capturedAt?: string | null;
+  qualityScore?: number | null;
+  source?: string | null;
+  message?: string | null;
+}
+
+export interface FingerprintEnrollmentSessionDto {
+  ok: boolean;
+  sessionId: string;
+  memberId?: number | null;
+  slotIndex: number;
+  fingerLabel: string;
+  terminalFingerprintId?: number | null;
+  nextFreeFingerprintId: number;
+  mode: string;
+  isSimulated: boolean;
+  currentStep: number;
+  stepKey: string;
+  totalSteps: number;
+  completedSteps: number;
+  status: string;
+  message: string;
+  hasFinalTemplate: boolean;
+  templateSizeBytes: number;
+  templateSha256Short?: string | null;
+  savedToMember: boolean;
+  requiresLiveHardware: boolean;
+  expiresAtUtc: string;
+  steps: FingerprintEnrollmentStepDto[];
 }
 
 export interface AssistantGeneratedReport {

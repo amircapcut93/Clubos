@@ -1,5 +1,6 @@
 using ClubOS.Application.DTOs;
 using ClubOS.Core.Enums;
+using ClubOS.Core.Services;
 using ClubOS.Hardware.Drivers;
 using ClubOS.Hardware.Options;
 using ClubOS.Infrastructure.Persistence;
@@ -19,7 +20,8 @@ public sealed class ProductionReadinessTests
         await DatabaseInitializer.EnsureInitializedAsync(factory);
 
         using var controller = new ResilientWifiLockerController();
-        var reception = new ReceptionService(factory, controller);
+        var undoService = new UndoService(factory);
+        var reception = new ReceptionService(factory, controller, undoService);
 
         var female = await reception.CreateMemberAsync(new CreateMemberRequest(
             "مهسا", "اکبری", "09129998877", null, null, Gender.Female, null,
@@ -62,7 +64,8 @@ public sealed class ProductionReadinessTests
         Assert.Equal(0, empty.ActiveMembersCount);
 
         using var controller = new ResilientWifiLockerController();
-        var reception = new ReceptionService(factory, controller);
+        var undoService = new UndoService(factory);
+        var reception = new ReceptionService(factory, controller, undoService);
         var m = await reception.CreateMemberAsync(new CreateMemberRequest("سارا", "نادری", "09121234567", null, null, Gender.Female, null));
         var plan = (await reception.GetMembershipPlansAsync()).First(p => p.Title.Contains("۳ روز"));
         await reception.AssignSubscriptionAsync(new AssignSubscriptionRequest(m.Id, plan.Id, 15_000_000, 5_000_000, PaymentMethod.CardPos));
@@ -147,7 +150,8 @@ public sealed class ProductionReadinessTests
         await DatabaseInitializer.EnsureInitializedAsync(factory);
 
         using var controller = new ResilientWifiLockerController();
-        var reception = new ReceptionService(factory, controller);
+        var undoService = new UndoService(factory);
+        var reception = new ReceptionService(factory, controller, undoService);
 
         var member = await reception.CreateMemberAsync(new CreateMemberRequest(
             "کیانوش", "بهرامی", "09120001122", null, "CARD-9001", Gender.Male, null,
@@ -217,7 +221,8 @@ public sealed class ProductionReadinessTests
         await DatabaseInitializer.EnsureInitializedAsync(factory);
 
         using var controller = new ResilientWifiLockerController();
-        var reception = new ReceptionService(factory, controller);
+        var undoService = new UndoService(factory);
+        var reception = new ReceptionService(factory, controller, undoService);
 
         var m1 = await reception.CreateMemberAsync(new CreateMemberRequest("امیر", "احمدی", "09121111111", null, null, Gender.Male, null));
         var m2 = await reception.CreateMemberAsync(new CreateMemberRequest("رضا", "صادقی", "09122222222", null, null, Gender.Male, null));
@@ -261,6 +266,198 @@ public sealed class ProductionReadinessTests
             Assert.False(probe.PingSucceeded);
             Assert.False(probe.TcpPortOpen);
         }
+    }
+
+    [Fact]
+    public async Task LongOccupiedLockers_IdentifiesAndClosesSafelyWithoutTouchingRecentOrSessions()
+    {
+        var dbName = $"ClubOS_LongOcc_{Guid.NewGuid():N}";
+        var factory = new InMemoryFactory(dbName);
+        await DatabaseInitializer.EnsureInitializedAsync(factory);
+
+        using var controller = new ResilientWifiLockerController();
+        var undoService = new UndoService(factory);
+        var reception = new ReceptionService(factory, controller, undoService);
+
+        var plan = (await reception.GetMembershipPlansAsync()).First(p => p.Title.Contains("هر روز"));
+        var m1 = await reception.CreateMemberAsync(new CreateMemberRequest("فرهاد", "کریمی", "09123000001", null, null, Gender.Male, null));
+        var m2 = await reception.CreateMemberAsync(new CreateMemberRequest("پدرام", "موسوی", "09123000002", null, null, Gender.Male, null));
+        var m3 = await reception.CreateMemberAsync(new CreateMemberRequest("نیما", "رحیمی", "09123000003", null, null, Gender.Male, null));
+
+        await reception.AssignSubscriptionAsync(new AssignSubscriptionRequest(m1.Id, plan.Id, plan.PriceIrr, 0, PaymentMethod.CardPos));
+        await reception.AssignSubscriptionAsync(new AssignSubscriptionRequest(m2.Id, plan.Id, plan.PriceIrr, 0, PaymentMethod.CardPos));
+        await reception.AssignSubscriptionAsync(new AssignSubscriptionRequest(m3.Id, plan.Id, plan.PriceIrr, 0, PaymentMethod.CardPos));
+
+        await reception.CheckInMemberToLockerAsync(1, m1.Id);
+        await reception.CheckInMemberToLockerAsync(2, m2.Id);
+        await reception.CheckInMemberToLockerAsync(3, m3.Id);
+
+        // Age assignments in isolated in-memory DB: locker 1 = 14h, locker 2 = 9h, locker 3 = 2h.
+        await using (var db = factory.CreateDbContext())
+        {
+            var assignments = await db.LockerAssignments.Include(a => a.Locker).ToListAsync();
+            foreach (var a in assignments)
+            {
+                var offset = a.Locker!.LockerNumber switch
+                {
+                    1 => -14,
+                    2 => -9,
+                    _ => -2
+                };
+                a.AssignedAtUtc = DateTime.UtcNow.AddHours(offset);
+            }
+            await db.SaveChangesAsync();
+        }
+
+        var beforeFile = await reception.GetMemberFileAsync(m1.Id);
+        var beforeRemaining = beforeFile!.Subscriptions[0].RemainingSessions;
+
+        // List with 8-hour threshold -> only [1, 2], ordered by longest duration first.
+        var stale = await reception.GetLongOccupiedLockersAsync(8);
+        Assert.Equal(new[] { 1, 2 }, stale.Select(x => x.LockerNumber).ToArray());
+        Assert.True(stale[0].HoursOccupied >= stale[1].HoursOccupied);
+
+        // Targeted close with mixed valid, recent, and unoccupied numbers.
+        var targeted = await reception.CloseLongOccupiedLockersAsync([1, 3, 99], thresholdHours: 8, reason: "UnitTestRelease");
+        Assert.Equal(new[] { 1 }, targeted.ClosedLockerNumbers);
+        Assert.Equal(2, targeted.Failed.Count);
+        Assert.Contains(targeted.Failed, f => f.LockerNumber == 3 && f.Reason.Contains("آستانه"));
+        Assert.Contains(targeted.Failed, f => f.LockerNumber == 99 && f.Reason.Contains("اشغال نیست"));
+
+        // Verify member 1 sessions were NOT modified and attendance exit was recorded.
+        var afterFile = await reception.GetMemberFileAsync(m1.Id);
+        Assert.Equal(beforeRemaining, afterFile!.Subscriptions[0].RemainingSessions);
+
+        await using (var db = factory.CreateDbContext())
+        {
+            var a1 = await db.LockerAssignments.Include(a => a.Locker).SingleAsync(a => a.Locker!.LockerNumber == 1);
+            Assert.False(a1.IsActive);
+            Assert.Equal("UnitTestRelease", a1.ReleaseReason);
+            Assert.NotNull(a1.ReleasedAtUtc);
+            var att1 = await db.AttendanceRecords.SingleAsync(a => a.Id == a1.AttendanceId);
+            Assert.NotNull(att1.ExitedAtUtc);
+            Assert.True(await db.AuditLogs.AnyAsync(l => l.Action == "LongOccupiedBulkRelease"));
+        }
+
+        // Bulk close remaining >= 8h -> closes locker 2 only, leaves recent locker 3 occupied.
+        var bulk = await reception.CloseLongOccupiedLockersAsync(null, thresholdHours: 8);
+        Assert.Equal(new[] { 2 }, bulk.ClosedLockerNumbers);
+
+        var tiles = await reception.GetAllLockerTilesAsync();
+        Assert.Equal(84, tiles.Count);
+        Assert.Equal(LockerState.Available, tiles.Single(t => t.LockerNumber == 1).State);
+        Assert.Equal(LockerState.Available, tiles.Single(t => t.LockerNumber == 2).State);
+        Assert.Equal(LockerState.Occupied, tiles.Single(t => t.LockerNumber == 3).State);
+    }
+
+    [Fact]
+    public async Task BuzzerPatternService_ReturnsDistinctPatternsAndResolvesAllStates()
+    {
+        var buzzer = new BuzzerPatternService();
+        var patterns = buzzer.GetPatterns();
+        Assert.Equal(7, patterns.Count);
+
+        // Every pattern must have a unique tone signature (freq/duration/gap sequence).
+        var signatures = patterns
+            .Select(p => string.Join("|", p.Segments.Select(s => $"{s.FrequencyHz}:{s.DurationMs}:{s.PauseAfterMs}")))
+            .ToHashSet();
+        Assert.Equal(patterns.Count, signatures.Count);
+
+        Assert.Equal(BuzzerPattern.SuccessEntry, buzzer.ResolveForEntry(0, false, 20, 10));
+        Assert.Equal(BuzzerPattern.WarningDebtOrExpiry, buzzer.ResolveForEntry(500_000, false, 20, 10));
+        Assert.Equal(BuzzerPattern.WarningDebtOrExpiry, buzzer.ResolveForEntry(0, true, 20, 10));
+        Assert.Equal(BuzzerPattern.WarningDebtOrExpiry, buzzer.ResolveForEntry(0, false, 2, 10));
+        Assert.Equal(BuzzerPattern.WarningDebtOrExpiry, buzzer.ResolveForEntry(0, false, 20, 2));
+
+        var dbName = $"ClubOS_Buzzer_{Guid.NewGuid():N}";
+        var factory = new InMemoryFactory(dbName);
+        await DatabaseInitializer.EnsureInitializedAsync(factory);
+
+        using var controller = new ResilientWifiLockerController();
+        var undoService = new UndoService(factory);
+        var reception = new ReceptionService(factory, controller, undoService, buzzer);
+        var plan = (await reception.GetMembershipPlansAsync()).First(p => p.Title.Contains("هر روز"));
+
+        // Unknown scan -> ErrorDenied
+        var unknown = await reception.ProcessAccessScanAsync(
+            new ClubOS.Core.Interfaces.AccessScanEvent("ترمینال ورودی (.101)", 43101, null, 99999, DateTime.UtcNow));
+        Assert.Equal(BuzzerPattern.ErrorDenied, unknown.Decision.BuzzerPattern);
+
+        // Healthy member -> SuccessEntry -> cooldown -> locker reopen (.102) -> exit after cooldown
+        var okMember = await reception.CreateMemberAsync(new CreateMemberRequest(
+            "بهنام", "راد", "09124000001", null, null, Gender.Male, null,
+            [new FingerprintEnrollmentInput(1, "شست راست", 701, new byte[498])]));
+        await reception.AssignSubscriptionAsync(new AssignSubscriptionRequest(okMember.Id, plan.Id, plan.PriceIrr, 0, PaymentMethod.CardPos));
+
+        var entry = await reception.ProcessAccessScanAsync(
+            new ClubOS.Core.Interfaces.AccessScanEvent("ترمینال ورودی (.101)", 43101, null, 701, DateTime.UtcNow));
+        Assert.Equal(BuzzerPattern.SuccessEntry, entry.Decision.BuzzerPattern);
+
+        var dup = await reception.ProcessAccessScanAsync(
+            new ClubOS.Core.Interfaces.AccessScanEvent("ترمینال ورودی (.101)", 43101, null, 701, DateTime.UtcNow));
+        Assert.Equal(BuzzerPattern.DoubleScanCooldown, dup.Decision.BuzzerPattern);
+
+        var reopen = await reception.ProcessAccessScanAsync(
+            new ClubOS.Core.Interfaces.AccessScanEvent("ترمینال کمد (.102)", 43102, null, 701, DateTime.UtcNow));
+        Assert.Equal(BuzzerPattern.LockerReopen, reopen.Decision.BuzzerPattern);
+
+        await using (var db = factory.CreateDbContext())
+        {
+            var a = await db.LockerAssignments.SingleAsync(x => x.MemberId == okMember.Id && x.IsActive);
+            a.AssignedAtUtc = DateTime.UtcNow.AddMinutes(-30);
+            await db.SaveChangesAsync();
+        }
+
+        var exit = await reception.ProcessAccessScanAsync(
+            new ClubOS.Core.Interfaces.AccessScanEvent("ترمینال ورودی (.101)", 43101, null, 701, DateTime.UtcNow));
+        Assert.Equal(BuzzerPattern.SuccessExit, exit.Decision.BuzzerPattern);
+
+        // Debt member -> WarningDebtOrExpiry
+        var debtMember = await reception.CreateMemberAsync(new CreateMemberRequest(
+            "سینا", "شریفی", "09124000002", null, null, Gender.Male, null,
+            [new FingerprintEnrollmentInput(1, "شست راست", 702, new byte[498])]));
+        await reception.AssignSubscriptionAsync(new AssignSubscriptionRequest(debtMember.Id, plan.Id, plan.PriceIrr - 1_000_000, 0, PaymentMethod.CardPos));
+
+        var debtEntry = await reception.ProcessAccessScanAsync(
+            new ClubOS.Core.Interfaces.AccessScanEvent("ترمینال ورودی (.101)", 43101, null, 702, DateTime.UtcNow));
+        Assert.Equal(BuzzerPattern.WarningDebtOrExpiry, debtEntry.Decision.BuzzerPattern);
+    }
+
+    [Fact]
+    public async Task BornaLiveReadOnlyProbe_EnforcesReadOnly_RequiresConfirm_AndStripsCredentials()
+    {
+        const string raw = "Server=127.0.0.1,59997;Database=club;User ID=secretUser;Password=SuperSecretPassword!;Connect Timeout=60;";
+        var sanitized = BornaLiveReadOnlyProbe.SanitizeTargetLabel(raw);
+        Assert.Equal("127.0.0.1,59997 / club", sanitized);
+        Assert.DoesNotContain("secretUser", sanitized, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("SuperSecretPassword", sanitized, StringComparison.OrdinalIgnoreCase);
+
+        var safeConnStr = BornaLiveReadOnlyProbe.BuildReadOnlyConnectionString(raw);
+        var builder = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(safeConnStr);
+        Assert.Equal(Microsoft.Data.SqlClient.ApplicationIntent.ReadOnly, builder.ApplicationIntent);
+        Assert.Equal(5, builder.ConnectTimeout);
+        Assert.False(builder.Pooling);
+        Assert.Equal("ClubOS_LiveReadOnlyProbe", builder.ApplicationName);
+
+        var probe = new BornaLiveReadOnlyProbe(raw);
+
+        // Without explicit confirmation, probe must block immediately without touching SQL.
+        var blocked = await probe.ProbeAsync(confirmLiveTest: false);
+        Assert.False(blocked.Ok);
+        Assert.True(blocked.BlockedByGuard);
+        Assert.True(blocked.ReadOnlyEnforced);
+        Assert.Null(probe.LastResult);
+
+        // With explicit confirmation against an unreachable loopback port, fails gracefully with read-only enforced.
+        var unreachable = await probe.ProbeAsync(confirmLiveTest: true);
+        Assert.False(unreachable.Ok);
+        Assert.False(unreachable.BlockedByGuard);
+        Assert.True(unreachable.ReadOnlyEnforced);
+        Assert.Equal("127.0.0.1,59997 / club", unreachable.TargetLabel);
+        Assert.NotNull(probe.LastResult);
+
+        probe.ClearLastResult();
+        Assert.Null(probe.LastResult);
     }
 
     private sealed class InMemoryFactory(string dbName) : IDbContextFactory<ClubOsDbContext>

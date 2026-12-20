@@ -27,6 +27,12 @@ public sealed class HardwareRuntimeOptions
     public int AccessTerminal102Port { get; set; } = 43102;
     public bool EnableBackgroundTerminalListeners { get; set; } = true;
 
+    /// <summary>
+    /// Safety guard: when false (default), legacy '1'/'0' buzzer bytes are sent for compatibility.
+    /// Set to true only after the real club terminal protocol (0x55 0xAA ...) is verified with live hardware.
+    /// </summary>
+    public bool UseCustomBuzzerFrames { get; set; } = false;
+
     public void ApplyFrom(HardwareRuntimeOptions source)
     {
         AllowNonLoopbackTargets = source.AllowNonLoopbackTargets;
@@ -42,5 +48,6 @@ public sealed class HardwareRuntimeOptions
         AccessTerminal101Port = Math.Clamp(source.AccessTerminal101Port, 1024, 65535);
         AccessTerminal102Port = Math.Clamp(source.AccessTerminal102Port, 1024, 65535);
         EnableBackgroundTerminalListeners = source.EnableBackgroundTerminalListeners;
+        UseCustomBuzzerFrames = source.UseCustomBuzzerFrames;
     }
 }

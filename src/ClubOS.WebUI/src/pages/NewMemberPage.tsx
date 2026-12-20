@@ -15,10 +15,14 @@ import {
   CheckCircle2,
   Wallet,
   Sparkles,
+  Dumbbell,
+  ScanLine,
+  IdCard,
 } from 'lucide-react';
 import type { RuntimeModulesConfig } from '../types/clubos';
 import { DEFAULT_MODULES_CONFIG } from '../types/clubos';
 import { apiPost, faNum } from '../api/client';
+import { FingerprintEnrollWizard } from '../components/FingerprintEnrollWizard';
 import { cn } from '../utils/cn';
 
 interface FingerSlotDraft {
@@ -45,6 +49,112 @@ interface Props {
   }) => Promise<void>;
 }
 
+type StationAccent = 'emerald' | 'sky' | 'violet';
+
+interface StationTone {
+  card: string;
+  rail: string;
+  header: string;
+  iconBox: string;
+  stepBadge: string;
+  iconText: string;
+}
+
+/** پالت رنگی ملایم و متمایز برای هر ایستگاه ثبت‌نام (سازگار با همه پوسته‌ها) */
+const STATION_TONES: Record<StationAccent, StationTone> = {
+  emerald: {
+    card: 'bg-emerald-500/[0.055] border-emerald-500/35',
+    rail: 'bg-gradient-to-b from-emerald-300 via-emerald-500 to-emerald-700',
+    header: 'bg-emerald-500/[0.10] border-emerald-500/25',
+    iconBox: 'bg-emerald-500/15 border-emerald-500/40 text-emerald-500',
+    stepBadge: 'bg-emerald-500/15 border-emerald-500/40 text-emerald-500',
+    iconText: 'text-emerald-500',
+  },
+  sky: {
+    card: 'bg-sky-500/[0.055] border-sky-500/35',
+    rail: 'bg-gradient-to-b from-sky-300 via-sky-500 to-blue-700',
+    header: 'bg-sky-500/[0.10] border-sky-500/25',
+    iconBox: 'bg-sky-500/15 border-sky-500/40 text-sky-500',
+    stepBadge: 'bg-sky-500/15 border-sky-500/40 text-sky-500',
+    iconText: 'text-sky-500',
+  },
+  violet: {
+    card: 'bg-violet-500/[0.055] border-violet-500/35',
+    rail: 'bg-gradient-to-b from-violet-300 via-violet-500 to-purple-700',
+    header: 'bg-violet-500/[0.10] border-violet-500/25',
+    iconBox: 'bg-violet-500/15 border-violet-500/40 text-violet-500',
+    stepBadge: 'bg-violet-500/15 border-violet-500/40 text-violet-500',
+    iconText: 'text-violet-500',
+  },
+};
+
+interface StationCardProps {
+  accent: StationAccent;
+  step: string;
+  title: string;
+  subtitle: string;
+  icon: React.ReactNode;
+  accessory?: React.ReactNode;
+  children: React.ReactNode;
+  testId: string;
+}
+
+/** کارت ایستگاه با نوار رنگی کنار، هدر رنگی و آیکون متمایز */
+const StationCard: React.FC<StationCardProps> = ({
+  accent,
+  step,
+  title,
+  subtitle,
+  icon,
+  accessory,
+  children,
+  testId,
+}) => {
+  const tone = STATION_TONES[accent];
+  return (
+    <section
+      data-station={testId}
+      data-station-accent={accent}
+      className={cn('relative overflow-hidden rounded-2xl border-2 shadow-[var(--club-shadow)]', tone.card)}
+    >
+      <div className={cn('absolute inset-y-0 right-0 w-[5px]', tone.rail)} aria-hidden="true" />
+      <div
+        className={cn(
+          'flex flex-wrap items-center justify-between gap-2 pr-5 sm:pr-6 pl-4 sm:pl-5 py-3 border-b',
+          tone.header
+        )}
+      >
+        <div className="flex items-center gap-3 min-w-0">
+          <span
+            className={cn(
+              'w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 shadow-inner',
+              tone.iconBox
+            )}
+          >
+            {icon}
+          </span>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span
+                className={cn(
+                  'px-2 py-0.5 rounded-md border text-[10.5px] font-black tnum shrink-0',
+                  tone.stepBadge
+                )}
+              >
+                گام {step}
+              </span>
+              <h2 className="font-black text-[15px] text-club-text tracking-tight">{title}</h2>
+            </div>
+            <p className="text-[11px] text-club-muted mt-1">{subtitle}</p>
+          </div>
+        </div>
+        {accessory}
+      </div>
+      <div className="pr-5 sm:pr-6 pl-4 sm:pl-5 py-4 flex flex-col gap-4">{children}</div>
+    </section>
+  );
+};
+
 export const NewMemberPage: React.FC<Props> = ({ plansConfig, onCreateMember }) => {
   const cfg = plansConfig || DEFAULT_MODULES_CONFIG.plans;
   const [fullName, setFullName] = useState('');
@@ -61,6 +171,7 @@ export const NewMemberPage: React.FC<Props> = ({ plansConfig, onCreateMember }) 
     { slotIndex: 3, fingerLabel: 'اشاره چپ', enrolled: false, terminalFingerprintId: null, manualIdText: '' },
   ]);
   const [capturingSlot, setCapturingSlot] = useState<number | null>(null);
+  const [wizardSlot, setWizardSlot] = useState<{ slotIndex: number; label: string } | null>(null);
   const [fpNotice, setFpNotice] = useState<{
     kind: 'ok' | 'warn';
     text: string;
@@ -235,28 +346,40 @@ export const NewMemberPage: React.FC<Props> = ({ plansConfig, onCreateMember }) 
   return (
     <div className="flex flex-col gap-4 max-w-[1640px] mx-auto" data-enter-form>
       {/* Top Intake Header + Live Progress Stepper */}
-      <div className="hw-panel p-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-club-primary/15 border border-club-primary/40 text-club-primary flex items-center justify-center shrink-0">
-            <UserPlus className="w-5 h-5" />
+      <div className="relative overflow-hidden hw-panel p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+        <div
+          className="absolute inset-y-0 right-0 w-1.5 bg-gradient-to-b from-emerald-400 via-sky-500 to-violet-500"
+          aria-hidden="true"
+        />
+        <div className="flex items-center gap-3.5 pr-2">
+          <div className="w-12 h-12 rounded-2xl bg-club-primary/15 border border-club-primary/40 text-club-primary flex items-center justify-center shrink-0 shadow-inner">
+            <UserPlus className="w-6 h-6" />
           </div>
           <div>
-            <h1 className="text-[18.5px] font-black tracking-tight flex items-center gap-2">
+            <h1 className="text-[19px] font-black tracking-tight flex items-center gap-2 flex-wrap">
               <span>ثبت‌نام عضو جدید</span>
-              <span className="text-[10.5px] font-mono px-2 py-0.5 rounded-md bg-club-recessed border border-club-border text-club-primary font-bold">
+              <span className="text-[10.5px] font-mono px-2 py-0.5 rounded-md bg-club-primary/12 border border-club-primary/30 text-club-primary font-bold">
                 FAST INTAKE
               </span>
             </h1>
-            <p className="text-[11.5px] text-club-muted mt-0.5">
-              ورود سریع با کلید Enter • محاسبه آنی بدهی و تخفیف • ثبت بیومتریک مستقیم روی ترمینال .۱۰۱ و .۱۰۲
+            <p className="text-[11.5px] text-club-muted mt-1 leading-relaxed">
+              سه گام رنگی: <b className="text-emerald-500">هویت</b>، <b className="text-sky-500">اشتراک و مالی</b> و{' '}
+              <b className="text-violet-500">اثرانگشت</b> • ورود سریع با کلید Enter • محاسبه آنی بدهی و تخفیف
             </p>
           </div>
         </div>
 
-        {/* Live 3-Stage Stepper Pills + Keyboard Hint */}
+        {/* Live 3-Stage Stepper Chips + Keyboard Hint */}
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1.5 hw-recessed px-2.5 py-1.5 rounded-xl border border-club-border text-[11px] font-extrabold tnum">
-            <span className={cn('inline-flex items-center gap-1', identityReady ? 'text-emerald-400' : 'text-club-text')}>
+          <div className="flex items-center gap-1.5 hw-recessed px-2 py-1.5 rounded-xl border border-club-border text-[11px] font-extrabold tnum">
+            <span
+              className={cn(
+                'inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border transition-colors',
+                identityReady
+                  ? 'bg-emerald-500/12 border-emerald-500/35 text-emerald-500'
+                  : 'bg-amber-500/10 border-amber-500/30 text-amber-500'
+              )}
+            >
               <span
                 className={cn(
                   'w-2 h-2 rounded-full',
@@ -265,17 +388,24 @@ export const NewMemberPage: React.FC<Props> = ({ plansConfig, onCreateMember }) 
               />
               ۱. هویت
             </span>
-            <span className="text-club-muted/40">›</span>
-            <span className="inline-flex items-center gap-1 text-sky-400">
+            <span className="text-club-muted/40">‹</span>
+            <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border bg-sky-500/12 border-sky-500/35 text-sky-500">
               <span className="w-2 h-2 rounded-full bg-sky-400" />
               ۲. اشتراک و مالی
             </span>
-            <span className="text-club-muted/40">›</span>
-            <span className={cn('inline-flex items-center gap-1', enrolledCount > 0 ? 'text-club-primary' : 'text-club-muted')}>
+            <span className="text-club-muted/40">‹</span>
+            <span
+              className={cn(
+                'inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border transition-colors',
+                enrolledCount > 0
+                  ? 'bg-violet-500/12 border-violet-500/35 text-violet-500'
+                  : 'bg-club-surface2 border-club-border text-club-muted'
+              )}
+            >
               <span
                 className={cn(
                   'w-2 h-2 rounded-full',
-                  enrolledCount > 0 ? 'bg-club-primary' : 'bg-zinc-600'
+                  enrolledCount > 0 ? 'bg-violet-400' : 'bg-zinc-600'
                 )}
               />
               ۳. اثرانگشت ({faNum(enrolledCount)}/۳)
@@ -290,35 +420,40 @@ export const NewMemberPage: React.FC<Props> = ({ plansConfig, onCreateMember }) 
       </div>
 
       {errorMsg && (
-        <div className="rounded-xl bg-rose-500/12 border border-rose-500/40 px-4 py-2.5 text-[12px] font-bold text-rose-400">
-          {errorMsg}
+        <div
+          role="alert"
+          className="rounded-xl bg-rose-500/12 border-2 border-rose-500/45 px-4 py-3 text-[12px] font-bold text-rose-400 flex items-center gap-2"
+        >
+          <Shield className="w-4 h-4 shrink-0" />
+          <span>{errorMsg}</span>
         </div>
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-        {/* Right (RTL main): 3 Tactile Stations */}
-        <div className="lg:col-span-8 flex flex-col gap-4">
-          {/* Station 1: Member Identity */}
-          <div className="hw-panel p-4 sm:p-5 flex flex-col gap-4 relative overflow-hidden">
-            <div className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-l from-club-primary/80 via-sky-400/40 to-transparent" />
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5">
-                <span className="w-7 h-7 rounded-lg bg-club-primary/15 border border-club-primary/40 text-club-primary flex items-center justify-center font-black text-[12px] tnum">
-                  ۱
-                </span>
-                <div>
-                  <div className="font-black text-[14px]">مشخصات فردی عضو</div>
-                  <div className="text-[11px] text-club-muted">نام و شماره تماس برای ایجاد پرونده و صدور کارت</div>
-                </div>
-              </div>
-              {identityReady && (
-                <span className="px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-400 text-[11px] font-extrabold inline-flex items-center gap-1">
+        {/* Right (RTL main): 3 color-coded Stations */}
+        <div className="lg:col-span-8 flex flex-col gap-5">
+          {/* Station 1: Member Identity — Emerald */}
+          <StationCard
+            accent="emerald"
+            step="۱"
+            testId="identity"
+            title="مشخصات فردی عضو"
+            subtitle="نام و شماره تماس برای ایجاد پرونده و صدور کارت"
+            icon={<IdCard className="w-5 h-5" />}
+            accessory={
+              identityReady ? (
+                <span className="px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/40 text-emerald-500 text-[11px] font-extrabold inline-flex items-center gap-1">
                   <CheckCircle2 className="w-3.5 h-3.5" />
                   <span>هویت تکمیل شد</span>
                 </span>
-              )}
-            </div>
-
+              ) : (
+                <span className="px-2.5 py-1 rounded-full bg-club-surface2 border border-club-border text-club-muted text-[11px] font-bold inline-flex items-center gap-1">
+                  <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" />
+                  <span>در انتظار نام و موبایل</span>
+                </span>
+              )
+            }
+          >
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
                 <label className="text-[11.5px] text-club-muted font-bold">نام و نام خانوادگی *</label>
@@ -399,26 +534,22 @@ export const NewMemberPage: React.FC<Props> = ({ plansConfig, onCreateMember }) 
                 </div>
               </div>
             </div>
-          </div>
+          </StationCard>
 
-          {/* Station 2: Plan Pads, Insurance Switch & Financial Allocation */}
-          <div className="hw-panel p-4 sm:p-5 flex flex-col gap-4 relative overflow-hidden">
-            <div className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-l from-sky-400/80 via-club-primary/40 to-transparent" />
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5">
-                <span className="w-7 h-7 rounded-lg bg-sky-500/15 border border-sky-500/40 text-sky-400 flex items-center justify-center font-black text-[12px] tnum">
-                  ۲
-                </span>
-                <div>
-                  <div className="font-black text-[14px]">انتخاب پلن ورزشی، بیمه و محاسبه پرداخت</div>
-                  <div className="text-[11px] text-club-muted">تغییر پلن یا بیمه، مبلغ نهایی را به‌صورت خودکار به‌روزرسانی می‌کند</div>
-                </div>
-              </div>
-              <span className="text-[12px] font-black text-club-primary tnum">
+          {/* Station 2: Plan Pads, Insurance Switch & Financial Allocation — Sky */}
+          <StationCard
+            accent="sky"
+            step="۲"
+            testId="plan-finance"
+            title="انتخاب پلن ورزشی، بیمه و محاسبه پرداخت"
+            subtitle="تغییر پلن یا بیمه، مبلغ نهایی را به‌صورت خودکار به‌روزرسانی می‌کند"
+            icon={<Dumbbell className="w-5 h-5" />}
+            accessory={
+              <span className="px-3 py-1.5 rounded-xl bg-sky-500/12 border border-sky-500/40 text-[12px] font-black text-sky-500 tnum">
                 جمع کل: {faNum(total)} تومان
               </span>
-            </div>
-
+            }
+          >
             {/* Hardware Plan Pads */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {(
@@ -652,37 +783,33 @@ export const NewMemberPage: React.FC<Props> = ({ plansConfig, onCreateMember }) 
                 </div>
               </div>
             </div>
-          </div>
+          </StationCard>
 
-          {/* Station 3: 3-Fingerprint Enrollment Hardware Deck */}
-          <div className="hw-panel p-4 sm:p-5 flex flex-col gap-3.5 relative overflow-hidden">
-            <div className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-l from-emerald-400/80 via-club-primary/30 to-transparent" />
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5">
-                <span className="w-7 h-7 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-emerald-400 flex items-center justify-center font-black text-[12px] tnum">
-                  ۳
-                </span>
-                <div>
-                  <div className="font-black text-[14px]">ثبت تا ۳ اثر انگشت (.۱۰۱ ورود و .۱۰۲ کمدها)</div>
-                  <div className="text-[11px] text-club-muted">امکان اسکن مستقیم از دستگاه، دریافت کد خودکار یا ثبت کد دستی</div>
-                </div>
-              </div>
-              <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-club-recessed border border-club-border">
+          {/* Station 3: 3-Fingerprint Enrollment Hardware Deck — Violet */}
+          <StationCard
+            accent="violet"
+            step="۳"
+            testId="biometrics"
+            title="ثبت تا ۳ اثر انگشت (.۱۰۱ ورود و .۱۰۲ کمدها)"
+            subtitle="امکان اسکن مستقیم از دستگاه، دریافت کد خودکار یا ثبت کد دستی"
+            icon={<ScanLine className="w-5 h-5" />}
+            accessory={
+              <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-club-surface2 border border-violet-500/30">
                 {slots.map((s) => (
                   <span
                     key={s.slotIndex}
                     className={cn(
                       'w-2.5 h-2.5 rounded-full transition-all',
-                      s.enrolled ? 'bg-emerald-400 shadow-[0_0_8px_#10b981]' : 'bg-zinc-700'
+                      s.enrolled ? 'bg-violet-400 shadow-[0_0_8px_#8b5cf6]' : 'bg-zinc-600'
                     )}
                   />
                 ))}
-                <span className="text-[11px] font-black text-club-primary mr-1 tnum">
+                <span className="text-[11px] font-black text-violet-500 mr-1 tnum">
                   {faNum(enrolledCount)} / ۳
                 </span>
               </div>
-            </div>
-
+            }
+          >
             {fpNotice && (
               <div
                 className={cn(
@@ -715,7 +842,7 @@ export const NewMemberPage: React.FC<Props> = ({ plansConfig, onCreateMember }) 
                     className={cn(
                       'p-3.5 rounded-2xl border flex flex-col justify-between gap-3 transition-all',
                       slot.enrolled
-                        ? 'bg-emerald-500/10 border-emerald-500/50 shadow-[0_0_0_1px_rgba(16,185,129,0.2)]'
+                        ? 'bg-violet-500/10 border-violet-500/50 shadow-[0_0_0_1px_rgba(139,92,246,0.22)]'
                         : isCapturing
                         ? 'bg-sky-500/10 border-sky-400/60'
                         : 'bg-club-recessed border-club-border'
@@ -727,7 +854,7 @@ export const NewMemberPage: React.FC<Props> = ({ plansConfig, onCreateMember }) 
                           className={cn(
                             'w-9 h-9 rounded-xl flex items-center justify-center border shrink-0 transition-all',
                             slot.enrolled
-                              ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-400'
+                              ? 'bg-violet-500/20 border-violet-500/50 text-violet-400'
                               : isCapturing
                               ? 'bg-sky-500/20 border-sky-400 text-sky-300 animate-pulse'
                               : 'bg-club-surface2 border-club-border text-club-muted'
@@ -750,7 +877,7 @@ export const NewMemberPage: React.FC<Props> = ({ plansConfig, onCreateMember }) 
                       {slot.enrolled && slot.terminalFingerprintId && (
                         <span
                           dir="ltr"
-                          className="px-2 py-0.5 rounded-lg bg-emerald-500/15 border border-emerald-500/35 font-mono text-[10.5px] font-black text-emerald-300"
+                          className="px-2 py-0.5 rounded-lg bg-violet-500/15 border border-violet-500/35 font-mono text-[10.5px] font-black text-violet-300"
                         >
                           #{slot.terminalFingerprintId}
                         </span>
@@ -758,6 +885,17 @@ export const NewMemberPage: React.FC<Props> = ({ plansConfig, onCreateMember }) 
                     </div>
 
                     <div className="flex flex-col gap-1.5">
+                      <button
+                        type="button"
+                        data-enroll-wizard={slot.slotIndex}
+                        disabled={capturingSlot !== null}
+                        onClick={() => setWizardSlot({ slotIndex: slot.slotIndex, label: slot.fingerLabel })}
+                        className="w-full h-8 px-2.5 rounded-lg bg-violet-500/20 border border-violet-500/45 text-violet-200 hover:bg-violet-500/30 text-[11px] font-extrabold inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+                      >
+                        <Fingerprint className="w-3.5 h-3.5" />
+                        <span>ثبت ۳مرحله‌ای (سبک برنا)</span>
+                      </button>
+
                       <div className="flex items-center gap-1.5">
                         <button
                           type="button"
@@ -822,12 +960,15 @@ export const NewMemberPage: React.FC<Props> = ({ plansConfig, onCreateMember }) 
                 );
               })}
             </div>
-          </div>
+          </StationCard>
         </div>
 
         {/* Left: Metallic ALPHA VIP Member Pass + Submission Rail */}
         <div className="lg:col-span-4 flex flex-col gap-3.5 sticky top-[72px]">
-          <div className="rounded-2xl bg-gradient-to-br from-[#141821] via-[#0e1117] to-[#090b0f] text-white border border-white/15 p-5 flex flex-col gap-4 shadow-2xl relative overflow-hidden">
+          <div
+            data-vip-pass
+            className="rounded-2xl bg-gradient-to-br from-[#141821] via-[#0e1117] to-[#090b0f] text-white border border-white/15 ring-1 ring-club-primary/35 p-5 flex flex-col gap-4 shadow-2xl relative overflow-hidden"
+          >
             {/* Subtle hardware hairline glow */}
             <div className="absolute -top-12 -left-12 w-40 h-40 rounded-full bg-club-primary/15 blur-2xl pointer-events-none" />
             <div className="absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/30 to-transparent" />
@@ -919,7 +1060,11 @@ export const NewMemberPage: React.FC<Props> = ({ plansConfig, onCreateMember }) 
           </div>
 
           {/* Itemized Quick Receipt */}
-          <div className="hw-panel p-3.5 flex flex-col gap-2 text-[11.5px] tnum">
+          <div
+            data-quick-receipt
+            className="relative overflow-hidden rounded-2xl bg-sky-500/[0.06] border-2 border-sky-500/25 shadow-[var(--club-shadow)] p-3.5 pl-4 flex flex-col gap-2 text-[11.5px] tnum"
+          >
+            <div className="absolute inset-y-0 left-0 w-[4px] bg-gradient-to-b from-sky-300 via-sky-500 to-blue-700" aria-hidden="true" />
             <div className="flex items-center justify-between text-club-muted">
               <span>شهریه {planName}:</span>
               <span className="font-bold text-club-text">{faNum(planPrice)} تومان</span>
@@ -947,6 +1092,33 @@ export const NewMemberPage: React.FC<Props> = ({ plansConfig, onCreateMember }) 
           </button>
         </div>
       </div>
+      <FingerprintEnrollWizard
+        open={Boolean(wizardSlot)}
+        memberId={null}
+        memberName={fullName.trim() || undefined}
+        slotIndex={wizardSlot?.slotIndex ?? 1}
+        fingerLabel={wizardSlot?.label ?? 'شست راست'}
+        onClose={() => setWizardSlot(null)}
+        onCompleted={(session) => {
+          const assignedId = session.terminalFingerprintId ?? null;
+          setSlots((prev) =>
+            prev.map((s) =>
+              s.slotIndex === session.slotIndex
+                ? {
+                    ...s,
+                    enrolled: true,
+                    terminalFingerprintId: assignedId,
+                    manualIdText: assignedId ? String(assignedId) : s.manualIdText,
+                  }
+                : s
+            )
+          );
+          setFpNotice({
+            kind: 'ok',
+            text: `اثرانگشت ${session.fingerLabel} با شناسه #${assignedId ?? '—'} در ۳ مرحله آماده ثبت شد.`,
+          });
+        }}
+      />
     </div>
   );
 };

@@ -42,6 +42,25 @@ public sealed record LockerTileDto(
     DateTime? ExitedAtUtc,
     bool IsOverdue);
 
+public sealed record LongOccupiedLockerDto(
+    int LockerId,
+    int LockerNumber,
+    string BoardIp,
+    int BoardPortZeroBased,
+    int AssignedMemberId,
+    string AssignedMemberName,
+    DateTime EnteredAtUtc,
+    double HoursOccupied,
+    bool IsOverdue);
+
+public sealed record LongOccupiedCloseFailureDto(
+    int LockerNumber,
+    string Reason);
+
+public sealed record LongOccupiedCloseResultDto(
+    IReadOnlyList<int> ClosedLockerNumbers,
+    IReadOnlyList<LongOccupiedCloseFailureDto> Failed);
+
 public sealed record MemberListItemDto(
     int Id,
     string MemberCode,
@@ -148,19 +167,24 @@ public sealed record AssignSubscriptionRequest(
     long DiscountIrr,
     PaymentMethod Method,
     long ExtraFeeIrr = 0,
-    string? ExtraFeeLabel = null);
+    string? ExtraFeeLabel = null,
+    string? IdempotencyKey = null,
+    string? OperatorName = null);
 
 public sealed record GrantGraceExtensionRequest(
     int MemberId,
     int DaysAdded,
-    int SessionsAdded = 1,
-    string? Reason = null);
+    int SessionsAdded = 0,
+    string? Reason = null,
+    string? OperatorName = null);
 
 public sealed record SettleDebtRequest(
     int MemberId,
     long AmountIrr,
     PaymentMethod Method,
-    string? Note = null);
+    string? Note = null,
+    string? IdempotencyKey = null,
+    string? OperatorName = null);
 
 public sealed record DebtSettlementResult(
     bool Succeeded,
@@ -190,6 +214,7 @@ public sealed record AccessScanOutcomeDto(
     string PlanTitle,
     int RemainingSessions,
     int TotalSessions,
+    DateTime SubscriptionStartDate,
     DateTime SubscriptionEndDate,
     long DebtAmountIrr,
     int TotalGraceDaysHistory,
