@@ -1,5 +1,8 @@
 using System.IO;
 using System.Net;
+using System.Net.WebSockets;
+using ClubOS.Application.DTOs;
+using ClubOS.Application.Services;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -20,6 +23,8 @@ public sealed class EmbeddedMcpHttpServer : IDisposable
 
     private readonly ClubOsMcpEngine _engine;
     private readonly ClubOsWebApiRouter _apiRouter;
+    private readonly ClubOsV1ApiRouter _v1Router;
+    private readonly IHardwareBridgeAndBiometricsService _bridgeService;
     private readonly string _configPath;
     private readonly string _reactWwwRoot;
     private readonly object _sync = new();
@@ -30,10 +35,12 @@ public sealed class EmbeddedMcpHttpServer : IDisposable
 
     public event Action? StateChanged;
 
-    public EmbeddedMcpHttpServer(ClubOsMcpEngine engine, ClubOsWebApiRouter apiRouter)
+    public EmbeddedMcpHttpServer(ClubOsMcpEngine engine, ClubOsWebApiRouter apiRouter, ClubOsV1ApiRouter v1Router, IHardwareBridgeAndBiometricsService bridgeService)
     {
         _engine = engine;
         _apiRouter = apiRouter;
+        _v1Router = v1Router;
+        _bridgeService = bridgeService;
         var dir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "ClubOS");
@@ -190,7 +197,7 @@ public sealed class EmbeddedMcpHttpServer : IDisposable
         var res = ctx.Response;
         res.ContentEncoding = Encoding.UTF8;
         res.Headers["Access-Control-Allow-Origin"] = "http://127.0.0.1";
-        res.Headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization, X-MCP-Token";
+        res.Headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization, X-MCP-Token, X-Bridge-Token";
         res.Headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS";
 
         try
@@ -215,6 +222,32 @@ public sealed class EmbeddedMcpHttpServer : IDisposable
                     endpoint = EndpointUrl
                 });
                 await WriteJsonAsync(res, 200, health).ConfigureAwait(false);
+                return;
+            }
+
+            if (string.Equals(path, "/ws/bridge/events", StringComparison.OrdinalIgnoreCase))
+            {
+                await HandleBridgeWebSocketAsync(ctx, ct).ConfigureAwait(false);
+                return;
+            }
+
+            if (path.StartsWith("/api/v1/", StringComparison.OrdinalIgnoreCase))
+            {
+                string apiBody = string.Empty;
+                if (req.HasEntityBody)
+                {
+                    using var r = new StreamReader(req.InputStream, Encoding.UTF8);
+                    apiBody = await r.ReadToEndAsync(ct).ConfigureAwait(false);
+                }
+                var bridgeToken = req.Headers["X-Bridge-Token"];
+                var (code, json) = await _v1Router.HandleAsync(
+                    req.HttpMethod.ToUpperInvariant(),
+                    path,
+                    req.Url?.Query,
+                    apiBody,
+                    bridgeToken,
+                    ct).ConfigureAwait(false);
+                await WriteJsonAsync(res, code, json).ConfigureAwait(false);
                 return;
             }
 
@@ -416,4 +449,95 @@ public sealed class EmbeddedMcpHttpServer : IDisposable
     }
 
     public void Dispose() => Stop();
+
+    private async Task HandleBridgeWebSocketAsync(HttpListenerContext ctx, CancellationToken ct)
+    {
+        var req = ctx.Request;
+        var token = req.Headers["X-Bridge-Token"] ?? req.QueryString["token"];
+        if (!_bridgeService.ValidateBridgeToken(token))
+        {
+            await WriteJsonAsync(ctx.Response, 401, """{"error":"Unauthorized bridge WebSocket token"}""").ConfigureAwait(false);
+            return;
+        }
+
+        if (!req.IsWebSocketRequest)
+        {
+            await WriteJsonAsync(ctx.Response, 400, """{"error":"Expected WebSocket upgrade on /ws/bridge/events"}""").ConfigureAwait(false);
+            return;
+        }
+
+        HttpListenerWebSocketContext wsCtx;
+        try
+        {
+            wsCtx = await ctx.AcceptWebSocketAsync(subProtocol: null).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            await WriteJsonAsync(ctx.Response, 500, JsonSerializer.Serialize(new { error = ex.Message })).ConfigureAwait(false);
+            return;
+        }
+
+        using var ws = wsCtx.WebSocket;
+        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+
+        var pumpTask = Task.Run(async () =>
+        {
+            while (ws.State == WebSocketState.Open && !linkedCts.IsCancellationRequested)
+            {
+                var pending = _bridgeService.DrainPendingCommandsForBridge();
+                foreach (var cmd in pending)
+                {
+                    var envelope = JsonSerializer.Serialize(new { type = "command", command = cmd });
+                    var bytes = Encoding.UTF8.GetBytes(envelope);
+                    await ws.SendAsync(bytes, WebSocketMessageType.Text, true, linkedCts.Token).ConfigureAwait(false);
+                }
+                await Task.Delay(250, linkedCts.Token).ConfigureAwait(false);
+            }
+        }, linkedCts.Token);
+
+        var buffer = new byte[8192];
+        try
+        {
+            while (ws.State == WebSocketState.Open && !ct.IsCancellationRequested)
+            {
+                var recv = await ws.ReceiveAsync(buffer, ct).ConfigureAwait(false);
+                if (recv.MessageType == WebSocketMessageType.Close)
+                {
+                    await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "Closing", ct).ConfigureAwait(false);
+                    break;
+                }
+
+                if (recv.MessageType == WebSocketMessageType.Text && recv.Count > 0)
+                {
+                    var text = Encoding.UTF8.GetString(buffer, 0, recv.Count);
+                    using var doc = JsonDocument.Parse(text);
+                    var msgType = doc.RootElement.TryGetProperty("type", out var tEl) ? tEl.GetString() : null;
+                    if (string.Equals(msgType, "heartbeat", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var bridgeId = doc.RootElement.TryGetProperty("bridgeId", out var bEl) ? bEl.GetString() ?? "ws-bridge" : "ws-bridge";
+                        int? deviceId = doc.RootElement.TryGetProperty("deviceId", out var dEl) && dEl.ValueKind == JsonValueKind.Number ? dEl.GetInt32() : null;
+                        int? latency = doc.RootElement.TryGetProperty("latencyMs", out var lEl) && lEl.ValueKind == JsonValueKind.Number ? lEl.GetInt32() : null;
+                        await _bridgeService.RecordHeartbeatAsync(new BridgeHeartbeatRequest(bridgeId, deviceId, null, latency, true), ct).ConfigureAwait(false);
+                    }
+                    else if (string.Equals(msgType, "ack", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var cmdId = doc.RootElement.TryGetProperty("commandId", out var cEl) ? cEl.GetString() ?? string.Empty : string.Empty;
+                        var ok = doc.RootElement.TryGetProperty("succeeded", out var sEl) && sEl.GetBoolean();
+                        var msg = doc.RootElement.TryGetProperty("message", out var mEl) ? mEl.GetString() : null;
+                        await _bridgeService.AcknowledgeCommandAsync(cmdId, ok, msg, ct).ConfigureAwait(false);
+                    }
+                }
+            }
+        }
+        catch
+        {
+            // Bridge disconnected
+        }
+        finally
+        {
+            linkedCts.Cancel();
+            try { await pumpTask.ConfigureAwait(false); } catch { }
+        }
+    }
+
 }

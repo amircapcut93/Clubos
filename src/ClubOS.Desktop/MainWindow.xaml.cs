@@ -141,6 +141,7 @@ public partial class MainWindow : Window
         services.AddSingleton<UiLayoutService>();
         services.AddSingleton<ClubOsMcpEngine>();
         services.AddSingleton<ClubOsWebApiRouter>();
+        services.AddSingleton<ClubOsV1ApiRouter>();
         services.AddSingleton<EmbeddedMcpHttpServer>();
         services.AddSingleton<InAppAiAssistantService>();
 
@@ -170,6 +171,14 @@ public partial class MainWindow : Window
         services.AddScoped<IReceptionService, ReceptionService>();
         services.AddScoped<IBrandSettingsService, BrandSettingsService>();
         services.AddScoped<IReportsService, ReportsService>();
+        services.AddScoped<ISubscriptionUpgradeService, SubscriptionUpgradeService>();
+        services.AddScoped<IFinanceSplitService, FinanceSplitService>();
+        services.AddSingleton<IHardwareBridgeAndBiometricsService>(sp =>
+            new HardwareBridgeAndBiometricsService(
+                sp.GetRequiredService<IDbContextFactory<ClubOsDbContext>>(),
+                sp.GetRequiredService<ILockerController>(),
+                hardwareOptions.SettingsCacheTtlSeconds,
+                hardwareOptions.MappingCacheTtlSeconds));
     }
 
     private static string? ResolveArgValue(string flag)
