@@ -46,28 +46,47 @@ public partial class MainWindow : Window
         SourceInitialized += (_, _) => EnableWindows11DarkTitleBar();
         Loaded += async (_, _) =>
         {
-            await InitializeDatabaseSafelyAsync(provider, useDemoInMemory);
-            var server = provider.GetRequiredService<EmbeddedMcpHttpServer>();
-            server.TryStart();
-
-            if (!useLegacyBlazor)
+            try
             {
-                var routeArg = ResolveArgValue("--route")?.Trim().TrimStart('/');
-                var mappedRoute = routeArg switch
+                await InitializeDatabaseSafelyAsync(provider, useDemoInMemory);
+                var server = provider.GetRequiredService<EmbeddedMcpHttpServer>();
+                server.TryStart();
+
+                if (!useLegacyBlazor)
                 {
-                    "members/new" => "newmember",
-                    "lockers" => "dashboard",
-                    "" or null => "dashboard",
-                    _ => routeArg
-                };
-                var targetUrl = $"http://127.0.0.1:{server.Config.Port}/?route={Uri.EscapeDataString(mappedRoute)}";
-                await ReactWebView.EnsureCoreWebView2Async();
-                ReactWebView.Source = new Uri(targetUrl);
+                    var routeArg = ResolveArgValue("--route")?.Trim().TrimStart('/');
+                    var mappedRoute = routeArg switch
+                    {
+                        "members/new" => "newmember",
+                        "lockers" => "dashboard",
+                        "" or null => "dashboard",
+                        _ => routeArg
+                    };
+                    var targetUrl = $"http://127.0.0.1:{server.Config.Port}/?route={Uri.EscapeDataString(mappedRoute)}";
+                    await ReactWebView.EnsureCoreWebView2Async();
+                    ReactWebView.Source = new Uri(targetUrl);
+                }
+            }
+            catch (Exception ex)
+            {
+                TryWriteStartupCrashLog(ex);
+                MessageBox.Show(
+                    $"خطا در راه‌اندازی سرویس پذیرش ClubOS:\n{ex.Message}\n\nجزئیات در پوشه logs ثبت شد.",
+                    "خطای راه‌اندازی ClubOS",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
             }
         };
         Closed += (_, _) =>
         {
-            provider.GetRequiredService<EmbeddedMcpHttpServer>().Dispose();
+            try
+            {
+                provider.GetRequiredService<EmbeddedMcpHttpServer>().Dispose();
+            }
+            catch (Exception ex)
+            {
+                TryWriteStartupCrashLog(ex);
+            }
         };
     }
 
@@ -142,6 +161,11 @@ public partial class MainWindow : Window
         services.AddSingleton<ClubOsMcpEngine>();
         services.AddSingleton<ClubOsWebApiRouter>();
         services.AddSingleton<ClubOsV1ApiRouter>();
+        services.AddSingleton<IMobileDeviceTokenStore>(_ => new MobileDeviceTokenStore());
+        services.AddSingleton<IMobileAuditLogService>(_ => new MobileAuditLogService());
+        services.AddSingleton<IMobileEventBus, MobileEventBus>();
+        services.AddSingleton<ISlidingWindowRateLimiter, SlidingWindowRateLimiter>();
+        services.AddSingleton<ClubOsMobileApiRouter>();
         services.AddSingleton<EmbeddedMcpHttpServer>();
         services.AddSingleton<InAppAiAssistantService>();
 
@@ -218,6 +242,22 @@ public partial class MainWindow : Window
                 "هشدار ایمنی ClubOS",
                 MessageBoxButton.OK,
                 MessageBoxImage.Warning);
+        }
+    }
+
+    private static void TryWriteStartupCrashLog(Exception ex)
+    {
+        try
+        {
+            var logsDir = Path.Combine(AppContext.BaseDirectory, "logs");
+            Directory.CreateDirectory(logsDir);
+            var logFile = Path.Combine(logsDir, $"desktop-{DateTime.UtcNow:yyyy-MM-dd}.log");
+            var entry = $"[{DateTime.UtcNow:O}] {ex.GetType().FullName}: {ex.Message}{Environment.NewLine}{ex.StackTrace}{Environment.NewLine}";
+            File.AppendAllText(logFile, entry);
+        }
+        catch
+        {
+            // Never throw while logging startup failure.
         }
     }
 }
