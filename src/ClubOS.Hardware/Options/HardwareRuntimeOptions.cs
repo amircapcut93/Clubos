@@ -9,6 +9,7 @@ public sealed class HardwareRuntimeOptions
     public bool AllowNonLoopbackTargets { get; set; } = false;
 
     public int ConnectTimeoutMs { get; set; } = 1500;
+    public int SendTimeoutMs { get; set; } = 1500;
     public int ReceiveTimeoutMs { get; set; } = 1500;
     public int PerBoardPacingDelayMs { get; set; } = 60;
     public int DuplicateDebounceMs { get; set; } = 1500;
@@ -16,4 +17,8 @@ public sealed class HardwareRuntimeOptions
     public int RetryBackoffMs { get; set; } = 150;
     public int DefaultLockerBoardPort { get; set; } = 80;
     public int DefaultLockerOpenDurationMs { get; set; } = 30000;
+
+    // Borna LockerPatch TTL cache durations
+    public int SettingsCacheTtlSeconds { get; set; } = 30;
+    public int MappingCacheTtlSeconds { get; set; } = 60;
 }

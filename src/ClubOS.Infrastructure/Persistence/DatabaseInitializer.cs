@@ -99,6 +99,251 @@ public static class DatabaseInitializer
                     ALTER TABLE [dbo].[BrandProfiles] ADD [ActiveSkinKey] NVARCHAR(60) NOT NULL CONSTRAINT [DF_BrandProfiles_ActiveSkinKey] DEFAULT N'alpha-dark';
                 END
                 """, cancellationToken).ConfigureAwait(false);
+
+            await db.Database.ExecuteSqlRawAsync("""
+                IF COL_LENGTH(N'dbo.MembershipPlans', N'WeeklyLimit') IS NULL
+                    ALTER TABLE [dbo].[MembershipPlans] ADD [WeeklyLimit] INT NULL;
+                IF COL_LENGTH(N'dbo.MembershipPlans', N'MinPaymentIrr') IS NULL
+                    ALTER TABLE [dbo].[MembershipPlans] ADD [MinPaymentIrr] BIGINT NOT NULL CONSTRAINT [DF_MembershipPlans_MinPaymentIrr] DEFAULT 0;
+                IF COL_LENGTH(N'dbo.MemberSubscriptions', N'AdditionalDays') IS NULL
+                    ALTER TABLE [dbo].[MemberSubscriptions] ADD [AdditionalDays] INT NOT NULL CONSTRAINT [DF_MemberSubscriptions_AdditionalDays] DEFAULT 0;
+                IF COL_LENGTH(N'dbo.MemberSubscriptions', N'WeeklyLimit') IS NULL
+                    ALTER TABLE [dbo].[MemberSubscriptions] ADD [WeeklyLimit] INT NULL;
+                IF COL_LENGTH(N'dbo.AttendanceRecords', N'DisciplineId') IS NULL
+                    ALTER TABLE [dbo].[AttendanceRecords] ADD [DisciplineId] INT NULL;
+
+                IF OBJECT_ID(N'dbo.Disciplines', N'U') IS NULL
+                BEGIN
+                    CREATE TABLE [dbo].[Disciplines] (
+                        [Id] INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+                        [Code] NVARCHAR(40) NOT NULL UNIQUE,
+                        [Name] NVARCHAR(120) NOT NULL,
+                        [IsActive] BIT NOT NULL DEFAULT 1,
+                        [CreatedAtUtc] DATETIME2 NOT NULL
+                    );
+                END
+
+                IF OBJECT_ID(N'dbo.PlanDisciplines', N'U') IS NULL
+                BEGIN
+                    CREATE TABLE [dbo].[PlanDisciplines] (
+                        [Id] INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+                        [PlanId] INT NOT NULL,
+                        [DisciplineId] INT NOT NULL,
+                        [SessionLimit] INT NOT NULL,
+                        [WeeklyLimit] INT NULL,
+                        CONSTRAINT [UQ_PlanDisciplines] UNIQUE ([PlanId], [DisciplineId])
+                    );
+                END
+
+                IF OBJECT_ID(N'dbo.SessionSchedules', N'U') IS NULL
+                BEGIN
+                    CREATE TABLE [dbo].[SessionSchedules] (
+                        [Id] INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+                        [DisciplineId] INT NULL,
+                        [FacilityId] NVARCHAR(64) NOT NULL,
+                        [Title] NVARCHAR(140) NOT NULL,
+                        [DayOfWeek] INT NOT NULL,
+                        [StartTime] TIME NOT NULL,
+                        [EndTime] TIME NOT NULL,
+                        [Capacity] INT NOT NULL,
+                        [AllowedGender] INT NOT NULL,
+                        [IsActive] BIT NOT NULL DEFAULT 1
+                    );
+                END
+
+                IF OBJECT_ID(N'dbo.SubscriptionDisciplineUsages', N'U') IS NULL
+                BEGIN
+                    CREATE TABLE [dbo].[SubscriptionDisciplineUsages] (
+                        [Id] INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+                        [SubscriptionId] INT NOT NULL,
+                        [DisciplineId] INT NOT NULL,
+                        [SessionLimit] INT NOT NULL,
+                        [UsedSessions] INT NOT NULL DEFAULT 0,
+                        [WeeklyLimit] INT NULL,
+                        CONSTRAINT [UQ_SubDisciplineUsage] UNIQUE ([SubscriptionId], [DisciplineId])
+                    );
+                END
+
+                IF OBJECT_ID(N'dbo.CashRegisters', N'U') IS NULL
+                BEGIN
+                    CREATE TABLE [dbo].[CashRegisters] (
+                        [Id] INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+                        [Name] NVARCHAR(120) NOT NULL,
+                        [IsOpen] BIT NOT NULL DEFAULT 1,
+                        [OpeningBalanceIrr] BIGINT NOT NULL DEFAULT 0,
+                        [OpenedAtUtc] DATETIME2 NOT NULL,
+                        [ClosedAtUtc] DATETIME2 NULL,
+                        [OpenedBy] NVARCHAR(80) NOT NULL,
+                        [ClosedBy] NVARCHAR(80) NULL
+                    );
+                END
+
+                IF OBJECT_ID(N'dbo.CostCenters', N'U') IS NULL
+                BEGIN
+                    CREATE TABLE [dbo].[CostCenters] (
+                        [Id] INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+                        [Code] NVARCHAR(40) NOT NULL UNIQUE,
+                        [Name] NVARCHAR(120) NOT NULL,
+                        [IsActive] BIT NOT NULL DEFAULT 1
+                    );
+                END
+
+                IF OBJECT_ID(N'dbo.IncomeCenters', N'U') IS NULL
+                BEGIN
+                    CREATE TABLE [dbo].[IncomeCenters] (
+                        [Id] INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+                        [Code] NVARCHAR(40) NOT NULL UNIQUE,
+                        [Name] NVARCHAR(120) NOT NULL,
+                        [IsActive] BIT NOT NULL DEFAULT 1
+                    );
+                END
+
+                IF OBJECT_ID(N'dbo.LedgerEntries', N'U') IS NULL
+                BEGIN
+                    CREATE TABLE [dbo].[LedgerEntries] (
+                        [Id] BIGINT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+                        [IdempotencyKey] NVARCHAR(120) NOT NULL UNIQUE,
+                        [EntryType] INT NOT NULL,
+                        [CashRegisterId] INT NULL,
+                        [MemberId] INT NULL,
+                        [SubscriptionId] INT NULL,
+                        [IncomeCenterId] INT NULL,
+                        [CostCenterId] INT NULL,
+                        [ShahriehIrr] BIGINT NOT NULL DEFAULT 0,
+                        [RegistrationFeeIrr] BIGINT NOT NULL DEFAULT 0,
+                        [InsuranceFeeIrr] BIGINT NOT NULL DEFAULT 0,
+                        [LockerFeeIrr] BIGINT NOT NULL DEFAULT 0,
+                        [DiscountPercent] DECIMAL(5,2) NOT NULL DEFAULT 0,
+                        [DiscountAmountIrr] BIGINT NOT NULL DEFAULT 0,
+                        [TaxRatePercent] DECIMAL(5,2) NOT NULL DEFAULT 0,
+                        [TaxAmountIrr] BIGINT NOT NULL DEFAULT 0,
+                        [RoundingAdjustmentIrr] BIGINT NOT NULL DEFAULT 0,
+                        [NetTotalIrr] BIGINT NOT NULL DEFAULT 0,
+                        [PaidTotalIrr] BIGINT NOT NULL DEFAULT 0,
+                        [RemainingBalanceIrr] BIGINT NOT NULL DEFAULT 0,
+                        [DebitIrr] BIGINT NOT NULL DEFAULT 0,
+                        [CreditIrr] BIGINT NOT NULL DEFAULT 0,
+                        [Notes] NVARCHAR(500) NULL,
+                        [RecordedBy] NVARCHAR(80) NOT NULL,
+                        [CreatedAtUtc] DATETIME2 NOT NULL
+                    );
+                END
+
+                IF OBJECT_ID(N'dbo.PaymentSplits', N'U') IS NULL
+                BEGIN
+                    CREATE TABLE [dbo].[PaymentSplits] (
+                        [Id] BIGINT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+                        [LedgerEntryId] BIGINT NOT NULL,
+                        [Method] INT NOT NULL,
+                        [AmountIrr] BIGINT NOT NULL,
+                        [ReferenceNumber] NVARCHAR(80) NULL
+                    );
+                END
+
+                IF OBJECT_ID(N'dbo.RefundRecords', N'U') IS NULL
+                BEGIN
+                    CREATE TABLE [dbo].[RefundRecords] (
+                        [Id] BIGINT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+                        [IdempotencyKey] NVARCHAR(120) NOT NULL UNIQUE,
+                        [SubscriptionId] INT NOT NULL,
+                        [MemberId] INT NOT NULL,
+                        [OffsettingLedgerEntryId] BIGINT NOT NULL,
+                        [RefundAmountIrr] BIGINT NOT NULL,
+                        [RefundMethod] INT NOT NULL,
+                        [Reason] NVARCHAR(300) NOT NULL,
+                        [ProcessedBy] NVARCHAR(80) NOT NULL,
+                        [RefundedAtUtc] DATETIME2 NOT NULL
+                    );
+                END
+
+                IF OBJECT_ID(N'dbo.DeviceEvents', N'U') IS NULL
+                BEGIN
+                    CREATE TABLE [dbo].[DeviceEvents] (
+                        [Id] BIGINT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+                        [DeviceId] INT NULL,
+                        [BridgeId] NVARCHAR(80) NOT NULL,
+                        [EventType] NVARCHAR(60) NOT NULL,
+                        [CommandId] NVARCHAR(80) NULL,
+                        [Status] INT NOT NULL,
+                        [PayloadJson] NVARCHAR(4000) NOT NULL,
+                        [CreatedAtUtc] DATETIME2 NOT NULL
+                    );
+                END
+
+                IF OBJECT_ID(N'dbo.LockerZones', N'U') IS NULL
+                BEGIN
+                    CREATE TABLE [dbo].[LockerZones] (
+                        [Id] INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+                        [Code] NVARCHAR(40) NOT NULL UNIQUE,
+                        [Name] NVARCHAR(120) NOT NULL,
+                        [AllowedGender] INT NOT NULL,
+                        [StartNumber] INT NOT NULL,
+                        [EndNumber] INT NOT NULL,
+                        [IsActive] BIT NOT NULL DEFAULT 1
+                    );
+                END
+
+                IF OBJECT_ID(N'dbo.LockerEvents', N'U') IS NULL
+                BEGIN
+                    CREATE TABLE [dbo].[LockerEvents] (
+                        [Id] BIGINT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+                        [LockerNumber] INT NOT NULL,
+                        [MemberId] INT NULL,
+                        [EventType] INT NOT NULL,
+                        [BoardIp] NVARCHAR(45) NULL,
+                        [AttemptsUsed] INT NOT NULL DEFAULT 0,
+                        [ElapsedMs] BIGINT NOT NULL DEFAULT 0,
+                        [WasDebounced] BIT NOT NULL DEFAULT 0,
+                        [Actor] NVARCHAR(80) NOT NULL,
+                        [Details] NVARCHAR(400) NULL,
+                        [CreatedAtUtc] DATETIME2 NOT NULL
+                    );
+                END
+
+                IF OBJECT_ID(N'dbo.MemberCredentials', N'U') IS NULL
+                BEGIN
+                    CREATE TABLE [dbo].[MemberCredentials] (
+                        [Id] INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+                        [MemberId] INT NOT NULL,
+                        [CredentialType] INT NOT NULL,
+                        [CredentialValue] NVARCHAR(128) NOT NULL,
+                        [DeviceUserId] NVARCHAR(64) NULL,
+                        [DeviceId] INT NULL,
+                        [IsActive] BIT NOT NULL DEFAULT 1,
+                        [CreatedAtUtc] DATETIME2 NOT NULL
+                    );
+                END
+
+                IF COL_LENGTH(N'dbo.Lockers', N'LockerLabel') IS NULL
+                    ALTER TABLE [dbo].[Lockers] ADD [LockerLabel] NVARCHAR(40) NULL;
+                IF COL_LENGTH(N'dbo.Lockers', N'LockerZoneId') IS NULL
+                    ALTER TABLE [dbo].[Lockers] ADD [LockerZoneId] INT NULL;
+                IF COL_LENGTH(N'dbo.HardwareDevices', N'DoorId') IS NULL
+                    ALTER TABLE [dbo].[HardwareDevices] ADD [DoorId] NVARCHAR(40) NULL;
+                IF COL_LENGTH(N'dbo.HardwareDevices', N'JustForShow') IS NULL
+                    ALTER TABLE [dbo].[HardwareDevices] ADD [JustForShow] BIT NOT NULL CONSTRAINT [DF_HardwareDevices_JustForShow] DEFAULT 0;
+                IF COL_LENGTH(N'dbo.HardwareDevices', N'DoNotOpenLocker') IS NULL
+                    ALTER TABLE [dbo].[HardwareDevices] ADD [DoNotOpenLocker] BIT NOT NULL CONSTRAINT [DF_HardwareDevices_DoNotOpenLocker] DEFAULT 0;
+                IF COL_LENGTH(N'dbo.HardwareDevices', N'LockerZoneId') IS NULL
+                    ALTER TABLE [dbo].[HardwareDevices] ADD [LockerZoneId] INT NULL;
+                IF COL_LENGTH(N'dbo.HardwareDevices', N'LegacyExternalId') IS NULL
+                    ALTER TABLE [dbo].[HardwareDevices] ADD [LegacyExternalId] NVARCHAR(80) NULL;
+
+                IF OBJECT_ID(N'dbo.DeviceSyncJobs', N'U') IS NULL
+                BEGIN
+                    CREATE TABLE [dbo].[DeviceSyncJobs] (
+                        [Id] BIGINT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+                        [DeviceId] INT NOT NULL,
+                        [MemberId] INT NULL,
+                        [Action] INT NOT NULL,
+                        [Status] INT NOT NULL,
+                        [PayloadJson] NVARCHAR(4000) NOT NULL,
+                        [ResultMessage] NVARCHAR(500) NULL,
+                        [CreatedAtUtc] DATETIME2 NOT NULL,
+                        [CompletedAtUtc] DATETIME2 NULL
+                    );
+                END
+                """, cancellationToken).ConfigureAwait(false);
         }
 
         var existingBrand = await db.BrandProfiles.FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
@@ -267,6 +512,53 @@ public static class DatabaseInitializer
                     IsEnabled = true
                 });
 
+            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        if (!await db.Disciplines.AnyAsync(cancellationToken).ConfigureAwait(false))
+        {
+            db.Disciplines.AddRange(
+                new Discipline { Code = "BODYBUILDING", Name = "بدنسازی", IsActive = true },
+                new Discipline { Code = "CROSSFIT", Name = "کراس‌فیت", IsActive = true },
+                new Discipline { Code = "TRX", Name = "تی‌آرایکس (TRX)", IsActive = true },
+                new Discipline { Code = "CARDIO", Name = "هوازی و چربی‌سوزی", IsActive = true });
+            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        if (!await db.CashRegisters.AnyAsync(cancellationToken).ConfigureAwait(false))
+        {
+            db.CashRegisters.Add(new CashRegister
+            {
+                Name = "صندوق اصلی پذیرش",
+                IsOpen = true,
+                OpeningBalanceIrr = 0,
+                OpenedBy = "Reception"
+            });
+            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        if (!await db.IncomeCenters.AnyAsync(cancellationToken).ConfigureAwait(false))
+        {
+            db.IncomeCenters.AddRange(
+                new IncomeCenter { Code = "MEMBERSHIP", Name = "شهریه و اشتراک‌ها", IsActive = true },
+                new IncomeCenter { Code = "LOCKER", Name = "اجاره کمد اختصاصی", IsActive = true },
+                new IncomeCenter { Code = "INSURANCE", Name = "بیمه ورزشی", IsActive = true });
+            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        if (!await db.CostCenters.AnyAsync(cancellationToken).ConfigureAwait(false))
+        {
+            db.CostCenters.AddRange(
+                new CostCenter { Code = "REFUND", Name = "استرداد شهریه", IsActive = true },
+                new CostCenter { Code = "MAINTENANCE", Name = "تعمیر و نگهداری تجهیزات", IsActive = true });
+            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        if (!await db.LockerZones.AnyAsync(cancellationToken).ConfigureAwait(false))
+        {
+            db.LockerZones.AddRange(
+                new LockerZone { Code = "MAIN_A", Name = "سالن اصلی — ردیف A", AllowedGender = Gender.Male, StartNumber = 1, EndNumber = 44, IsActive = true },
+                new LockerZone { Code = "VIP_B", Name = "بخش VIP — ردیف B", AllowedGender = Gender.Male, StartNumber = 45, EndNumber = 84, IsActive = true });
             await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         }
     }
