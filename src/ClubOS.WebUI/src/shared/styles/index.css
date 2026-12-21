@@ -1,0 +1,267 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ============================================================
+   CLUBOS v3.0 — ALABASTER & OBSIDIAN ARCHITECTURAL BENTO
+   Flagship Daylight Editorial Aesthetic (Default)
+   ============================================================ */
+:root, [data-skin="alabaster-studio"] {
+  --club-bg: #f3f2ee;
+  --club-surface: #ffffff;
+  --club-surface-2: #eceae4;
+  --club-border: rgba(17, 17, 19, 0.08);
+  --club-border-strong: rgba(17, 17, 19, 0.16);
+  --club-text: #111113;
+  --club-muted: #6b6b76;
+  --club-primary: #ff4d2e;
+  --club-primary-rgb: 255, 77, 46;
+  --club-secondary: #4f46e5;
+  --club-secondary-rgb: 79, 70, 229;
+  --club-ok: #059669;
+  --club-ok-rgb: 5, 150, 105;
+  --club-warning: #d97706;
+  --club-danger: #e11d48;
+  --club-purple: #7c3aed;
+  --club-ink-bg: #121215;
+  --club-ink-text: #fafaf9;
+  --club-shadow: 0 1px 2px rgba(17, 17, 19, 0.04), 0 10px 28px -12px rgba(17, 17, 19, 0.09);
+  --club-bg-glow:
+    radial-gradient(ellipse 55% 35% at 88% 0%, rgba(255, 77, 46, 0.06), transparent 60%),
+    radial-gradient(ellipse 45% 35% at 8% 100%, rgba(79, 70, 229, 0.05), transparent 60%);
+}
+
+[data-skin="obsidian-coral"] {
+  --club-bg: #0e0e11;
+  --club-surface: #17171c;
+  --club-surface-2: #202027;
+  --club-border: rgba(255, 255, 255, 0.08);
+  --club-border-strong: rgba(255, 255, 255, 0.16);
+  --club-text: #f6f6f4;
+  --club-muted: #9898a6;
+  --club-primary: #ff5a3c;
+  --club-primary-rgb: 255, 90, 60;
+  --club-secondary: #818cf8;
+  --club-secondary-rgb: 129, 140, 248;
+  --club-ok: #34d399;
+  --club-ok-rgb: 52, 211, 153;
+  --club-warning: #fbbf24;
+  --club-danger: #fb7185;
+  --club-purple: #c084fc;
+  --club-ink-bg: #08080a;
+  --club-ink-text: #fafaf9;
+  --club-shadow: 0 12px 32px -12px rgba(0, 0, 0, 0.65);
+  --club-bg-glow:
+    radial-gradient(ellipse 55% 35% at 88% 0%, rgba(255, 90, 60, 0.09), transparent 60%),
+    radial-gradient(ellipse 45% 35% at 8% 100%, rgba(129, 140, 248, 0.07), transparent 60%);
+}
+
+[data-skin="alpha-dark"] {
+  --club-bg: #070b14;
+  --club-surface: #0d1424;
+  --club-surface-2: #131e33;
+  --club-border: rgba(148, 163, 184, 0.14);
+  --club-border-strong: rgba(148, 163, 184, 0.26);
+  --club-text: #f1f5f9;
+  --club-muted: #8b9bb4;
+  --club-primary: #10e894;
+  --club-primary-rgb: 16, 232, 148;
+  --club-secondary: #38bdf8;
+  --club-secondary-rgb: 56, 189, 248;
+  --club-ok: #10e894;
+  --club-ok-rgb: 16, 232, 148;
+  --club-warning: #f59e0b;
+  --club-danger: #f43f5e;
+  --club-purple: #a78bfa;
+  --club-ink-bg: #05080f;
+  --club-ink-text: #f8fafc;
+  --club-shadow: 0 10px 30px -12px rgba(0, 0, 0, 0.55);
+  --club-bg-glow: radial-gradient(ellipse 60% 40% at 85% 0%, rgba(16, 232, 148, 0.08), transparent 60%);
+}
+
+[data-skin="midnight-gold"] {
+  --club-bg: #080b14;
+  --club-surface: #101626;
+  --club-surface-2: #172036;
+  --club-border: rgba(234, 179, 8, 0.18);
+  --club-border-strong: rgba(234, 179, 8, 0.32);
+  --club-text: #f8fafc;
+  --club-muted: #94a3b8;
+  --club-primary: #eab308;
+  --club-primary-rgb: 234, 179, 8;
+  --club-secondary: #60a5fa;
+  --club-secondary-rgb: 96, 165, 250;
+  --club-ok: #34d399;
+  --club-ok-rgb: 52, 211, 153;
+  --club-warning: #fb923c;
+  --club-danger: #f43f5e;
+  --club-purple: #a78bfa;
+  --club-ink-bg: #05070e;
+  --club-ink-text: #f8fafc;
+  --club-shadow: 0 10px 30px -12px rgba(0, 0, 0, 0.55);
+  --club-bg-glow: radial-gradient(ellipse 60% 40% at 85% 0%, rgba(234, 179, 8, 0.08), transparent 60%);
+}
+
+[data-skin="arctic-light"] {
+  --club-bg: #eef2f7;
+  --club-surface: #ffffff;
+  --club-surface-2: #e2e8f0;
+  --club-border: rgba(15, 23, 42, 0.09);
+  --club-border-strong: rgba(15, 23, 42, 0.18);
+  --club-text: #0f172a;
+  --club-muted: #64748b;
+  --club-primary: #0ea5e9;
+  --club-primary-rgb: 14, 165, 233;
+  --club-secondary: #6366f1;
+  --club-secondary-rgb: 99, 102, 241;
+  --club-ok: #059669;
+  --club-ok-rgb: 5, 150, 105;
+  --club-warning: #d97706;
+  --club-danger: #e11d48;
+  --club-purple: #7c3aed;
+  --club-ink-bg: #0f172a;
+  --club-ink-text: #f8fafc;
+  --club-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 10px 24px -12px rgba(15, 23, 42, 0.08);
+  --club-bg-glow: radial-gradient(ellipse 60% 40% at 85% 0%, rgba(14, 165, 233, 0.06), transparent 60%);
+}
+
+body {
+  background-color: var(--club-bg);
+  background-image: var(--club-bg-glow);
+  background-attachment: fixed;
+  color: var(--club-text);
+  overflow-x: hidden;
+}
+
+.tnum { font-variant-numeric: tabular-nums; }
+
+.club-card {
+  background: var(--club-surface);
+  border: 1px solid var(--club-border);
+  border-radius: 20px;
+  box-shadow: var(--club-shadow);
+}
+
+.club-ink-banner {
+  background: linear-gradient(135deg, var(--club-ink-bg) 0%, #1e1e26 100%);
+  color: var(--club-ink-text);
+  border-radius: 24px;
+  box-shadow: 0 20px 44px -18px rgba(17, 17, 19, 0.35);
+}
+
+.btn-primary-solid {
+  background: var(--club-text);
+  color: var(--club-surface);
+  font-weight: 800;
+  border-radius: 14px;
+  box-shadow: 0 8px 20px -8px rgba(17, 17, 19, 0.35);
+  transition: transform 0.12s ease, opacity 0.15s ease;
+}
+.btn-primary-solid:hover { opacity: 0.9; transform: translateY(-1px); }
+
+.btn-coral-solid {
+  background: var(--club-primary);
+  color: #ffffff;
+  font-weight: 800;
+  border-radius: 14px;
+  box-shadow: 0 8px 20px -6px rgba(var(--club-primary-rgb), 0.45);
+  transition: filter 0.15s ease, transform 0.12s ease;
+}
+.btn-coral-solid:hover { filter: brightness(1.06); transform: translateY(-1px); }
+
+.btn-soft-accent {
+  background: rgba(var(--club-primary-rgb), 0.1);
+  color: var(--club-primary);
+  border: 1px solid rgba(var(--club-primary-rgb), 0.22);
+  font-weight: 800;
+  transition: all 0.15s ease;
+}
+.btn-soft-accent:hover:not(:disabled) {
+  background: var(--club-primary);
+  color: #ffffff;
+  border-color: var(--club-primary);
+}
+.btn-soft-accent:disabled { opacity: 0.35; cursor: not-allowed; }
+
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(107, 107, 118, 0.25); border-radius: 99px; }
+
+/* ============================================================
+   STYLE 06 — ANODIZED MATTE HARDWARE LOCKER CARDS
+   Machined metallic status surface + hardware LED indicator
+   ============================================================ */
+.lk-anodized {
+  border-radius: 14px;
+  border-width: 1.5px;
+  border-style: solid;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.28),
+    0 6px 16px -8px rgba(0, 0, 0, 0.38);
+  transition: transform 0.14s ease, filter 0.16s ease, box-shadow 0.16s ease;
+}
+.lk-anodized:hover {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+}
+
+.lk-anodized--Available {
+  background: linear-gradient(180deg, #134e3e 0%, #0c3329 100%);
+  border-color: #34d399;
+  color: #ecfdf5;
+}
+.lk-anodized--Occupied {
+  background: linear-gradient(180deg, #5e172a 0%, #3c0e1b 100%);
+  border-color: #fb7185;
+  color: #fff1f2;
+}
+.lk-anodized--Overdue {
+  background: linear-gradient(180deg, #7f102c 0%, #4c0519 100%);
+  border-color: #fda4af;
+  color: #fff1f2;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.32),
+    0 0 18px rgba(225, 29, 72, 0.32);
+}
+.lk-anodized--Reserved {
+  background: linear-gradient(180deg, #5b3b0c 0%, #3a2406 100%);
+  border-color: #fbbf24;
+  color: #fffbeb;
+}
+.lk-anodized--Disabled {
+  background: linear-gradient(180deg, #2e3138 0%, #1e2026 100%);
+  border-color: #71717a;
+  border-style: dashed;
+  color: #a1a1aa;
+  opacity: 0.85;
+}
+
+.lk-anodized-led {
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  display: inline-block;
+  flex-shrink: 0;
+}
+.lk-anodized-led--Available { background: #34d399; box-shadow: 0 0 8px #34d399; }
+.lk-anodized-led--Occupied  { background: #fb7185; box-shadow: 0 0 8px #fb7185; }
+.lk-anodized-led--Overdue   { background: #ff2d55; box-shadow: 0 0 10px #ff2d55; }
+.lk-anodized-led--Reserved  { background: #fbbf24; box-shadow: 0 0 8px #fbbf24; }
+.lk-anodized-led--Disabled  { background: #71717a; box-shadow: none; }
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.toast-enter {
+  animation: toast-in 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+}
