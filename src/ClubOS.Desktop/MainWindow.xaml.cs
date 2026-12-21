@@ -48,43 +48,62 @@ public partial class MainWindow : Window
         SourceInitialized += (_, _) => EnableWindows11DarkTitleBar();
         Loaded += async (_, _) =>
         {
-            await InitializeDatabaseSafelyAsync(provider, useDemoInMemory);
-            var server = provider.GetRequiredService<EmbeddedMcpHttpServer>();
-            server.TryStart();
-            provider.GetRequiredService<AutoBackupScheduler>().Start();
-            provider.GetRequiredService<BornaRealtimeSyncHostedService>().StartIfEnabled();
-
-            var hwOpts = provider.GetRequiredService<HardwareRuntimeOptions>();
-            var coordinator = provider.GetRequiredService<TerminalScanCoordinator>();
-            coordinator.Attach();
-            if (hwOpts.EnableBackgroundTerminalListeners)
+            try
             {
-                var reader = provider.GetRequiredService<ResilientAccessTerminalListener>();
-                await reader.StartListeningAsync();
-            }
+                await InitializeDatabaseSafelyAsync(provider, useDemoInMemory);
+                var server = provider.GetRequiredService<EmbeddedMcpHttpServer>();
+                server.TryStart();
+                provider.GetRequiredService<AutoBackupScheduler>().Start();
+                provider.GetRequiredService<BornaRealtimeSyncHostedService>().StartIfEnabled();
 
-            if (!useLegacyBlazor)
-            {
-                var routeArg = ResolveArgValue("--route")?.Trim().TrimStart('/');
-                var mappedRoute = routeArg switch
+                var hwOpts = provider.GetRequiredService<HardwareRuntimeOptions>();
+                var coordinator = provider.GetRequiredService<TerminalScanCoordinator>();
+                coordinator.Attach();
+                if (hwOpts.EnableBackgroundTerminalListeners)
                 {
-                    "members/new" => "newmember",
-                    "lockers" => "dashboard",
-                    "" or null => "dashboard",
-                    _ => routeArg
-                };
-                var targetUrl = $"http://127.0.0.1:{server.Config.Port}/?route={Uri.EscapeDataString(mappedRoute)}";
-                await ReactWebView.EnsureCoreWebView2Async();
-                ReactWebView.Source = new Uri(targetUrl);
+                    var reader = provider.GetRequiredService<ResilientAccessTerminalListener>();
+                    await reader.StartListeningAsync();
+                }
+
+                if (!useLegacyBlazor)
+                {
+                    var routeArg = ResolveArgValue("--route")?.Trim().TrimStart('/');
+                    var mappedRoute = routeArg switch
+                    {
+                        "members/new" => "newmember",
+                        "lockers" => "dashboard",
+                        "" or null => "dashboard",
+                        _ => routeArg
+                    };
+                    var targetUrl = $"http://127.0.0.1:{server.Config.Port}/?route={Uri.EscapeDataString(mappedRoute)}";
+                    await ReactWebView.EnsureCoreWebView2Async();
+                    ReactWebView.Source = new Uri(targetUrl);
+                }
+            }
+            catch (Exception ex)
+            {
+                TryWriteStartupCrashLog(ex);
+                MessageBox.Show(
+                    $"خطا در راه‌اندازی سرویس پذیرش ClubOS:\n{ex.Message}\n\nجزئیات در پوشه logs ثبت شد.",
+                    "خطای راه‌اندازی ClubOS",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
             }
         };
         Closed += (_, _) =>
         {
-            provider.GetRequiredService<BornaRealtimeSyncHostedService>().Dispose();
-            provider.GetRequiredService<TerminalScanCoordinator>().Dispose();
-            provider.GetRequiredService<ResilientAccessTerminalListener>().Dispose();
-            provider.GetRequiredService<AutoBackupScheduler>().Dispose();
-            provider.GetRequiredService<EmbeddedMcpHttpServer>().Dispose();
+            try
+            {
+                provider.GetRequiredService<BornaRealtimeSyncHostedService>().Dispose();
+                provider.GetRequiredService<TerminalScanCoordinator>().Dispose();
+                provider.GetRequiredService<ResilientAccessTerminalListener>().Dispose();
+                provider.GetRequiredService<AutoBackupScheduler>().Dispose();
+                provider.GetRequiredService<EmbeddedMcpHttpServer>().Dispose();
+            }
+            catch (Exception ex)
+            {
+                TryWriteStartupCrashLog(ex);
+            }
         };
     }
 
@@ -162,6 +181,12 @@ public partial class MainWindow : Window
         services.AddSingleton<UiLayoutService>();
         services.AddSingleton<ClubOsMcpEngine>();
         services.AddSingleton<ClubOsWebApiRouter>();
+        services.AddSingleton<ClubOsV1ApiRouter>();
+        services.AddSingleton<IMobileDeviceTokenStore>(_ => new MobileDeviceTokenStore());
+        services.AddSingleton<IMobileAuditLogService>(_ => new MobileAuditLogService());
+        services.AddSingleton<IMobileEventBus, MobileEventBus>();
+        services.AddSingleton<ISlidingWindowRateLimiter, SlidingWindowRateLimiter>();
+        services.AddSingleton<ClubOsMobileApiRouter>();
         services.AddSingleton<EmbeddedMcpHttpServer>();
         services.AddSingleton<AutoBackupScheduler>();
         services.AddSingleton<InAppAiAssistantService>();
@@ -212,6 +237,14 @@ public partial class MainWindow : Window
         services.AddScoped<IBrandSettingsService, BrandSettingsService>();
         services.AddScoped<IReportsService, ReportsService>();
         services.AddScoped<UndoService>();
+        services.AddScoped<ISubscriptionUpgradeService, SubscriptionUpgradeService>();
+        services.AddScoped<IFinanceSplitService, FinanceSplitService>();
+        services.AddSingleton<IHardwareBridgeAndBiometricsService>(sp =>
+            new HardwareBridgeAndBiometricsService(
+                sp.GetRequiredService<IDbContextFactory<ClubOsDbContext>>(),
+                sp.GetRequiredService<ILockerController>(),
+                hardwareOptions.SettingsCacheTtlSeconds,
+                hardwareOptions.MappingCacheTtlSeconds));
     }
 
     private static string? ResolveArgValue(string flag)
@@ -251,6 +284,22 @@ public partial class MainWindow : Window
                 "هشدار ایمنی ClubOS",
                 MessageBoxButton.OK,
                 MessageBoxImage.Warning);
+        }
+    }
+
+    private static void TryWriteStartupCrashLog(Exception ex)
+    {
+        try
+        {
+            var logsDir = Path.Combine(AppContext.BaseDirectory, "logs");
+            Directory.CreateDirectory(logsDir);
+            var logFile = Path.Combine(logsDir, $"desktop-{DateTime.UtcNow:yyyy-MM-dd}.log");
+            var entry = $"[{DateTime.UtcNow:O}] {ex.GetType().FullName}: {ex.Message}{Environment.NewLine}{ex.StackTrace}{Environment.NewLine}";
+            File.AppendAllText(logFile, entry);
+        }
+        catch
+        {
+            // Never throw while logging startup failure.
         }
     }
 }

@@ -15,6 +15,7 @@ public sealed class HardwareRuntimeOptions
     public string? LocalBindIp { get; set; }
 
     public int ConnectTimeoutMs { get; set; } = 1500;
+    public int SendTimeoutMs { get; set; } = 1500;
     public int ReceiveTimeoutMs { get; set; } = 1500;
     public int PerBoardPacingDelayMs { get; set; } = 60;
     public int DuplicateDebounceMs { get; set; } = 1500;
@@ -33,11 +34,16 @@ public sealed class HardwareRuntimeOptions
     /// </summary>
     public bool UseCustomBuzzerFrames { get; set; } = false;
 
+    // Borna LockerPatch TTL cache durations
+    public int SettingsCacheTtlSeconds { get; set; } = 30;
+    public int MappingCacheTtlSeconds { get; set; } = 60;
+
     public void ApplyFrom(HardwareRuntimeOptions source)
     {
         AllowNonLoopbackTargets = source.AllowNonLoopbackTargets;
         LocalBindIp = string.IsNullOrWhiteSpace(source.LocalBindIp) ? null : source.LocalBindIp.Trim();
         ConnectTimeoutMs = Math.Clamp(source.ConnectTimeoutMs, 300, 10000);
+        SendTimeoutMs = Math.Clamp(source.SendTimeoutMs, 300, 10000);
         ReceiveTimeoutMs = Math.Clamp(source.ReceiveTimeoutMs, 300, 10000);
         PerBoardPacingDelayMs = Math.Clamp(source.PerBoardPacingDelayMs, 0, 2000);
         DuplicateDebounceMs = Math.Clamp(source.DuplicateDebounceMs, 0, 10000);
@@ -49,5 +55,7 @@ public sealed class HardwareRuntimeOptions
         AccessTerminal102Port = Math.Clamp(source.AccessTerminal102Port, 1024, 65535);
         EnableBackgroundTerminalListeners = source.EnableBackgroundTerminalListeners;
         UseCustomBuzzerFrames = source.UseCustomBuzzerFrames;
+        SettingsCacheTtlSeconds = Math.Clamp(source.SettingsCacheTtlSeconds, 5, 300);
+        MappingCacheTtlSeconds = Math.Clamp(source.MappingCacheTtlSeconds, 5, 300);
     }
 }

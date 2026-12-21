@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { FinanceDailyClosePanel } from '../components/FinanceDailyClosePanel';
 import {
   ResponsiveContainer,
   AreaChart,
@@ -577,6 +578,9 @@ export const ReportsPage: React.FC<Props> = ({ data, onExportCsv, onNotify }) =>
           </div>
         </div>
       )}
+
+      {/* پنل بستن صندوق روزانه و پرداخت‌های ترکیبی (PR #1) */}
+      <FinanceDailyClosePanel />
     </div>
   );
 };

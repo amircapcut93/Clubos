@@ -1,18 +1,29 @@
-# راهنمای ساخت نصاب ویندوز ۱۱ (ClubOS Tauri v2 + Rust)
+# راهنمای ساخت و اجرای نسخه ویندوز ۱۱ (ClubOS .NET 8 WPF + React WebUI)
 
-## پیش‌نیازها روی لپ‌تاپ ویندوز ۱۱
-1. نصب **Rust** از `https://rustup.rs` (با پیش‌فرض MSVC Build Tools)
-2. نصب **Node.js 18+** از `https://nodejs.org`
+## پیش‌نیازها روی سیستم ویندوز ۱۱
+1. نصب **.NET 8 SDK** از `https://dotnet.microsoft.com/download/dotnet/8.0`
+2. نصب **Node.js 20+** از `https://nodejs.org`
 3. (در ویندوز ۱۱، WebView2 به‌صورت پیش‌فرض نصب است.)
 
-## اجرای نسخه توسعه (Dev)
+## ۱. ساخت رابط کاربری (React WebUI)
 ```powershell
-npm install
-npm run tauri dev
+cd src\ClubOS.WebUI
+npm ci
+npm run typecheck
+npm run build
+```
+خروجی کامپایل‌شده به‌صورت خودکار در مسیر `src\ClubOS.Desktop\wwwroot-react\` قرار می‌گیرد.
+
+## ۲. اجرا و ساخت برنامه دسکتاپ (.NET 8 WPF)
+```powershell
+# اجرای مستقیم (حالت دمو بدون نیاز به SQL Server)
+dotnet run --project src\ClubOS.Desktop\ClubOS.Desktop.csproj -- --demo-inmemory
+
+# ساخت نسخه نهایی (Release)
+dotnet publish src\ClubOS.Desktop\ClubOS.Desktop.csproj -c Release -r win-x64 --self-contained false
 ```
 
-## ساخت فایل نصاب نهایی ویندوز (.msi و .exe)
+## ۳. اجرای تست‌ها
 ```powershell
-npm run tauri build
+dotnet test tests\ClubOS.Tests\ClubOS.Tests.csproj
 ```
-خروجی نهایی در مسیر `src-tauri\target\release\bundle\msi\` و `nsis\` آماده نصب روی لپ‌تاپ پذیرش است.

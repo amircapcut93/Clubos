@@ -13,6 +13,7 @@ import {
 import type { BootstrapData } from '../types/clubos';
 import { REAL_BOARDS } from '../types/clubos';
 import { apiGet, faNum } from '../api/client';
+import { BridgeBiometricsPanel } from '../components/BridgeBiometricsPanel';
 import { cn } from '../utils/cn';
 
 interface Props {
@@ -341,6 +342,9 @@ export const DevicesPage: React.FC<Props> = ({ data, onTestBoardRelay, onOpenAut
           </div>
         </div>
       </div>
+
+      {/* پنل پل سخت‌افزاری، بیومتریک و زون‌های کمد (PR #1) */}
+      <BridgeBiometricsPanel />
     </div>
   );
 };

@@ -25,6 +25,21 @@ public sealed class ClubOsDbContext : DbContext
     public DbSet<MemberFingerprint> MemberFingerprints => Set<MemberFingerprint>();
     public DbSet<BackupPolicySettings> BackupPolicySettings => Set<BackupPolicySettings>();
     public DbSet<UndoOperation> UndoOperations => Set<UndoOperation>();
+    public DbSet<Discipline> Disciplines => Set<Discipline>();
+    public DbSet<PlanDiscipline> PlanDisciplines => Set<PlanDiscipline>();
+    public DbSet<SessionSchedule> SessionSchedules => Set<SessionSchedule>();
+    public DbSet<SubscriptionDisciplineUsage> SubscriptionDisciplineUsages => Set<SubscriptionDisciplineUsage>();
+    public DbSet<CashRegister> CashRegisters => Set<CashRegister>();
+    public DbSet<CostCenter> CostCenters => Set<CostCenter>();
+    public DbSet<IncomeCenter> IncomeCenters => Set<IncomeCenter>();
+    public DbSet<LedgerEntry> LedgerEntries => Set<LedgerEntry>();
+    public DbSet<PaymentSplit> PaymentSplits => Set<PaymentSplit>();
+    public DbSet<RefundRecord> RefundRecords => Set<RefundRecord>();
+    public DbSet<DeviceEvent> DeviceEvents => Set<DeviceEvent>();
+    public DbSet<LockerZone> LockerZones => Set<LockerZone>();
+    public DbSet<LockerEvent> LockerEvents => Set<LockerEvent>();
+    public DbSet<MemberCredential> MemberCredentials => Set<MemberCredential>();
+    public DbSet<DeviceSyncJob> DeviceSyncJobs => Set<DeviceSyncJob>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -207,6 +222,162 @@ public sealed class ClubOsDbContext : DbContext
             e.Property(x => x.SnapshotJson).HasMaxLength(4000).IsRequired();
             e.HasIndex(x => x.CreatedAtUtc);
             e.HasIndex(x => new { x.IsReverted, x.CreatedAtUtc });
+        });
+
+        modelBuilder.Entity<Discipline>(e =>
+        {
+            e.ToTable("Disciplines");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Code).HasMaxLength(40).IsRequired();
+            e.Property(x => x.Name).HasMaxLength(120).IsRequired();
+            e.HasIndex(x => x.Code).IsUnique();
+        });
+
+        modelBuilder.Entity<PlanDiscipline>(e =>
+        {
+            e.ToTable("PlanDisciplines");
+            e.HasKey(x => x.Id);
+            e.HasOne(x => x.Plan).WithMany(p => p.PlanDisciplines).HasForeignKey(x => x.PlanId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Discipline).WithMany().HasForeignKey(x => x.DisciplineId).OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.PlanId, x.DisciplineId }).IsUnique();
+        });
+
+        modelBuilder.Entity<SessionSchedule>(e =>
+        {
+            e.ToTable("SessionSchedules");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.FacilityId).HasMaxLength(64).IsRequired();
+            e.Property(x => x.Title).HasMaxLength(140).IsRequired();
+            e.HasOne(x => x.Discipline).WithMany().HasForeignKey(x => x.DisciplineId).OnDelete(DeleteBehavior.SetNull);
+            e.HasIndex(x => new { x.DayOfWeek, x.StartTime, x.FacilityId });
+        });
+
+        modelBuilder.Entity<SubscriptionDisciplineUsage>(e =>
+        {
+            e.ToTable("SubscriptionDisciplineUsages");
+            e.HasKey(x => x.Id);
+            e.HasOne(x => x.Subscription).WithMany(s => s.DisciplineUsages).HasForeignKey(x => x.SubscriptionId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Discipline).WithMany().HasForeignKey(x => x.DisciplineId).OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.SubscriptionId, x.DisciplineId }).IsUnique();
+        });
+
+        modelBuilder.Entity<CashRegister>(e =>
+        {
+            e.ToTable("CashRegisters");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Name).HasMaxLength(120).IsRequired();
+            e.Property(x => x.OpenedBy).HasMaxLength(80).IsRequired();
+            e.Property(x => x.ClosedBy).HasMaxLength(80);
+        });
+
+        modelBuilder.Entity<CostCenter>(e =>
+        {
+            e.ToTable("CostCenters");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Code).HasMaxLength(40).IsRequired();
+            e.Property(x => x.Name).HasMaxLength(120).IsRequired();
+            e.HasIndex(x => x.Code).IsUnique();
+        });
+
+        modelBuilder.Entity<IncomeCenter>(e =>
+        {
+            e.ToTable("IncomeCenters");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Code).HasMaxLength(40).IsRequired();
+            e.Property(x => x.Name).HasMaxLength(120).IsRequired();
+            e.HasIndex(x => x.Code).IsUnique();
+        });
+
+        modelBuilder.Entity<LedgerEntry>(e =>
+        {
+            e.ToTable("LedgerEntries");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.IdempotencyKey).HasMaxLength(120).IsRequired();
+            e.Property(x => x.DiscountPercent).HasPrecision(5, 2);
+            e.Property(x => x.TaxRatePercent).HasPrecision(5, 2);
+            e.Property(x => x.Notes).HasMaxLength(500);
+            e.Property(x => x.RecordedBy).HasMaxLength(80).IsRequired();
+            e.HasOne(x => x.CashRegister).WithMany().HasForeignKey(x => x.CashRegisterId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne(x => x.Member).WithMany().HasForeignKey(x => x.MemberId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne(x => x.Subscription).WithMany().HasForeignKey(x => x.SubscriptionId).OnDelete(DeleteBehavior.NoAction);
+            e.HasOne(x => x.IncomeCenter).WithMany().HasForeignKey(x => x.IncomeCenterId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne(x => x.CostCenter).WithMany().HasForeignKey(x => x.CostCenterId).OnDelete(DeleteBehavior.SetNull);
+            e.HasIndex(x => x.IdempotencyKey).IsUnique();
+            e.HasIndex(x => x.CreatedAtUtc);
+        });
+
+        modelBuilder.Entity<PaymentSplit>(e =>
+        {
+            e.ToTable("PaymentSplits");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.ReferenceNumber).HasMaxLength(80);
+            e.HasOne(x => x.LedgerEntry).WithMany(l => l.Splits).HasForeignKey(x => x.LedgerEntryId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<RefundRecord>(e =>
+        {
+            e.ToTable("RefundRecords");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.IdempotencyKey).HasMaxLength(120).IsRequired();
+            e.Property(x => x.Reason).HasMaxLength(300).IsRequired();
+            e.Property(x => x.ProcessedBy).HasMaxLength(80).IsRequired();
+            e.HasOne(x => x.Subscription).WithMany().HasForeignKey(x => x.SubscriptionId).OnDelete(DeleteBehavior.NoAction);
+            e.HasOne(x => x.Member).WithMany().HasForeignKey(x => x.MemberId).OnDelete(DeleteBehavior.NoAction);
+            e.HasOne(x => x.OffsettingLedgerEntry).WithMany().HasForeignKey(x => x.OffsettingLedgerEntryId).OnDelete(DeleteBehavior.NoAction);
+            e.HasIndex(x => x.IdempotencyKey).IsUnique();
+        });
+
+        modelBuilder.Entity<DeviceEvent>(e =>
+        {
+            e.ToTable("DeviceEvents");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.BridgeId).HasMaxLength(80).IsRequired();
+            e.Property(x => x.EventType).HasMaxLength(60).IsRequired();
+            e.Property(x => x.CommandId).HasMaxLength(80);
+            e.Property(x => x.PayloadJson).HasMaxLength(4000).IsRequired();
+            e.HasOne(x => x.Device).WithMany().HasForeignKey(x => x.DeviceId).OnDelete(DeleteBehavior.SetNull);
+            e.HasIndex(x => x.CreatedAtUtc);
+        });
+
+        modelBuilder.Entity<LockerZone>(e =>
+        {
+            e.ToTable("LockerZones");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Code).HasMaxLength(40).IsRequired();
+            e.Property(x => x.Name).HasMaxLength(120).IsRequired();
+            e.HasIndex(x => x.Code).IsUnique();
+        });
+
+        modelBuilder.Entity<LockerEvent>(e =>
+        {
+            e.ToTable("LockerEvents");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.BoardIp).HasMaxLength(45);
+            e.Property(x => x.Actor).HasMaxLength(80).IsRequired();
+            e.Property(x => x.Details).HasMaxLength(400);
+            e.HasIndex(x => new { x.LockerNumber, x.CreatedAtUtc });
+        });
+
+        modelBuilder.Entity<MemberCredential>(e =>
+        {
+            e.ToTable("MemberCredentials");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.CredentialValue).HasMaxLength(128).IsRequired();
+            e.Property(x => x.DeviceUserId).HasMaxLength(64);
+            e.HasOne(x => x.Member).WithMany().HasForeignKey(x => x.MemberId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Device).WithMany().HasForeignKey(x => x.DeviceId).OnDelete(DeleteBehavior.SetNull);
+            e.HasIndex(x => new { x.CredentialType, x.CredentialValue });
+        });
+
+        modelBuilder.Entity<DeviceSyncJob>(e =>
+        {
+            e.ToTable("DeviceSyncJobs");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.PayloadJson).HasMaxLength(4000).IsRequired();
+            e.Property(x => x.ResultMessage).HasMaxLength(500);
+            e.HasOne(x => x.Device).WithMany().HasForeignKey(x => x.DeviceId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Member).WithMany().HasForeignKey(x => x.MemberId).OnDelete(DeleteBehavior.SetNull);
+            e.HasIndex(x => new { x.DeviceId, x.Status, x.CreatedAtUtc });
         });
     }
 }

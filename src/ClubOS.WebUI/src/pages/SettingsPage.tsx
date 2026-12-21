@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { MultiSportPlansPanel } from '../components/MultiSportPlansPanel';
 import {
   Check,
   RefreshCw,
@@ -778,6 +779,9 @@ export const SettingsPage: React.FC<Props> = ({
       </div>
         </>
       )}
+
+      {/* پنل پلن‌های چندرشته‌ای و سانس‌بندی (PR #1) */}
+      <MultiSportPlansPanel />
     </div>
   );
 };

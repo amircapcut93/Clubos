@@ -89,7 +89,10 @@ public sealed class MembershipPlan
     public int TotalSessions { get; set; } = 12;
     public bool AllowsUnlimitedSessions { get; set; }
     public long PriceIrr { get; set; }
+    public int? WeeklyLimit { get; set; }
+    public long MinPaymentIrr { get; set; }
     public bool IsActive { get; set; } = true;
+    public ICollection<PlanDiscipline> PlanDisciplines { get; set; } = new List<PlanDiscipline>();
 }
 
 public sealed class Coach
@@ -114,6 +117,8 @@ public sealed class MemberSubscription
     public Coach? Coach { get; set; }
     public DateTime StartDate { get; set; }
     public DateTime EndDate { get; set; }
+    public int AdditionalDays { get; set; }
+    public int? WeeklyLimit { get; set; }
     public int TotalSessions { get; set; }
     public int UsedSessions { get; set; }
     public int RemainingSessions => Math.Max(0, TotalSessions - UsedSessions);
@@ -124,6 +129,7 @@ public sealed class MemberSubscription
     public long CoachCommissionAmountIrr { get; set; }
     public SubscriptionStatus Status { get; set; } = SubscriptionStatus.Active;
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+    public ICollection<SubscriptionDisciplineUsage> DisciplineUsages { get; set; } = new List<SubscriptionDisciplineUsage>();
 }
 
 public sealed class AttendanceRecord
@@ -134,6 +140,8 @@ public sealed class AttendanceRecord
     public Member? Member { get; set; }
     public int? SubscriptionId { get; set; }
     public MemberSubscription? Subscription { get; set; }
+    public int? DisciplineId { get; set; }
+    public Discipline? Discipline { get; set; }
     public int? DeviceId { get; set; }
     public int? LockerNumber { get; set; }
     public DateTime EnteredAtUtc { get; set; } = DateTime.UtcNow;

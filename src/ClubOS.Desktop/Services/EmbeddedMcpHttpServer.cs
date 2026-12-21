@@ -1,5 +1,8 @@
 using System.IO;
 using System.Net;
+using System.Net.WebSockets;
+using ClubOS.Application.DTOs;
+using ClubOS.Application.Services;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -30,6 +33,10 @@ public sealed class EmbeddedMcpHttpServer : IDisposable
 
     private readonly ClubOsMcpEngine _engine;
     private readonly ClubOsWebApiRouter _apiRouter;
+    private readonly ClubOsV1ApiRouter _v1Router;
+    private readonly ClubOsMobileApiRouter _mobileRouter;
+    private readonly IHardwareBridgeAndBiometricsService _bridgeService;
+    private readonly DateTime _startedAtUtc = DateTime.UtcNow;
     private readonly string _configPath;
     private readonly string _reactWwwRoot;
     private readonly object _sync = new();
@@ -42,10 +49,18 @@ public sealed class EmbeddedMcpHttpServer : IDisposable
     public event Action? StateChanged;
     public string UiSessionToken => _uiSessionToken;
 
-    public EmbeddedMcpHttpServer(ClubOsMcpEngine engine, ClubOsWebApiRouter apiRouter)
+    public EmbeddedMcpHttpServer(
+        ClubOsMcpEngine engine,
+        ClubOsWebApiRouter apiRouter,
+        ClubOsV1ApiRouter v1Router,
+        ClubOsMobileApiRouter mobileRouter,
+        IHardwareBridgeAndBiometricsService bridgeService)
     {
         _engine = engine;
         _apiRouter = apiRouter;
+        _v1Router = v1Router;
+        _mobileRouter = mobileRouter;
+        _bridgeService = bridgeService;
         var dir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "ClubOS");
@@ -206,6 +221,8 @@ public sealed class EmbeddedMcpHttpServer : IDisposable
         }
     }
 
+    private const int MaxRequestBodyBytes = 1_048_576; // 1 MB safety cap
+
     private bool IsAllowedHost(string? host)
     {
         if (string.IsNullOrWhiteSpace(host)) return false;
@@ -239,9 +256,12 @@ public sealed class EmbeddedMcpHttpServer : IDisposable
     {
         var req = ctx.Request;
         var res = ctx.Response;
+        var requestId = Guid.NewGuid().ToString("N")[..12];
         res.ContentEncoding = Encoding.UTF8;
         res.Headers["X-Content-Type-Options"] = "nosniff";
         res.Headers["X-Frame-Options"] = "DENY";
+        res.Headers["X-Request-Id"] = requestId;
+        ApplyCorsHeaders(req, res);
 
         try
         {
@@ -276,7 +296,11 @@ public sealed class EmbeddedMcpHttpServer : IDisposable
             }
 
             var path = req.Url?.AbsolutePath?.TrimEnd('/') ?? string.Empty;
-            if (string.Equals(path, "/health", StringComparison.OrdinalIgnoreCase))
+            var isExternalTunnel = IsExternalTunnelRequest(req);
+            var clientIp = ResolveClientIp(req);
+
+            if (string.Equals(path, "/health", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(path, "/api/v1/health", StringComparison.OrdinalIgnoreCase))
             {
                 var health = JsonSerializer.Serialize(new
                 {
@@ -285,9 +309,82 @@ public sealed class EmbeddedMcpHttpServer : IDisposable
                     version = ClubOsMcpEngine.ServerVersion,
                     protocol = ClubOsMcpEngine.ProtocolVersion,
                     toolsCount = _engine.Tools.Count,
+                    uptimeSeconds = (int)(DateTime.UtcNow - _startedAtUtc).TotalSeconds,
+                    memoryMb = Math.Round(GC.GetTotalMemory(false) / (1024.0 * 1024.0), 1),
+                    activeMobileSseSubscribers = _mobileRouter.ActiveSseSubscribers,
                     endpoint = EndpointUrl
                 });
                 await WriteJsonAsync(res, 200, health).ConfigureAwait(false);
+                return;
+            }
+
+            // Tunnel security guard: external tunnel traffic may ONLY access /api/mobile/* (except admin tokens) and /api/v1/health
+            if (isExternalTunnel &&
+                (!path.StartsWith("/api/mobile/", StringComparison.OrdinalIgnoreCase) ||
+                 path.StartsWith("/api/mobile/admin/", StringComparison.OrdinalIgnoreCase)))
+            {
+                var blocked = JsonSerializer.Serialize(new
+                {
+                    ok = false,
+                    code = "TUNNEL_FORBIDDEN",
+                    message = "دسترسی از طریق تونل بیرونی فقط برای مسیرهای مجاز اپلیکیشن موبایل باز است.",
+                    requestId
+                });
+                await WriteJsonAsync(res, 403, blocked).ConfigureAwait(false);
+                return;
+            }
+
+            if (string.Equals(path, "/api/mobile/events/stream", StringComparison.OrdinalIgnoreCase))
+            {
+                var caller = _mobileRouter.AuthenticateRequest(req);
+                if (caller is null)
+                {
+                    await WriteJsonAsync(res, 401, """{"ok":false,"code":"UNAUTHORIZED","message":"توکن معتبر موبایل برای اتصال زنده ارسال نشده است."}""").ConfigureAwait(false);
+                    return;
+                }
+                await _mobileRouter.HandleSseStreamAsync(ctx, caller, ct).ConfigureAwait(false);
+                return;
+            }
+
+            if (path.StartsWith("/api/mobile/", StringComparison.OrdinalIgnoreCase))
+            {
+                string mobileBody = req.HasEntityBody
+                    ? await ReadBodyWithLimitAsync(req, MaxRequestBodyBytes, ct).ConfigureAwait(false)
+                    : string.Empty;
+                var caller = _mobileRouter.AuthenticateRequest(req);
+                var (code, json) = await _mobileRouter.HandleAsync(
+                    req.HttpMethod.ToUpperInvariant(),
+                    path,
+                    req.Url?.Query,
+                    mobileBody,
+                    clientIp,
+                    isExternalTunnel,
+                    caller,
+                    ct).ConfigureAwait(false);
+                await WriteJsonAsync(res, code, json).ConfigureAwait(false);
+                return;
+            }
+
+            if (string.Equals(path, "/ws/bridge/events", StringComparison.OrdinalIgnoreCase))
+            {
+                await HandleBridgeWebSocketAsync(ctx, ct).ConfigureAwait(false);
+                return;
+            }
+
+            if (path.StartsWith("/api/v1/", StringComparison.OrdinalIgnoreCase))
+            {
+                string apiBody = req.HasEntityBody
+                    ? await ReadBodyWithLimitAsync(req, MaxRequestBodyBytes, ct).ConfigureAwait(false)
+                    : string.Empty;
+                var bridgeToken = req.Headers["X-Bridge-Token"];
+                var (code, json) = await _v1Router.HandleAsync(
+                    req.HttpMethod.ToUpperInvariant(),
+                    path,
+                    req.Url?.Query,
+                    apiBody,
+                    bridgeToken,
+                    ct).ConfigureAwait(false);
+                await WriteJsonAsync(res, code, json).ConfigureAwait(false);
                 return;
             }
 
@@ -306,12 +403,9 @@ public sealed class EmbeddedMcpHttpServer : IDisposable
                     return;
                 }
 
-                string apiBody = string.Empty;
-                if (req.HasEntityBody)
-                {
-                    using var r = new StreamReader(req.InputStream, Encoding.UTF8);
-                    apiBody = await r.ReadToEndAsync(ct).ConfigureAwait(false);
-                }
+                string apiBody = req.HasEntityBody
+                    ? await ReadBodyWithLimitAsync(req, MaxRequestBodyBytes, ct).ConfigureAwait(false)
+                    : string.Empty;
                 var (code, json) = await _apiRouter.HandleAsync(
                     req.HttpMethod.ToUpperInvariant(),
                     path,
@@ -351,11 +445,7 @@ public sealed class EmbeddedMcpHttpServer : IDisposable
                     return;
                 }
 
-                string body;
-                using (var reader = new StreamReader(req.InputStream, Encoding.UTF8))
-                {
-                    body = await reader.ReadToEndAsync(ct).ConfigureAwait(false);
-                }
+                var body = await ReadBodyWithLimitAsync(req, MaxRequestBodyBytes, ct).ConfigureAwait(false);
 
                 var reply = await _engine.HandleJsonRpcAsync(body, IsUiSessionAuthorized(req) ? "Desktop-UI" : "External-MCP", ct).ConfigureAwait(false);
                 if (string.IsNullOrEmpty(reply))
@@ -374,13 +464,111 @@ public sealed class EmbeddedMcpHttpServer : IDisposable
         }
         catch (Exception ex)
         {
+            var (statusCode, errorCode, userMessage) = ex switch
+            {
+                InvalidDataException => (413, "PAYLOAD_TOO_LARGE", "حجم درخواست بیش از حد مجاز (۱ مگابایت) است."),
+                JsonException => (400, "INVALID_JSON", "ساختار JSON درخواست نامعتبر است."),
+                ArgumentException => (400, "VALIDATION_ERROR", ex.Message),
+                KeyNotFoundException => (404, "NOT_FOUND", ex.Message),
+                UnauthorizedAccessException => (403, "FORBIDDEN", ex.Message),
+                InvalidOperationException => (409, "CONFLICT", ex.Message),
+                OperationCanceledException => (408, "REQUEST_TIMEOUT", "درخواست لغو شد یا زمان آن به پایان رسید."),
+                _ => (500, "INTERNAL_ERROR", ex.Message)
+            };
+
             try
             {
-                var err = JsonSerializer.Serialize(new { error = ex.Message });
-                await WriteJsonAsync(res, 500, err).ConfigureAwait(false);
+                var err = JsonSerializer.Serialize(new
+                {
+                    ok = false,
+                    code = errorCode,
+                    error = userMessage,
+                    message = userMessage,
+                    requestId
+                });
+                await WriteJsonAsync(res, statusCode, err).ConfigureAwait(false);
             }
             catch { }
         }
+    }
+
+
+    private static bool IsExternalTunnelRequest(HttpListenerRequest req)
+    {
+        return !string.IsNullOrWhiteSpace(req.Headers["CF-Connecting-IP"]) ||
+               !string.IsNullOrWhiteSpace(req.Headers["X-Forwarded-For"]) ||
+               !string.IsNullOrWhiteSpace(req.Headers["Tailscale-User-Login"]);
+    }
+
+    private static string ResolveClientIp(HttpListenerRequest req)
+    {
+        var cf = req.Headers["CF-Connecting-IP"];
+        if (!string.IsNullOrWhiteSpace(cf)) return cf.Trim();
+        var xff = req.Headers["X-Forwarded-For"];
+        if (!string.IsNullOrWhiteSpace(xff)) return xff.Split(',')[0].Trim();
+        return req.RemoteEndPoint?.Address?.ToString() ?? "127.0.0.1";
+    }
+
+    private static void ApplyCorsHeaders(HttpListenerRequest req, HttpListenerResponse res)
+    {
+        var origin = req.Headers["Origin"];
+        var allowedOrigin = "http://127.0.0.1";
+
+        if (!string.IsNullOrWhiteSpace(origin) && IsAllowedCorsOrigin(origin))
+        {
+            allowedOrigin = origin;
+        }
+
+        res.Headers["Access-Control-Allow-Origin"] = allowedOrigin;
+        res.Headers["Vary"] = "Origin";
+        res.Headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization, X-MCP-Token, X-Bridge-Token, X-Request-Id";
+        res.Headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, PATCH, DELETE, OPTIONS";
+    }
+
+    private static bool IsAllowedCorsOrigin(string origin)
+    {
+        if (Uri.TryCreate(origin, UriKind.Absolute, out var uri))
+        {
+            if (uri.Host.Equals("127.0.0.1", StringComparison.OrdinalIgnoreCase) ||
+                uri.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        var configured = Environment.GetEnvironmentVariable("CLUBOS_ALLOWED_ORIGINS");
+        if (string.IsNullOrWhiteSpace(configured)) return false;
+
+        foreach (var raw in configured.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (string.Equals(raw, "*", StringComparison.Ordinal) ||
+                string.Equals(raw.TrimEnd('/'), origin.TrimEnd('/'), StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static async Task<string> ReadBodyWithLimitAsync(HttpListenerRequest req, int maxBytes, CancellationToken ct)
+    {
+        if (req.ContentLength64 > maxBytes)
+            throw new InvalidDataException("Request body exceeds maximum allowed size.");
+
+        using var ms = new MemoryStream();
+        var buffer = new byte[8192];
+        int total = 0;
+        int read;
+        while ((read = await req.InputStream.ReadAsync(buffer.AsMemory(0, buffer.Length), ct).ConfigureAwait(false)) > 0)
+        {
+            total += read;
+            if (total > maxBytes)
+                throw new InvalidDataException("Request body exceeds maximum allowed size.");
+            ms.Write(buffer, 0, read);
+        }
+
+        return Encoding.UTF8.GetString(ms.ToArray());
     }
 
     private bool IsAuthorized(HttpListenerRequest req)
@@ -558,4 +746,95 @@ public sealed class EmbeddedMcpHttpServer : IDisposable
     }
 
     public void Dispose() => Stop();
+
+    private async Task HandleBridgeWebSocketAsync(HttpListenerContext ctx, CancellationToken ct)
+    {
+        var req = ctx.Request;
+        var token = req.Headers["X-Bridge-Token"] ?? req.QueryString["token"];
+        if (!_bridgeService.ValidateBridgeToken(token))
+        {
+            await WriteJsonAsync(ctx.Response, 401, """{"error":"Unauthorized bridge WebSocket token"}""").ConfigureAwait(false);
+            return;
+        }
+
+        if (!req.IsWebSocketRequest)
+        {
+            await WriteJsonAsync(ctx.Response, 400, """{"error":"Expected WebSocket upgrade on /ws/bridge/events"}""").ConfigureAwait(false);
+            return;
+        }
+
+        HttpListenerWebSocketContext wsCtx;
+        try
+        {
+            wsCtx = await ctx.AcceptWebSocketAsync(subProtocol: null).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            await WriteJsonAsync(ctx.Response, 500, JsonSerializer.Serialize(new { error = ex.Message })).ConfigureAwait(false);
+            return;
+        }
+
+        using var ws = wsCtx.WebSocket;
+        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+
+        var pumpTask = Task.Run(async () =>
+        {
+            while (ws.State == WebSocketState.Open && !linkedCts.IsCancellationRequested)
+            {
+                var pending = _bridgeService.DrainPendingCommandsForBridge();
+                foreach (var cmd in pending)
+                {
+                    var envelope = JsonSerializer.Serialize(new { type = "command", command = cmd });
+                    var bytes = Encoding.UTF8.GetBytes(envelope);
+                    await ws.SendAsync(bytes, WebSocketMessageType.Text, true, linkedCts.Token).ConfigureAwait(false);
+                }
+                await Task.Delay(250, linkedCts.Token).ConfigureAwait(false);
+            }
+        }, linkedCts.Token);
+
+        var buffer = new byte[8192];
+        try
+        {
+            while (ws.State == WebSocketState.Open && !ct.IsCancellationRequested)
+            {
+                var recv = await ws.ReceiveAsync(buffer, ct).ConfigureAwait(false);
+                if (recv.MessageType == WebSocketMessageType.Close)
+                {
+                    await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "Closing", ct).ConfigureAwait(false);
+                    break;
+                }
+
+                if (recv.MessageType == WebSocketMessageType.Text && recv.Count > 0)
+                {
+                    var text = Encoding.UTF8.GetString(buffer, 0, recv.Count);
+                    using var doc = JsonDocument.Parse(text);
+                    var msgType = doc.RootElement.TryGetProperty("type", out var tEl) ? tEl.GetString() : null;
+                    if (string.Equals(msgType, "heartbeat", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var bridgeId = doc.RootElement.TryGetProperty("bridgeId", out var bEl) ? bEl.GetString() ?? "ws-bridge" : "ws-bridge";
+                        int? deviceId = doc.RootElement.TryGetProperty("deviceId", out var dEl) && dEl.ValueKind == JsonValueKind.Number ? dEl.GetInt32() : null;
+                        int? latency = doc.RootElement.TryGetProperty("latencyMs", out var lEl) && lEl.ValueKind == JsonValueKind.Number ? lEl.GetInt32() : null;
+                        await _bridgeService.RecordHeartbeatAsync(new BridgeHeartbeatRequest(bridgeId, deviceId, null, latency, true), ct).ConfigureAwait(false);
+                    }
+                    else if (string.Equals(msgType, "ack", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var cmdId = doc.RootElement.TryGetProperty("commandId", out var cEl) ? cEl.GetString() ?? string.Empty : string.Empty;
+                        var ok = doc.RootElement.TryGetProperty("succeeded", out var sEl) && sEl.GetBoolean();
+                        var msg = doc.RootElement.TryGetProperty("message", out var mEl) ? mEl.GetString() : null;
+                        await _bridgeService.AcknowledgeCommandAsync(cmdId, ok, msg, ct).ConfigureAwait(false);
+                    }
+                }
+            }
+        }
+        catch
+        {
+            // Bridge disconnected
+        }
+        finally
+        {
+            linkedCts.Cancel();
+            try { await pumpTask.ConfigureAwait(false); } catch { }
+        }
+    }
+
 }

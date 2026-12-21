@@ -22,9 +22,11 @@ public sealed class Locker
 {
     public int Id { get; set; }
     public int LockerNumber { get; set; }
+    public string? LockerLabel { get; set; }
     public int BoardId { get; set; }
     public LockerBoard? Board { get; set; }
     public int BoardPortZeroBased { get; set; }
+    public int? LockerZoneId { get; set; }
     public string ZoneName { get; set; } = "سالن اصلی";
     public bool IsEnabled { get; set; } = true;
     public bool IsMaintenance { get; set; }
@@ -73,9 +75,14 @@ public sealed class HardwareDevice
     public string Address { get; set; } = string.Empty;
     public int? ListenPort { get; set; }
     public int? ControlPort { get; set; }
+    public string? DoorId { get; set; }
     public bool TriggersGate { get; set; }
     public bool TriggersLockerOnly { get; set; }
+    public bool JustForShow { get; set; }
+    public bool DoNotOpenLocker { get; set; }
+    public int? LockerZoneId { get; set; }
     public bool SupportsEnrollment { get; set; }
+    public string? LegacyExternalId { get; set; }
     public bool IsEnabled { get; set; } = true;
     public bool IsOnline { get; set; }
     public int? LastPingMs { get; set; }

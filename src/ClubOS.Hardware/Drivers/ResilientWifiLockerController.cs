@@ -310,13 +310,17 @@ public sealed class ResilientWifiLockerController : ILockerController, IDisposab
             }
 
             var frameBytes = Encoding.ASCII.GetBytes(BuildProtocolFrame(boardPortZeroBased, openDurationMs));
-            using (var ioCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+            using (var sendCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
             {
-                ioCts.CancelAfter(_options.ReceiveTimeoutMs);
-                await socket.SendAsync(frameBytes, SocketFlags.None, ioCts.Token).ConfigureAwait(false);
+                sendCts.CancelAfter(_options.SendTimeoutMs);
+                await socket.SendAsync(frameBytes, SocketFlags.None, sendCts.Token).ConfigureAwait(false);
+            }
 
+            using (var recvCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+            {
+                recvCts.CancelAfter(_options.ReceiveTimeoutMs);
                 var ackBuffer = new byte[64];
-                var read = await socket.ReceiveAsync(ackBuffer, SocketFlags.None, ioCts.Token).ConfigureAwait(false);
+                var read = await socket.ReceiveAsync(ackBuffer, SocketFlags.None, recvCts.Token).ConfigureAwait(false);
 
                 // Require explicit ACK byte from controller; clean FIN (0 bytes) is reported honestly as NoResponse.
                 if (read > 0 && (ackBuffer[0] == 1 || ackBuffer[0] == (byte)'1'))
