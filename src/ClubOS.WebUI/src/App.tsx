@@ -6,6 +6,9 @@ import { apiGet, apiPost, fetchBootstrap, fetchRuntimeConfig } from './api/clien
 import { UndoProvider, useUndo } from './context/UndoContext';
 import { SidebarDrawer } from './components/SidebarDrawer';
 import { TopBar } from './components/TopBar';
+import { applySkinSmooth, applyThemeTweaks, loadThemeTweaks } from './utils/themeTweaks';
+import { CommandKpiStrip } from './components/CommandKpiStrip';
+import { TECH_HUB_ROUTES, TechHubSubNav } from './components/TechHubSubNav';
 import { CheckinModal } from './components/CheckinModal';
 import { DashboardPage } from './pages/DashboardPage';
 import { MembersPage } from './pages/MembersPage';
@@ -77,6 +80,7 @@ export const App: React.FC = () => {
   }, []);
 
   useEffect(() => {
+    applyThemeTweaks(loadThemeTweaks(), false);
     refresh();
     fetchRuntimeConfig().then(setModulesConfig).catch(() => {});
     window.__CLUBOS_NAV__ = (r) => {
@@ -226,6 +230,19 @@ const AppContent: React.FC<{
 }) => {
   const { pushUndo, syncFromBackend } = useUndo();
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'n') {
+        const tag = (e.target as HTMLElement | null)?.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+        e.preventDefault();
+        setRoute('newmember');
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [setRoute]);
+
   const activeSkinMeta = SKINS.find((s) => s.key === data.settings.activeSkin) || SKINS[0];
   const occupiedCount = data.lockers.filter(
     (l) => l.status === 'Occupied' || l.status === 'Overdue'
@@ -233,7 +250,7 @@ const AppContent: React.FC<{
 
   const setSkin = async (skinKey: string, recordUndo = true) => {
     const prevSkin = data.settings.activeSkin;
-    document.documentElement.setAttribute('data-skin', skinKey);
+    applySkinSmooth(skinKey);
     setData((prev) =>
       prev ? { ...prev, settings: { ...prev.settings, activeSkin: skinKey } } : prev
     );
@@ -242,7 +259,7 @@ const AppContent: React.FC<{
       pushUndo({
         label: `تغییر پوسته ظاهری به ${skinKey}`,
         undo: async () => {
-          document.documentElement.setAttribute('data-skin', prevSkin);
+          applySkinSmooth(prevSkin);
           setData((prev) =>
             prev ? { ...prev, settings: { ...prev.settings, activeSkin: prevSkin } } : prev
           );
@@ -270,7 +287,7 @@ const AppContent: React.FC<{
   };
 
   const toggleTheme = () =>
-    setSkin(activeSkinMeta.dark ? 'alabaster-studio' : 'alpha-dark');
+    setSkin(activeSkinMeta.dark ? 'arctic-light' : 'alpha-dark');
 
   const openRelay = async (num: number) => {
     if (busyLocker === num) return;
@@ -383,16 +400,26 @@ const AppContent: React.FC<{
         instagram={modulesConfig.instagram}
       />
 
-      {/* Single-Line Top Command Bar */}
+      {/* v4 Single-Line Top Command Header (4 Focused Workspaces) */}
       <TopBar
         route={route}
-        members={data.members}
-        lockers={data.lockers}
         isDark={activeSkinMeta.dark}
         clubTitle={modulesConfig.clubTitle}
+        hardwareStatus={data.hardwareStatus}
+        bornaSync={data.bornaSync}
         showNewMemberShortcut={modulesConfig.enabledRoutes.includes('newmember')}
         onOpenMenu={() => setMenuOpen(true)}
         onToggleTheme={toggleTheme}
+        onNavigate={setRoute}
+        onNotify={showToast}
+        onRefresh={refresh}
+      />
+
+      {/* v4 Slim Live KPI & Global Fuzzy Search Command Bar */}
+      <CommandKpiStrip
+        members={data.members}
+        lockers={data.lockers}
+        todayCheckins={data.todayCheckins}
         onJumpMember={(id) => {
           setSelectedMemberId(id);
           setRoute('members');
@@ -400,11 +427,9 @@ const AppContent: React.FC<{
         onJumpLocker={(num) => {
           setHighlightLocker(num);
           setRoute('dashboard');
-          setTimeout(() => setHighlightLocker(null), 3000);
+          setTimeout(() => setHighlightLocker(null), 3500);
         }}
-        onNavigate={setRoute}
         onNotify={showToast}
-        onRefresh={refresh}
       />
 
       {/* 100% Width Workspace */}
@@ -423,6 +448,13 @@ const AppContent: React.FC<{
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.12, ease: 'easeOut' }}
         >
+            {TECH_HUB_ROUTES.includes(route) && (
+              <TechHubSubNav
+                route={route}
+                enabledRoutes={modulesConfig.enabledRoutes}
+                onNavigate={setRoute}
+              />
+            )}
             {route === 'dashboard' && (
               <DashboardPage
                 data={data}
@@ -532,7 +564,9 @@ const AppContent: React.FC<{
                 }}
               />
             )}
-            {route === 'reports' && <ReportsPage data={data} onExportCsv={exportCsv} />}
+            {route === 'reports' && (
+              <ReportsPage data={data} onExportCsv={exportCsv} onNotify={showToast} />
+            )}
             {route === 'assistant' && <AssistantPage />}
             {route === 'devices' && (
               <DevicesPage

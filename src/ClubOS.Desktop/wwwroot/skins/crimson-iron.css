@@ -1,0 +1,14 @@
+/* ClubOS Skin: Crimson Iron (v5) */
+body[data-skin="crimson-iron"] {
+    --club-bg: #120609;
+    --club-surface: #1A0B10;
+    --club-surface-2: #251017;
+    --club-border: #4A1927;
+    --club-accent: #E11D48;
+    --club-secondary: #FBBF24;
+    --club-warning: #FBBF24;
+    --club-danger: #FB7185;
+    --club-text: #FFF1F2;
+    --club-muted: #D6A3AE;
+    --club-radius: 16px;
+}

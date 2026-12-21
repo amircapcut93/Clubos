@@ -25,6 +25,7 @@ public interface IReceptionService
     Task<DebtSettlementResult> SettleMemberDebtAsync(SettleDebtRequest request, CancellationToken cancellationToken = default);
     Task<GraceExtensionRecord> GrantGraceExtensionAsync(GrantGraceExtensionRequest request, CancellationToken cancellationToken = default);
     Task<LockerCommandResult> OpenLockerByNumberAsync(int lockerNumber, CancellationToken cancellationToken = default);
+    Task<LockerCommandResult> OpenLockerByNumberAsync(int lockerNumber, bool allowDisabledOverride, CancellationToken cancellationToken = default);
     Task<AttendanceRecord> CheckInMemberToLockerAsync(int lockerNumber, int memberId, CancellationToken cancellationToken = default);
     Task<bool> CheckOutLockerAsync(int lockerNumber, CancellationToken cancellationToken = default);
     Task<bool> SetLockerEnabledAsync(int lockerNumber, bool isEnabled, CancellationToken cancellationToken = default);

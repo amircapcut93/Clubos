@@ -108,9 +108,9 @@ export const LockerCard: React.FC<LockerCardProps> = ({
       <div className="flex items-center gap-1.5 relative z-10">
         <button
           type="button"
-          disabled={isDisabled || busy}
+          disabled={busy}
           onClick={() => onOpenRelay(locker.number)}
-          title="ارسال پالس باز کردن قفل"
+          title={isDisabled ? 'باز کردن دستی قفل (حتی در حالت غیرفعال)' : 'ارسال پالس باز کردن قفل'}
           className="flex-1 h-[29px] px-2 rounded-[7px] border border-white/25 bg-white/15 hover:bg-white/25 active:scale-[0.97] text-[11px] font-extrabold whitespace-nowrap transition-all inline-flex items-center justify-center gap-1 disabled:opacity-35 disabled:cursor-not-allowed"
         >
           {!compact && <Unlock className="w-3 h-3 shrink-0 opacity-85" />}

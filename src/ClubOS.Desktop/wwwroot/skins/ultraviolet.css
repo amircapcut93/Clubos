@@ -1,0 +1,14 @@
+/* ClubOS Skin: Ultraviolet (v5) */
+body[data-skin="ultraviolet"] {
+    --club-bg: #0D0716;
+    --club-surface: #150D24;
+    --club-surface-2: #201436;
+    --club-border: #3B2362;
+    --club-accent: #D946EF;
+    --club-secondary: #22D3EE;
+    --club-warning: #FBBF24;
+    --club-danger: #F43F5E;
+    --club-text: #FAF5FF;
+    --club-muted: #C4B5FD;
+    --club-radius: 16px;
+}

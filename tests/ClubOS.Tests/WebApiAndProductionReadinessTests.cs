@@ -460,6 +460,62 @@ public sealed class ProductionReadinessTests
         Assert.Null(probe.LastResult);
     }
 
+    [Fact]
+    public async Task OpenLockerByNumberAsync_BlocksDisabledByDefault_AllowsManualOverrideAndAudits()
+    {
+        var dbName = $"ClubOS_DisabledOpen_{Guid.NewGuid():N}";
+        var factory = new InMemoryFactory(dbName);
+        await DatabaseInitializer.EnsureInitializedAsync(factory);
+
+        var fakeController = new RecordingLockerController();
+        var undoService = new UndoService(factory);
+        var reception = new ReceptionService(factory, fakeController, undoService);
+
+        // Disable locker #12
+        await reception.SetLockerEnabledAsync(12, false);
+
+        // 1) Automatic / default call must stay blocked
+        var blocked = await reception.OpenLockerByNumberAsync(12);
+        Assert.False(blocked.Succeeded);
+        Assert.Equal(0, fakeController.OpenCalls);
+
+        // 2) Manual override must succeed and log OpenDisabledOverride audit entry
+        var opened = await reception.OpenLockerByNumberAsync(12, allowDisabledOverride: true);
+        Assert.True(opened.Succeeded);
+        Assert.Equal(1, fakeController.OpenCalls);
+        Assert.Equal(12, fakeController.LastLockerNumber);
+
+        await using var db = factory.CreateDbContext();
+        var audit = await db.AuditLogs.OrderByDescending(a => a.Id).FirstAsync(a => a.Category == "Locker");
+        Assert.Equal("OpenDisabledOverride", audit.Action);
+        Assert.Contains("کمد 12", audit.Details);
+    }
+
+    private sealed class RecordingLockerController : ClubOS.Core.Interfaces.ILockerController
+    {
+        public int OpenCalls { get; private set; }
+        public int LastLockerNumber { get; private set; }
+
+        public Task<ClubOS.Core.Interfaces.LockerCommandResult> OpenLockerAsync(
+            int lockerNumber,
+            string boardIp,
+            int boardPortZeroBased,
+            int openDurationMs = 30000,
+            CancellationToken cancellationToken = default)
+        {
+            OpenCalls++;
+            LastLockerNumber = lockerNumber;
+            return Task.FromResult(new ClubOS.Core.Interfaces.LockerCommandResult(
+                true, lockerNumber, boardIp, boardPortZeroBased, 1, 5, false, null, "Opened"));
+        }
+
+        public Task<ClubOS.Core.Interfaces.BoardHealthSnapshot> CheckBoardHealthAsync(
+            string boardIp,
+            int tcpPort = 80,
+            CancellationToken cancellationToken = default)
+            => Task.FromResult(new ClubOS.Core.Interfaces.BoardHealthSnapshot(boardIp, true, 1, 0, 0, DateTime.UtcNow));
+    }
+
     private sealed class InMemoryFactory(string dbName) : IDbContextFactory<ClubOsDbContext>
     {
         public ClubOsDbContext CreateDbContext()

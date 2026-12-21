@@ -14,10 +14,13 @@ export default {
           text: 'var(--club-text)',
           muted: 'var(--club-muted)',
           primary: 'rgb(var(--club-primary-rgb) / <alpha-value>)',
+          primary2: 'var(--club-primary-2)',
+          primaryInk: 'var(--club-primary-ink)',
           secondary: 'rgb(var(--club-secondary-rgb) / <alpha-value>)',
           ok: 'var(--club-ok)',
           warning: 'var(--club-warning)',
           danger: 'var(--club-danger)',
+          info: 'var(--club-info)',
         },
       },
       fontFamily: {

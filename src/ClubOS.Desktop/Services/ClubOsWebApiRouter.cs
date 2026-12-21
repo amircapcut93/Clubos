@@ -105,6 +105,7 @@ public sealed class ClubOsWebApiRouter
                         onlineBoardsCount = summary.OnlineBoardsCount,
                         totalBoardsCount = summary.TotalBoardsCount
                     },
+                    bornaSync = CreateBornaSyncSummary(scope.ServiceProvider.GetService<BornaRealtimeSyncHostedService>()),
                     settings = new
                     {
                         activeSkin = string.IsNullOrWhiteSpace(brandProfile.ActiveSkinKey) ? "alpha-dark" : brandProfile.ActiveSkinKey,
@@ -416,7 +417,7 @@ public sealed class ClubOsWebApiRouter
                 switch (action)
                 {
                     case "open":
-                        var res = await reception.OpenLockerByNumberAsync(lockerNum, ct).ConfigureAwait(false);
+                        var res = await reception.OpenLockerByNumberAsync(lockerNum, allowDisabledOverride: true, ct).ConfigureAwait(false);
                         return (200, JsonSerializer.Serialize(new
                         {
                             ok = res.Succeeded,
@@ -1484,6 +1485,125 @@ public sealed class ClubOsWebApiRouter
                 }, JsonOpts));
             }
 
+            // GET /api/borna-sync/status (read-only status; never initiates a DB connection)
+            if (method == "GET" && path == "/api/borna-sync/status")
+            {
+                var syncSvc = scope.ServiceProvider.GetService<BornaRealtimeSyncHostedService>();
+                if (syncSvc is null)
+                {
+                    return (503, """{"ok":false,"message":"سرویس سینک لحظه‌ای برنا فعال نیست."}""");
+                }
+
+                return (200, JsonSerializer.Serialize(new
+                {
+                    ok = true,
+                    status = syncSvc.GetStatus()
+                }, JsonOpts));
+            }
+
+            // POST /api/borna-sync/configure
+            if (method == "POST" && path == "/api/borna-sync/configure")
+            {
+                var syncSvc = scope.ServiceProvider.GetService<BornaRealtimeSyncHostedService>();
+                if (syncSvc is null)
+                {
+                    return (503, """{"ok":false,"message":"سرویس سینک لحظه‌ای برنا فعال نیست."}""");
+                }
+
+                var obj = ParseObj(body);
+                var clearConn = GetBool(obj, "clearConnectionString", false);
+                var sourceConn = obj?["sourceConnectionString"] is not null ? GetStr(obj, "sourceConnectionString", "") : null;
+                int? intervalSec = obj?["intervalSeconds"] is not null ? (int)GetLong(obj, "intervalSeconds", 5) : null;
+                bool? syncPlans = obj?["syncPlans"] is not null ? GetBool(obj, "syncPlans", true) : null;
+                bool? syncMembers = obj?["syncMembers"] is not null ? GetBool(obj, "syncMembers", true) : null;
+                bool? syncFingerprints = obj?["syncFingerprints"] is not null ? GetBool(obj, "syncFingerprints", true) : null;
+                bool? syncFees = obj?["syncFees"] is not null ? GetBool(obj, "syncFees", true) : null;
+                bool? syncAttendance = obj?["syncAttendance"] is not null ? GetBool(obj, "syncAttendance", true) : null;
+                bool? syncLockers = obj?["syncLockers"] is not null ? GetBool(obj, "syncLockers", true) : null;
+                bool? autoEnable = obj?["enabled"] is not null ? GetBool(obj, "enabled", false) : null;
+                var confirmLive = GetBool(obj, "confirmLiveSync", false);
+
+                var (ok, msg, st) = syncSvc.Configure(
+                    sourceConnectionString: sourceConn,
+                    clearConnectionString: clearConn,
+                    intervalSeconds: intervalSec,
+                    syncPlans: syncPlans,
+                    syncMembers: syncMembers,
+                    syncFingerprints: syncFingerprints,
+                    syncFees: syncFees,
+                    syncAttendance: syncAttendance,
+                    syncLockers: syncLockers,
+                    autoEnable: autoEnable,
+                    confirmLiveSync: confirmLive);
+
+                return (ok ? 200 : 400, JsonSerializer.Serialize(new
+                {
+                    ok,
+                    message = msg,
+                    status = st
+                }, JsonOpts));
+            }
+
+            // POST /api/borna-sync/start
+            if (method == "POST" && path == "/api/borna-sync/start")
+            {
+                var syncSvc = scope.ServiceProvider.GetService<BornaRealtimeSyncHostedService>();
+                if (syncSvc is null)
+                {
+                    return (503, """{"ok":false,"message":"سرویس سینک لحظه‌ای برنا فعال نیست."}""");
+                }
+
+                var obj = ParseObj(body);
+                var confirmLive = GetBool(obj, "confirmLiveSync", false);
+                var (ok, msg, st) = syncSvc.Start(confirmLive);
+                return (ok ? 200 : 400, JsonSerializer.Serialize(new
+                {
+                    ok,
+                    message = msg,
+                    status = st
+                }, JsonOpts));
+            }
+
+            // POST /api/borna-sync/stop
+            if (method == "POST" && path == "/api/borna-sync/stop")
+            {
+                var syncSvc = scope.ServiceProvider.GetService<BornaRealtimeSyncHostedService>();
+                if (syncSvc is null)
+                {
+                    return (503, """{"ok":false,"message":"سرویس سینک لحظه‌ای برنا فعال نیست."}""");
+                }
+
+                var (ok, msg, st) = syncSvc.Stop();
+                return (ok ? 200 : 400, JsonSerializer.Serialize(new
+                {
+                    ok,
+                    message = msg,
+                    status = st
+                }, JsonOpts));
+            }
+
+            // POST /api/borna-sync/run-now
+            if (method == "POST" && path == "/api/borna-sync/run-now")
+            {
+                var syncSvc = scope.ServiceProvider.GetService<BornaRealtimeSyncHostedService>();
+                if (syncSvc is null)
+                {
+                    return (503, """{"ok":false,"message":"سرویس سینک لحظه‌ای برنا فعال نیست."}""");
+                }
+
+                var obj = ParseObj(body);
+                var confirmLive = GetBool(obj, "confirmLiveSync", false);
+                var forceFullRescan = GetBool(obj, "forceFullRescan", false);
+                var tick = await syncSvc.RunNowAsync(confirmLive, forceFullRescan, ct).ConfigureAwait(false);
+                return (tick.Ok ? 200 : (tick.BlockedByGuard ? 400 : 500), JsonSerializer.Serialize(new
+                {
+                    ok = tick.Ok,
+                    message = tick.Message,
+                    tick,
+                    status = syncSvc.GetStatus()
+                }, JsonOpts));
+            }
+
             // POST /api/settings/skin or /api/settings
             if (method == "POST" && (path == "/api/settings/skin" || path == "/api/settings"))
             {
@@ -1491,11 +1611,12 @@ public sealed class ClubOsWebApiRouter
                 var skin = GetStr(obj, "skin", GetStr(obj, "activeSkin", ""));
                 if (!string.IsNullOrWhiteSpace(skin))
                 {
+                    var safeSkin = SkinCatalog.Resolve(skin).Key;
                     var cur = await brand.GetBrandProfileAsync(ct).ConfigureAwait(false);
                     await brand.SaveBrandProfileAsync(new BrandProfileUpdateRequest(
                         cur.ClubName, cur.Subtitle, cur.PrimaryAccentHex, cur.SecondaryAccentHex,
                         cur.IsDarkModeDefault, cur.ReceiptFooterText, cur.DefaultLockerOpenSeconds,
-                        cur.OverdueLockerAlertHours, cur.DoubleScanCooldownSeconds, cur.LogoFilePath, skin), ct).ConfigureAwait(false);
+                        cur.OverdueLockerAlertHours, cur.DoubleScanCooldownSeconds, cur.LogoFilePath, safeSkin), ct).ConfigureAwait(false);
                 }
 
                 var lockerSize = GetStr(obj, "lockerSize", "");
@@ -1995,5 +2116,26 @@ public sealed class ClubOsWebApiRouter
             }
         }
         return null;
+    }
+
+    private static object? CreateBornaSyncSummary(BornaRealtimeSyncHostedService? syncSvc)
+    {
+        if (syncSvc is null) return null;
+        var st = syncSvc.GetStatus();
+        return new
+        {
+            isRunning = st.IsRunning,
+            enabled = st.Enabled,
+            hasSourceConnection = st.HasSourceConnection,
+            sourceLabel = st.SourceLabel,
+            intervalSeconds = st.IntervalSeconds,
+            lastState = st.LastState,
+            lastMessage = st.LastMessage,
+            lastSuccessUtc = st.LastSuccessUtc,
+            lastChangeUtc = st.LastChangeUtc,
+            totalChangesSynced = st.TotalChangesSynced,
+            consecutiveFailures = st.ConsecutiveFailures,
+            lastElapsedMs = st.LastElapsedMs
+        };
     }
 }

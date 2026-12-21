@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl" data-skin="alpha-dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ClubOS Skin Pack — پیش‌نمایش زنده پوسته</title>
+  <link rel="icon" type="image/svg+xml" href="./branding/alpha-logo.svg" />
+  <link rel="stylesheet" href="./index.css" />
+  <link rel="stylesheet" href="./custom.css" />
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Vazirmatn, Tahoma, system-ui, sans-serif;
+      background: var(--club-bg);
+      color: var(--club-text);
+      min-height: 100vh;
+    }
+    .wrap { max-width: 1280px; margin: 0 auto; padding: 20px; display: flex; flex-direction: column; gap: 18px; }
+    .topbar {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 12px 18px; border-radius: 16px;
+      background: var(--club-surface); border: 1px solid var(--club-border); box-shadow: var(--club-shadow);
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand img { width: 34px; height: 34px; }
+    .brand h1 { margin: 0; font-size: 16px; font-weight: 900; }
+    .brand small { color: var(--club-muted); font-size: 11px; display: block; }
+    .nav { display: flex; flex-wrap: wrap; gap: 8px; }
+    .nav button { padding: 7px 14px; font-size: 12px; font-weight: 800; cursor: pointer; background: transparent; font-family: inherit; }
+    .switcher { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .swatch {
+      border: 1px solid var(--club-border-strong); border-radius: 10px; padding: 6px 10px;
+      font-size: 11px; font-weight: 700; cursor: pointer; font-family: inherit;
+      background: var(--club-surface-2); color: var(--club-text);
+      display: inline-flex; align-items: center; gap: 6px;
+    }
+    .swatch i { width: 10px; height: 10px; border-radius: 99px; display: inline-block; }
+    .swatch.active { border-color: var(--club-primary); box-shadow: 0 0 0 2px rgba(var(--club-primary-rgb), 0.25); }
+    .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+    .kpi { padding: 14px 16px; }
+    .kpi .lbl { font-size: 11px; color: var(--club-muted); font-weight: 700; }
+    .kpi .val { font-size: 24px; font-weight: 900; margin-top: 4px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(195px, 1fr)); gap: 12px; }
+    .lk-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 6px; }
+    .lk-num { font-size: 32px; font-weight: 900; line-height: 1; }
+    .lk-mid { min-height: 36px; display: flex; flex-direction: column; justify-content: center; margin: 10px 0; }
+    .lk-mid .name { font-size: 12px; font-weight: 800; }
+    .lk-mid .sub { font-size: 10.5px; opacity: 0.78; margin-top: 2px; }
+    .lk-actions { display: flex; gap: 6px; }
+    .lk-actions button {
+      height: 29px; border-radius: 7px; border: 1px solid rgba(255,255,255,0.22);
+      background: rgba(255,255,255,0.14); color: inherit; font-family: inherit;
+      font-size: 11px; font-weight: 800; cursor: pointer; padding: 0 8px;
+    }
+    .lk-actions .grow { flex: 1; }
+    .lk-actions .alt { background: rgba(0,0,0,0.32); }
+    .lk-actions button:disabled { opacity: 0.35; cursor: not-allowed; }
+    .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    .panel { padding: 18px; }
+    .panel h2 { margin: 0 0 12px; font-size: 14px; font-weight: 900; }
+    .inp { height: 38px; padding: 0 12px; border-radius: 10px; color: var(--club-text); font-family: inherit; font-size: 12px; outline: none; min-width: 240px; }
+    .btn { height: 38px; padding: 0 16px; border: 0; font-family: inherit; font-size: 12px; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <!-- Top Bar Preview -->
+    <header class="topbar">
+      <div class="brand">
+        <img src="./branding/alpha-logo.svg" alt="ALPHA" />
+        <div>
+          <h1>ALPHA FITNESS GYM</h1>
+          <small>پیش‌نمایش زنده بسته پوسته ClubOS (بدون نیاز به بیلد)</small>
+        </div>
+      </div>
+
+      <nav class="nav">
+        <button class="v4-nav-pill v4-nav-pill--active">میز پذیرش و کمدها</button>
+        <button class="v4-nav-pill">اعضا و مالی</button>
+        <button class="v4-nav-pill">صندوق و گزارش</button>
+        <button class="v4-nav-pill">مرکز فنی</button>
+      </nav>
+
+      <div class="switcher" id="switcher"></div>
+    </header>
+
+    <!-- KPI Strip Preview -->
+    <section class="kpis">
+      <div class="hw-panel kpi">
+        <div class="lbl">تردد امروز</div>
+        <div class="val tnum" style="color: var(--club-primary)">۴۸</div>
+      </div>
+      <div class="hw-panel kpi">
+        <div class="lbl">اعضای فعال</div>
+        <div class="val tnum">۳۱۲</div>
+      </div>
+      <div class="hw-panel kpi">
+        <div class="lbl">کمدهای پر</div>
+        <div class="val tnum" style="color: var(--club-danger)">۲۹</div>
+      </div>
+      <div class="hw-panel kpi">
+        <div class="lbl">کمدهای معوق</div>
+        <div class="val tnum" style="color: var(--club-warning)">۳</div>
+      </div>
+    </section>
+
+    <!-- All 5 Locker States -->
+    <section class="hw-panel panel">
+      <h2>وضعیت‌های ۵گانه کارت کمد (lk-anodized + lk-led-dot)</h2>
+      <div class="grid">
+        <div class="lk-anodized lk-anodized--Available" style="padding:14px">
+          <div class="lk-top"><span class="lk-num tnum">۰۱</span><span class="lk-led-bezel"><i class="lk-led-dot lk-led-dot--Available"></i><span style="font-size:10px;font-weight:800">آزاد</span></span></div>
+          <div class="lk-mid"><div class="name">آماده تحویل</div><div class="sub">برد ۱ • پورت ۱</div></div>
+          <div class="lk-actions"><button class="grow">باز کردن</button><button class="alt">تردد</button></div>
+        </div>
+
+        <div class="lk-anodized lk-anodized--Occupied" style="padding:14px">
+          <div class="lk-top"><span class="lk-num tnum">۱۲</span><span class="lk-led-bezel"><i class="lk-led-dot lk-led-dot--Occupied"></i><span style="font-size:10px;font-weight:800">پر</span></span></div>
+          <div class="lk-mid"><div class="name">علی رضایی</div><div class="sub tnum">ورود ۱۷:۰۵</div></div>
+          <div class="lk-actions"><button class="grow">باز کردن</button><button class="alt">خروج</button></div>
+        </div>
+
+        <div class="lk-anodized lk-anodized--Overdue" style="padding:14px">
+          <div class="lk-top"><span class="lk-num tnum">۳۴</span><span class="lk-led-bezel"><i class="lk-led-dot lk-led-dot--Overdue"></i><span style="font-size:10px;font-weight:800">معوق</span></span></div>
+          <div class="lk-mid"><div class="name">سارا محمدی</div><div class="sub tnum">ورود ۱۲:۲۰</div></div>
+          <div class="lk-actions"><button class="grow">باز کردن</button><button class="alt">خروج</button></div>
+        </div>
+
+        <div class="lk-anodized lk-anodized--Reserved" style="padding:14px">
+          <div class="lk-top"><span class="lk-num tnum">۵۵</span><span class="lk-led-bezel"><i class="lk-led-dot lk-led-dot--Reserved"></i><span style="font-size:10px;font-weight:800">رزروی</span></span></div>
+          <div class="lk-mid"><div class="name">رزرو: مهدی کریمی</div><div class="sub">اختصاصی عضو</div></div>
+          <div class="lk-actions"><button class="grow">باز کردن</button><button class="alt">ورود</button></div>
+        </div>
+
+        <div class="lk-anodized lk-anodized--Disabled" style="padding:14px">
+          <div class="lk-top"><span class="lk-num tnum">۸۰</span><span class="lk-led-bezel"><i class="lk-led-dot lk-led-dot--Disabled"></i><span style="font-size:10px;font-weight:800">غیرفعال</span></span></div>
+          <div class="lk-mid"><div class="name">خارج از سرویس</div><div class="sub">باز کردن دستی فعال است</div></div>
+          <div class="lk-actions"><button class="grow">باز کردن</button><button class="alt" disabled>تردد</button></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Buttons & Inputs -->
+    <section class="v4-panel panel">
+      <h2>دکمه‌ها، فیلدها و سطوح (hw-panel / hw-recessed / hw-btn-*)</h2>
+      <div class="row">
+        <button class="hw-btn-primary btn">ذخیره تغییرات</button>
+        <button class="hw-btn-ghost btn">انصراف</button>
+        <button class="hw-btn-ink btn">دکمه پرکنتراست</button>
+        <input class="hw-recessed inp" placeholder="جست‌وجوی عضو یا شماره کمد..." />
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const FALLBACK_SKINS = [
+      { key: 'alpha-dark', label: 'آلفا دارک', pri: '#00e5a0' },
+      { key: 'obsidian-orange', label: 'آبسیدین نارنجی', pri: '#f97316' },
+      { key: 'midnight-gold', label: 'نیمه‌شب طلایی', pri: '#eab308' },
+      { key: 'arctic-light', label: 'قطبی روشن', pri: '#059669' },
+    ];
+
+    function renderSwitcher(list) {
+      const box = document.getElementById('switcher');
+      box.innerHTML = '';
+      const current = document.documentElement.getAttribute('data-skin') || list[0].key;
+      list.forEach((s) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'swatch' + (s.key === current ? ' active' : '');
+        b.innerHTML = `<i style="background:${s.pri}"></i><span>${s.label || s.name || s.key}</span>`;
+        b.onclick = () => {
+          document.documentElement.setAttribute('data-skin', s.key);
+          [...box.children].forEach((c) => c.classList.remove('active'));
+          b.classList.add('active');
+        };
+        box.appendChild(b);
+      });
+    }
+
+    fetch('./skins-meta.json')
+      .then((r) => r.json())
+      .then((data) => renderSwitcher(data))
+      .catch(() => renderSwitcher(FALLBACK_SKINS));
+  </script>
+</body>
+</html>

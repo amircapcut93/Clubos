@@ -1,5 +1,8 @@
 import type {
   BootstrapData,
+  BornaRealtimeSyncStatus,
+  BornaSyncConfigurePayload,
+  BornaSyncTickResult,
   CloseLongOccupiedResult,
   FingerprintEnrollmentSessionDto,
   LiveTestConnectPayload,
@@ -15,7 +18,7 @@ import type {
   RouteKey,
 } from '../types/clubos';
 import { DEFAULT_MODULES_CONFIG } from '../types/clubos';
-import { estimateOccupiedHours, normalizeUtcIso } from '../utils/tehranTime';
+import { estimateOccupiedHours, isFromPreviousTehranDay, normalizeUtcIso } from '../utils/tehranTime';
 
 const API_BASE =
   typeof window !== 'undefined' && window.location.protocol.startsWith('http')
@@ -141,21 +144,30 @@ function mapMemberStatus(raw: any): Member['status'] {
 export async function fetchBootstrap(): Promise<BootstrapData> {
   const raw: any = await apiGet<any>('/api/bootstrap');
 
-  const lockers: Locker[] = (raw.lockers || []).map((l: any) => ({
-    number: Number(l.number),
-    boardIp: l.boardIp || '',
-    port: Number(l.port || 0),
-    status: mapLockerState(l),
-    isEnabled: l.isEnabled !== false,
-    memberName: l.memberName || '',
-    memberId: l.memberId ?? null,
-    checkInTime: l.enteredAt || l.checkInTime || '—',
-    checkOutTime: l.exitedAt || l.checkOutTime || '—',
-    enteredAtUtc: normalizeUtcIso(l.enteredAtUtc),
-    exitedAtUtc: normalizeUtcIso(l.exitedAtUtc),
-    isReserved: mapLockerState(l) === 'Reserved',
-    reservedOwner: l.reservedFor || l.reservedOwner || '',
-  }));
+  const lockers: Locker[] = (raw.lockers || []).map((l: any) => {
+    const checkInTime = l.enteredAt || l.checkInTime || '—';
+    const enteredAtUtc = normalizeUtcIso(l.enteredAtUtc);
+    const rawStatus = mapLockerState(l);
+    const status: LockerStatus =
+      rawStatus === 'Overdue' && isFromPreviousTehranDay(checkInTime, enteredAtUtc)
+        ? 'Occupied'
+        : rawStatus;
+    return {
+      number: Number(l.number),
+      boardIp: l.boardIp || '',
+      port: Number(l.port || 0),
+      status,
+      isEnabled: l.isEnabled !== false,
+      memberName: l.memberName || '',
+      memberId: l.memberId ?? null,
+      checkInTime,
+      checkOutTime: l.exitedAt || l.checkOutTime || '—',
+      enteredAtUtc,
+      exitedAtUtc: normalizeUtcIso(l.exitedAtUtc),
+      isReserved: status === 'Reserved',
+      reservedOwner: l.reservedFor || l.reservedOwner || '',
+    };
+  });
 
   const members: Member[] = (raw.members || []).map((m: any) => ({
     id: Number(m.id),
@@ -218,6 +230,22 @@ export async function fetchBootstrap(): Promise<BootstrapData> {
           totalBoardsCount: Number(raw.hardwareStatus.totalBoardsCount ?? 6),
         }
       : undefined,
+    bornaSync: raw.bornaSync
+      ? {
+          isRunning: Boolean(raw.bornaSync.isRunning),
+          enabled: Boolean(raw.bornaSync.enabled),
+          hasSourceConnection: Boolean(raw.bornaSync.hasSourceConnection),
+          sourceLabel: String(raw.bornaSync.sourceLabel || ''),
+          intervalSeconds: Number(raw.bornaSync.intervalSeconds ?? 5),
+          lastState: String(raw.bornaSync.lastState || 'stopped'),
+          lastMessage: String(raw.bornaSync.lastMessage || ''),
+          lastSuccessUtc: raw.bornaSync.lastSuccessUtc || null,
+          lastChangeUtc: raw.bornaSync.lastChangeUtc || null,
+          totalChangesSynced: Number(raw.bornaSync.totalChangesSynced ?? 0),
+          consecutiveFailures: Number(raw.bornaSync.consecutiveFailures ?? 0),
+          lastElapsedMs: Number(raw.bornaSync.lastElapsedMs ?? 0),
+        }
+      : undefined,
     members,
     lockers,
     backups,
@@ -269,7 +297,7 @@ async function apiPostWithStatus<T>(
   try {
     const res = await fetch(`${API_BASE}${path}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify(body),
     });
     const text = await res.text();
@@ -289,7 +317,9 @@ async function apiGetWithStatus<T>(
   path: string
 ): Promise<{ ok: boolean; status: number; data: T | null }> {
   try {
-    const res = await fetch(`${API_BASE}${path}`);
+    const res = await fetch(`${API_BASE}${path}`, {
+      headers: buildAuthHeaders(),
+    });
     const text = await res.text();
     let data: T | null = null;
     try {
@@ -346,7 +376,14 @@ export async function fetchLongOccupiedLockers(
             source: 'server' as const,
           };
         })
-        .filter((x: LongOccupiedLocker) => x.number >= 1 && x.number <= 999)
+        .filter(
+          (x: LongOccupiedLocker) =>
+            x.number >= 1 &&
+            x.number <= 999 &&
+            !isFromPreviousTehranDay(x.checkInTime, x.enteredAtUtc) &&
+            x.hoursOccupied !== null &&
+            x.hoursOccupied >= safeHours
+        )
         .sort(
           (a: LongOccupiedLocker, b: LongOccupiedLocker) =>
             (b.hoursOccupied ?? 0) - (a.hoursOccupied ?? 0) || a.number - b.number
@@ -359,7 +396,7 @@ export async function fetchLongOccupiedLockers(
   for (const l of lockers) {
     if (l.status !== 'Occupied' && l.status !== 'Overdue') continue;
     const h = estimateOccupiedHours(l.checkInTime || '', l.enteredAtUtc);
-    if (h === null || h < safeHours) continue;
+    if (h === null || h < safeHours || isFromPreviousTehranDay(l.checkInTime || '', l.enteredAtUtc)) continue;
     estimated.push({
       number: l.number,
       memberName: l.memberName || '',
@@ -519,6 +556,114 @@ export async function cancelFingerprintEnrollment(params: {
   return apiPost<FingerprintEnrollmentSessionDto>(`${enrollRouteBase(params.memberId)}/cancel`, {
     sessionId: params.sessionId,
   });
+}
+
+export interface OperatorInfo {
+  ok: boolean;
+  operatorName: string;
+  role: string;
+  message?: string;
+}
+
+export interface SmartNextLockerResponse {
+  ok: boolean;
+  recommendedLockerNumber: number | null;
+  availableCount: number;
+  occupiedCount: number;
+  strategy: string;
+}
+
+export interface NightlyOwnerReport {
+  ok: boolean;
+  scheduledHourTehran: string;
+  generatedAtTehran: string;
+  activeOperator: string;
+  todayEntries: number;
+  todayRevenueToman: number;
+  totalDebtToman: number;
+  totalDiscountToman: number;
+  unsettledGraces: number;
+  anomalies: { code: string; severity: string; message: string }[];
+  formattedMessage: string;
+}
+
+export interface BlindShiftClosePayload {
+  operatorName: string;
+  countedPosToman: number;
+  countedCardToCardToman: number;
+  countedCashToman: number;
+  notes?: string;
+}
+
+export interface BlindShiftCloseResponse {
+  ok: boolean;
+  operatorName: string;
+  closedAtTehran: string;
+  expectedTotalToman: number;
+  countedTotalToman: number;
+  countedPosToman: number;
+  countedCardToCardToman: number;
+  countedCashToman: number;
+  varianceToman: number;
+  varianceStatus: 'matched' | 'surplus' | 'shortage';
+  notes?: string;
+  message: string;
+}
+
+export async function fetchCurrentOperator(): Promise<OperatorInfo> {
+  return apiGet<OperatorInfo>('/api/operator/current');
+}
+
+export async function selectOperator(operatorName: string, role = 'reception'): Promise<OperatorInfo> {
+  return apiPost<OperatorInfo>('/api/operator/select', { operatorName, role });
+}
+
+export async function fetchSmartNextLocker(): Promise<SmartNextLockerResponse> {
+  return apiGet<SmartNextLockerResponse>('/api/lockers/smart-next');
+}
+
+export async function fetchNightlyOwnerReport(): Promise<NightlyOwnerReport> {
+  return apiGet<NightlyOwnerReport>('/api/reports/nightly-owner');
+}
+
+export async function submitBlindShiftClose(
+  payload: BlindShiftClosePayload
+): Promise<BlindShiftCloseResponse> {
+  return apiPost<BlindShiftCloseResponse>('/api/shift/close-blind', { ...payload });
+}
+
+export async function fetchBornaSyncStatus(): Promise<{ ok: boolean; status: BornaRealtimeSyncStatus }> {
+  return apiGet<{ ok: boolean; status: BornaRealtimeSyncStatus }>('/api/borna-sync/status');
+}
+
+export async function configureBornaSync(
+  payload: BornaSyncConfigurePayload
+): Promise<{ ok: boolean; message: string; status: BornaRealtimeSyncStatus }> {
+  return apiPost<{ ok: boolean; message: string; status: BornaRealtimeSyncStatus }>('/api/borna-sync/configure', {
+    ...payload,
+  });
+}
+
+export async function startBornaSync(
+  confirmLiveSync = false
+): Promise<{ ok: boolean; message: string; status: BornaRealtimeSyncStatus }> {
+  return apiPost<{ ok: boolean; message: string; status: BornaRealtimeSyncStatus }>('/api/borna-sync/start', {
+    confirmLiveSync,
+  });
+}
+
+export async function stopBornaSync(): Promise<{ ok: boolean; message: string; status: BornaRealtimeSyncStatus }> {
+  return apiPost<{ ok: boolean; message: string; status: BornaRealtimeSyncStatus }>('/api/borna-sync/stop', {});
+}
+
+export async function runBornaSyncNow(
+  confirmLiveSync = false,
+  forceFullRescan = false
+): Promise<{ ok: boolean; message: string; tick: BornaSyncTickResult; status: BornaRealtimeSyncStatus }> {
+  return apiPost<{ ok: boolean; message: string; tick: BornaSyncTickResult; status: BornaRealtimeSyncStatus }>(
+    '/api/borna-sync/run-now',
+    { confirmLiveSync, forceFullRescan }
+  );
 }
 
 export async function callMcp(method: string, params: Record<string, unknown> = {}) {

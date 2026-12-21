@@ -1,94 +1,109 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Menu, Search, Sun, Moon, UserPlus, Undo2 } from 'lucide-react';
-import type { Locker, Member, RouteKey } from '../types/clubos';
-import { NAV_ITEMS } from './SidebarDrawer';
+import React, { useEffect, useState } from 'react';
+import {
+  Activity,
+  LayoutGrid,
+  Menu,
+  Moon,
+  SlidersHorizontal,
+  Sun,
+  Undo2,
+  UserPlus,
+  Users,
+  Wallet,
+} from 'lucide-react';
+import type { BornaRealtimeSyncSummary, HardwareStatusSummary, RouteKey } from '../types/clubos';
 import { LiveTestControl } from './LiveTestControl';
+import { TECH_HUB_ROUTES } from './TechHubSubNav';
 import { useUndo } from '../context/UndoContext';
-import { faNum, getTehranClock, getTehranShamsiDate, normFa } from '../api/client';
-import { fuzzyMatchMember } from '../utils/fuzzySearch';
+import { faNum, getTehranClock, getTehranShamsiDate } from '../api/client';
+import { cn } from '../utils/cn';
 
 interface TopBarProps {
   route: RouteKey;
-  members: Member[];
-  lockers: Locker[];
   isDark: boolean;
   clubTitle?: string;
+  hardwareStatus?: HardwareStatusSummary;
+  bornaSync?: BornaRealtimeSyncSummary;
   showNewMemberShortcut?: boolean;
   onOpenMenu: () => void;
   onToggleTheme: () => void;
-  onJumpMember: (id: number) => void;
-  onJumpLocker: (num: number) => void;
   onNavigate: (r: RouteKey) => void;
   onNotify?: (msg: string, kind?: 'ok' | 'err') => void;
   onRefresh?: () => void;
 }
 
+const WORKSPACE_TABS: {
+  key: 'reception' | 'members' | 'finance' | 'admin';
+  target: RouteKey;
+  label: string;
+  shortLabel: string;
+  icon: React.ComponentType<{ className?: string }>;
+  matches: (r: RouteKey) => boolean;
+}[] = [
+  {
+    key: 'reception',
+    target: 'dashboard',
+    label: 'میز پذیرش و کمدها',
+    shortLabel: 'میز پذیرش',
+    icon: LayoutGrid,
+    matches: (r) => r === 'dashboard',
+  },
+  {
+    key: 'members',
+    target: 'members',
+    label: 'اعضا و مالی',
+    shortLabel: 'اعضا و مالی',
+    icon: Users,
+    matches: (r) => r === 'members' || r === 'newmember',
+  },
+  {
+    key: 'finance',
+    target: 'reports',
+    label: 'صندوق و گزارش',
+    shortLabel: 'صندوق',
+    icon: Wallet,
+    matches: (r) => r === 'reports',
+  },
+  {
+    key: 'admin',
+    target: 'devices',
+    label: 'مرکز فنی',
+    shortLabel: 'مرکز فنی',
+    icon: SlidersHorizontal,
+    matches: (r) => TECH_HUB_ROUTES.includes(r),
+  },
+];
+
 export const TopBar: React.FC<TopBarProps> = ({
   route,
-  members,
-  lockers,
   isDark,
   clubTitle,
+  hardwareStatus,
+  bornaSync,
   showNewMemberShortcut = true,
   onOpenMenu,
   onToggleTheme,
-  onJumpMember,
-  onJumpLocker,
   onNavigate,
   onNotify,
   onRefresh,
 }) => {
-  const [query, setQuery] = useState('');
-  const [openSearch, setOpenSearch] = useState(false);
   const [clock, setClock] = useState(() => getTehranClock());
   const [todayDate] = useState(() => getTehranShamsiDate());
-  const inputRef = useRef<HTMLInputElement>(null);
   const { undoCount, maxHistory, canUndo, busy: undoBusy, entries: undoEntries, performUndo } = useUndo();
-
-  const currentNav = NAV_ITEMS.find((n) => n.key === route) || NAV_ITEMS[0];
 
   useEffect(() => {
     const t = setInterval(() => setClock(getTehranClock()), 1000);
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        inputRef.current?.focus();
-        setOpenSearch(true);
-      }
-      if (e.key === 'Escape') {
-        setOpenSearch(false);
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => {
-      clearInterval(t);
-      window.removeEventListener('keydown', onKey);
-    };
+    return () => clearInterval(t);
   }, []);
 
-  const nq = normFa(query);
-  const hitMembers = nq
-    ? members
-        .map((m) => ({ member: m, match: fuzzyMatchMember(query, m) }))
-        .filter((x): x is { member: Member; match: NonNullable<typeof x.match> } => x.match !== null)
-        .sort((a, b) => b.match.score - a.match.score || a.member.id - b.member.id)
-        .slice(0, 6)
-    : [];
-  const hitLockers = nq
-    ? lockers
-        .filter(
-          (l) =>
-            String(l.number) === nq ||
-            normFa(l.memberName || '').includes(nq) ||
-            normFa(l.reservedOwner || '').includes(nq)
-        )
-        .slice(0, 4)
-    : [];
+  const hwLive = hardwareStatus?.allowNonLoopbackHardware === true;
+  const onlineBoards = hardwareStatus?.onlineBoardsCount ?? 0;
+  const totalBoards = hardwareStatus?.totalBoardsCount ?? 6;
 
   return (
-    <header className="sticky top-0 z-30 border-b border-club-border bg-club-surface/92 backdrop-blur-md">
-      <div className="max-w-[1800px] mx-auto h-[58px] px-4 flex items-center justify-between gap-3">
-        {/* Right: Hamburger Drawer Trigger + Clean Hardware Brand Identity */}
+    <header className="sticky top-0 z-30 border-b border-club-border bg-club-surface/95 backdrop-blur-md">
+      <div className="max-w-[1800px] mx-auto h-16 px-4 flex items-center justify-between gap-3">
+        {/* Right: Drawer Trigger + Alpha Brand + Tehran Clock & Hardware Status */}
         <div className="flex items-center gap-2.5 shrink-0">
           <button
             id="hamburgerBtn"
@@ -103,106 +118,95 @@ export const TopBar: React.FC<TopBarProps> = ({
           <button
             type="button"
             onClick={() => onNavigate('dashboard')}
-            className="flex items-center gap-2.5 text-right"
+            className="flex items-center gap-2.5 text-start"
           >
-            <div className="w-8 h-8 rounded-lg bg-[#0b0d12] border border-white/15 flex items-center justify-center shrink-0">
-              <img src="branding/alpha-logo.svg" alt="ALPHA" className="w-5 h-5 object-contain" />
+            <div className="w-9 h-9 rounded-xl bg-[#0b0d12] border border-white/15 flex items-center justify-center shrink-0">
+              <img src="branding/alpha-logo.svg" alt="ALPHA" className="w-6 h-6 object-contain" />
             </div>
-            <div className="hidden sm:flex items-center gap-2">
-              <span className="font-black text-[13px] tracking-tight">{clubTitle || 'ALPHA FITNESS GYM'}</span>
-              <span className="text-club-borderStrong">/</span>
-              <span className="text-[12px] font-bold text-club-primary">{currentNav.label}</span>
+            <div className="leading-tight hidden sm:block">
+              <div className="font-black text-[13.5px] tracking-wide flex items-center gap-1.5">
+                <span>{clubTitle || 'ALPHA FITNESS GYM'}</span>
+                <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded-md bg-club-primary/15 text-club-primary border border-club-primary/30">
+                  v4
+                </span>
+              </div>
+              <div className="text-[11px] flex items-center gap-2 text-club-muted mt-0.5 tnum">
+                <span className="font-bold text-club-text/90">{clock}</span>
+                <span className="hidden 2xl:inline">• {todayDate}</span>
+                <span>•</span>
+                <span
+                  className={cn(
+                    'inline-flex items-center gap-1 font-bold',
+                    hwLive ? 'text-club-ok' : 'text-club-warning'
+                  )}
+                >
+                  <span
+                    className={cn(
+                      'w-1.5 h-1.5 rounded-full inline-block',
+                      hwLive ? 'bg-emerald-400' : 'bg-amber-400'
+                    )}
+                  />
+                  {hwLive
+                    ? `${faNum(onlineBoards)}/${faNum(totalBoards)} برد آنلاین`
+                    : 'حالت ایزوله امن'}
+                </span>
+              </div>
             </div>
           </button>
         </div>
 
-        {/* Center: Instant Member / Locker Command Search */}
-        <div className="relative flex-1 max-w-[430px]">
-          <div className="hw-recessed flex items-center gap-2 px-3 h-9 rounded-xl focus-within:border-club-primary/60 transition-colors">
-            <Search className="w-3.5 h-3.5 text-club-muted shrink-0" />
-            <input
-              ref={inputRef}
-              value={query}
-              onFocus={() => setOpenSearch(true)}
-              onBlur={() => setTimeout(() => setOpenSearch(false), 180)}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                setOpenSearch(true);
-              }}
-              placeholder="جست‌وجوی سریع عضو، موبایل یا شماره..."
-              className="w-full bg-transparent text-[12px] text-club-text placeholder:text-club-muted outline-none"
-            />
-            <kbd
-              dir="ltr"
-              className="hidden sm:inline-block text-[10px] px-1.5 py-0.5 rounded bg-club-surface border border-club-border text-club-muted font-mono shrink-0"
-            >
-              Ctrl+K
-            </kbd>
-          </div>
+        {/* Center: 4 Focused Workspace Tabs (v4 Redesign) */}
+        <nav
+          data-workspace-nav
+          aria-label="فضاهای کاری اصلی"
+          className="hidden lg:flex items-center gap-1 p-1 rounded-xl bg-club-bg border border-club-border"
+        >
+          {WORKSPACE_TABS.map((tab) => {
+            const Icon = tab.icon;
+            const active = tab.matches(route);
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                data-workspace-tab={tab.key}
+                onClick={() => onNavigate(tab.target)}
+                className={cn(
+                  'v4-nav-pill px-3.5 py-1.5 text-[12px] font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap',
+                  active && 'v4-nav-pill--active'
+                )}
+              >
+                <Icon className="w-3.5 h-3.5 shrink-0" />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
+        </nav>
 
-          {openSearch && nq && (
-            <div className="absolute top-full mt-2 right-0 left-0 hw-panel p-2 z-50">
-              {hitMembers.length === 0 && hitLockers.length === 0 ? (
-                <div className="text-[12px] text-club-muted py-3 text-center">موردی یافت نشد</div>
-              ) : (
-                <div className="flex flex-col gap-1">
-                  {hitMembers.map(({ member: m, match }) => (
-                    <button
-                      key={`m-${m.id}`}
-                      type="button"
-                      onMouseDown={() => {
-                        onJumpMember(m.id);
-                        setQuery('');
-                        setOpenSearch(false);
-                      }}
-                      className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-club-surface2 text-[12px] transition-colors"
-                    >
-                      <span className="font-extrabold inline-flex items-center gap-1.5 min-w-0">
-                        <span className="truncate">{m.fullName}</span>
-                        {match.type === 'fuzzy' && (
-                          <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/35 text-amber-300 text-[9.5px] font-bold shrink-0 tnum">
-                            تقریبی {faNum(match.score)}٪
-                          </span>
-                        )}
-                      </span>
-                      <span className="text-club-muted tnum text-[11px] shrink-0">
-                        کد {faNum(m.id)} • {m.phone}
-                      </span>
-                    </button>
-                  ))}
-                  {hitLockers.map((l) => (
-                    <button
-                      key={`l-${l.number}`}
-                      type="button"
-                      onMouseDown={() => {
-                        onJumpLocker(l.number);
-                        setQuery('');
-                        setOpenSearch(false);
-                      }}
-                      className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-club-surface2 text-[12px] transition-colors"
-                    >
-                      <span className="font-extrabold text-club-primary tnum">
-                        شماره {faNum(l.number)}
-                      </span>
-                      <span className="text-club-muted text-[11px]">
-                        {l.memberName || l.reservedOwner || 'آزاد'}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* Left: Live Status Indicator, New Member & Theme */}
+        {/* Left: Borna Sync Pill, Live Test, Undo, New Member, Theme */}
         <div className="flex items-center gap-2 shrink-0">
-          <div className="hidden xl:flex items-center gap-2 px-3 h-9 rounded-xl bg-club-recessed border border-club-border text-[11px] font-bold text-club-muted tnum">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]" />
-            <span>{todayDate}</span>
-            <span className="text-club-borderStrong">•</span>
-            <span className="text-club-text font-extrabold">{clock}</span>
-          </div>
+          {bornaSync && (bornaSync.isRunning || bornaSync.lastState === 'error') && (
+            <button
+              type="button"
+              onClick={() => onNavigate('migration')}
+              title={bornaSync.lastMessage || 'وضعیت سینک لحظه‌ای با برنا'}
+              className={cn(
+                'h-9 px-2.5 rounded-xl border text-[10.5px] font-extrabold inline-flex items-center gap-1.5 transition-colors shrink-0',
+                bornaSync.lastState === 'error'
+                  ? 'bg-rose-500/15 border-rose-500/40 text-rose-300 hover:bg-rose-500/25'
+                  : 'bg-emerald-500/12 border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/20'
+              )}
+            >
+              <Activity
+                className={cn(
+                  'w-3.5 h-3.5',
+                  bornaSync.isRunning && bornaSync.lastState !== 'error' && 'animate-pulse'
+                )}
+              />
+              <span className="hidden xl:inline">
+                {bornaSync.lastState === 'error' ? 'خطای سینک برنا' : 'سینک زنده برنا'}
+              </span>
+            </button>
+          )}
 
           <LiveTestControl onNotify={onNotify} onRefresh={onRefresh} />
 
@@ -217,21 +221,23 @@ export const TopBar: React.FC<TopBarProps> = ({
                 : `عملیاتی برای بازگردانی نیست (Ctrl+Z • سقف ${faNum(maxHistory)} عملیات)`
             }
             aria-label="بازگردانی آخرین عملیات با Ctrl+Z"
-            className={`relative h-9 px-2.5 rounded-xl border text-[11px] font-extrabold inline-flex items-center gap-1.5 transition-colors ${
+            className={cn(
+              'relative h-9 px-2.5 rounded-xl border text-[11px] font-extrabold inline-flex items-center gap-1.5 transition-colors',
               canUndo && !undoBusy
                 ? 'bg-club-surface2 border-club-primary/45 text-club-text hover:border-club-primary hover:bg-club-primary/10'
                 : 'bg-club-recessed border-club-border text-club-muted opacity-65 cursor-not-allowed'
-            }`}
+            )}
           >
-            <Undo2 className={`w-3.5 h-3.5 ${canUndo ? 'text-club-primary' : ''} ${undoBusy ? 'animate-pulse' : ''}`} />
-            <span className="hidden md:inline">بازگردانی</span>
+            <Undo2 className={cn('w-3.5 h-3.5', canUndo && 'text-club-primary', undoBusy && 'animate-pulse')} />
+            <span className="hidden md:inline">بازگشت</span>
             <span
               data-undo-count
-              className={`min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-black tnum inline-flex items-center justify-center ${
+              className={cn(
+                'min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-black tnum inline-flex items-center justify-center',
                 canUndo
                   ? 'bg-club-primary text-slate-950'
                   : 'bg-club-surface2 text-club-muted border border-club-border'
-              }`}
+              )}
             >
               {faNum(undoCount)}
             </span>
@@ -241,10 +247,13 @@ export const TopBar: React.FC<TopBarProps> = ({
             <button
               type="button"
               onClick={() => onNavigate('newmember')}
-              className="hidden sm:inline-flex items-center gap-1.5 h-9 px-3 rounded-xl bg-club-primary/15 border border-club-primary/35 text-club-primary hover:bg-club-primary/25 text-[11.5px] font-extrabold transition-colors"
+              className="hw-btn-primary h-9 px-3 text-[11.5px] inline-flex items-center gap-1.5 shrink-0"
             >
               <UserPlus className="w-3.5 h-3.5" />
-              <span>عضو جدید</span>
+              <span className="hidden sm:inline">عضو جدید</span>
+              <kbd dir="ltr" className="hidden xl:inline text-[10px] px-1 rounded bg-black/15 font-mono">
+                Ctrl+N
+              </kbd>
             </button>
           )}
 
@@ -263,6 +272,29 @@ export const TopBar: React.FC<TopBarProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Compact Mobile / Tablet 4-Tab Nav */}
+      <nav
+        aria-label="ناوبری سریع موبایل"
+        className="flex lg:hidden border-t border-club-border bg-club-bg px-2 py-1.5 gap-1 overflow-x-auto"
+      >
+        {WORKSPACE_TABS.map((tab) => {
+          const active = tab.matches(route);
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => onNavigate(tab.target)}
+              className={cn(
+                'v4-nav-pill flex-1 py-1.5 px-2 text-[11px] font-extrabold text-center whitespace-nowrap',
+                active && 'v4-nav-pill--active'
+              )}
+            >
+              {tab.shortLabel}
+            </button>
+          );
+        })}
+      </nav>
     </header>
   );
 };

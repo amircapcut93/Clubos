@@ -27,11 +27,13 @@ import {
 import type { BootstrapData } from '../types/clubos';
 import { REAL_BOARDS } from '../types/clubos';
 import { apiGet, faNum } from '../api/client';
+import { ShiftCloseCard } from '../components/ShiftCloseCard';
 import { cn } from '../utils/cn';
 
 interface Props {
   data: BootstrapData;
   onExportCsv: () => void;
+  onNotify?: (text: string, kind?: 'ok' | 'err') => void;
 }
 
 interface LiveReportPayload {
@@ -84,7 +86,7 @@ const ChartTooltip = ({ active, payload, label, unit }: any) => {
   );
 };
 
-export const ReportsPage: React.FC<Props> = ({ data, onExportCsv }) => {
+export const ReportsPage: React.FC<Props> = ({ data, onExportCsv, onNotify }) => {
   const [period, setPeriod] = useState<'Last30Days' | 'Last6Months' | 'ThisYear'>('Last30Days');
   const [liveReport, setLiveReport] = useState<LiveReportPayload | null>(null);
   const [loading, setLoading] = useState(true);
@@ -248,6 +250,9 @@ export const ReportsPage: React.FC<Props> = ({ data, onExportCsv }) => {
           </span>
         </div>
       )}
+
+      {/* Shift Close (Blind) & Nightly Owner Report (v4) */}
+      <ShiftCloseCard onNotify={onNotify} />
 
       {/* 4 KPI Modules */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">

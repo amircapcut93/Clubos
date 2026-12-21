@@ -140,9 +140,99 @@ export interface HardwareStatusSummary {
   totalBoardsCount: number;
 }
 
+export interface BornaRealtimeSyncSummary {
+  isRunning: boolean;
+  enabled: boolean;
+  hasSourceConnection: boolean;
+  sourceLabel: string;
+  intervalSeconds: number;
+  lastState: 'stopped' | 'idle' | 'syncing' | 'synced' | 'error' | 'paused-guard' | string;
+  lastMessage: string;
+  lastSuccessUtc?: string | null;
+  lastChangeUtc?: string | null;
+  totalChangesSynced: number;
+  consecutiveFailures: number;
+  lastElapsedMs: number;
+}
+
+export interface BornaSyncRecentEvent {
+  atUtc: string;
+  kind: 'sync' | 'error' | 'info' | 'guard' | string;
+  summary: string;
+  changesCount: number;
+  elapsedMs: number;
+}
+
+export interface BornaSyncTickResult {
+  ok: boolean;
+  readOnlyEnforced: boolean;
+  blockedByGuard: boolean;
+  skippedNoSource: boolean;
+  sourceLabel: string;
+  plansUpserted: number;
+  membersInserted: number;
+  membersUpdated: number;
+  fingerprintsSynced: number;
+  feesInserted: number;
+  feesUpdated: number;
+  paymentsSynced: number;
+  attendancesInserted: number;
+  attendancesUpdated: number;
+  lockersUpdated: number;
+  activeLockersChanged: number;
+  totalChanges?: number;
+  elapsedMs: number;
+  checkedAtUtc: string;
+  message: string;
+}
+
+export interface BornaRealtimeSyncStatus {
+  isRunning: boolean;
+  enabled: boolean;
+  readOnlyEnforced: boolean;
+  hasSourceConnection: boolean;
+  sourceLabel: string;
+  requiresLiveConfirmation: boolean;
+  intervalSeconds: number;
+  syncPlans: boolean;
+  syncMembers: boolean;
+  syncFingerprints: boolean;
+  syncFees: boolean;
+  syncAttendance: boolean;
+  syncLockers: boolean;
+  totalTicks: number;
+  totalSuccessfulTicks: number;
+  totalChangesSynced: number;
+  consecutiveFailures: number;
+  nextDelaySeconds: number;
+  lastTickUtc?: string | null;
+  lastSuccessUtc?: string | null;
+  lastChangeUtc?: string | null;
+  lastElapsedMs: number;
+  lastState: 'stopped' | 'idle' | 'syncing' | 'synced' | 'error' | 'paused-guard' | string;
+  lastMessage: string;
+  lastTick?: BornaSyncTickResult | null;
+  recentEvents: BornaSyncRecentEvent[];
+}
+
+export interface BornaSyncConfigurePayload {
+  sourceConnectionString?: string;
+  clearConnectionString?: boolean;
+  intervalSeconds?: number;
+  syncPlans?: boolean;
+  syncMembers?: boolean;
+  syncFingerprints?: boolean;
+  syncFees?: boolean;
+  syncAttendance?: boolean;
+  syncLockers?: boolean;
+  enabled?: boolean;
+  confirmLiveSync?: boolean;
+}
+
 export interface BootstrapData {
   summary: DashboardSummaryMetrics;
   hardwareStatus?: HardwareStatusSummary;
+  bornaSync?: BornaRealtimeSyncSummary;
   members: Member[];
   lockers: Locker[];
   backups: BackupItem[];
@@ -387,46 +477,68 @@ export interface SkinMeta {
 export const SKINS: SkinMeta[] = [
   {
     key: 'alpha-dark',
-    name: 'آبسیدین استودیو (Obsidian)',
+    name: 'آلفا دارک v5',
     tag: 'تیره مرجع',
     dark: true,
-    bg: '#090a0d',
-    surf: '#111318',
-    pri: '#10b981',
+    bg: '#0b0f14',
+    surf: '#121821',
+    pri: '#00e5a0',
     sec: '#38bdf8',
-    desc: 'تیره استودیویی با کنتراست AAA، بدنه کربنی مات و سبز سیگنال صنعتی',
+    desc: 'پوسته رسمی مرجع v5 با زمینه سرمه‌ای-تیره و تاکیدی سبز نئونی',
   },
   {
-    key: 'obsidian-coral',
-    name: 'کربن صنعتی (Carbon Field)',
-    tag: 'سخت‌افزار',
+    key: 'obsidian-orange',
+    name: 'آبسیدین نارنجی',
+    tag: 'انرژیک',
     dark: true,
-    bg: '#0c0c0e',
-    surf: '#141417',
-    pri: '#ff5722',
-    sec: '#a1a1aa',
-    desc: 'الهام‌گرفته از تجهیزات میدانی Teenage Engineering با نارنجی سیگنال و گرافیت مات',
-  },
-  {
-    key: 'alabaster-studio',
-    name: 'کاغذ معماری روز (Daylight)',
-    tag: 'روشن تمیز',
-    dark: false,
-    bg: '#f2f1ed',
-    surf: '#ffffff',
-    pri: '#e04324',
-    sec: '#3b82f6',
-    desc: 'پوسته روشن روز با کاغذ آلومینیومی گرم، جوهر مشکی و خوانایی کامل زیر نور پذیرش',
+    bg: '#0c0a09',
+    surf: '#171412',
+    pri: '#f97316',
+    sec: '#38bdf8',
+    desc: 'کنتراست بالا با بدنه زغالی گرم و تاکیدی نارنجی باشگاه',
   },
   {
     key: 'midnight-gold',
-    name: 'تیتانیوم طلایی VIP',
+    name: 'نیمه‌شب طلایی',
     tag: 'لوکس',
     dark: true,
-    bg: '#0a0c10',
-    surf: '#12151c',
+    bg: '#090b12',
+    surf: '#111524',
     pri: '#eab308',
     sec: '#60a5fa',
-    desc: 'تیتانیوم تیره با تاکیدی طلایی دقیق مناسب سالن‌های VIP',
+    desc: 'سرمه‌ای عمیق شبانه با تاکیدی طلایی دقیق مناسب سالن‌های VIP',
+  },
+  {
+    key: 'crimson-iron',
+    name: 'سرخ آهنی',
+    tag: 'قدرتی • جدید',
+    dark: true,
+    bg: '#120609',
+    surf: '#1a0b10',
+    pri: '#e11d48',
+    sec: '#fbbf24',
+    desc: 'تم قدرتی v5 با گرافیت زرشکی و کنتراست یاقوتی پرشدت',
+  },
+  {
+    key: 'ultraviolet',
+    name: 'فرابنفش',
+    tag: 'نئونی • جدید',
+    dark: true,
+    bg: '#0d0716',
+    surf: '#150d24',
+    pri: '#d946ef',
+    sec: '#22d3ee',
+    desc: 'تم مدرن v5 با پس‌زمینه فرابنفش و فیروزه‌ای درخشان',
+  },
+  {
+    key: 'arctic-light',
+    name: 'قطبی روشن',
+    tag: 'روشن تمیز',
+    dark: false,
+    bg: '#eef2f7',
+    surf: '#ffffff',
+    pri: '#047857',
+    sec: '#0369a1',
+    desc: 'پوسته روشن و تمیز روزانه با خوانایی کامل زیر نور پذیرش',
   },
 ];

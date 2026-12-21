@@ -22,7 +22,7 @@ interface Props {
 }
 
 const THRESHOLD_OPTIONS = [4, 8, 12, 24] as const;
-const DEFAULT_THRESHOLD_HOURS = 8;
+const DEFAULT_THRESHOLD_HOURS = 4;
 
 function formatDuration(hours: number | null): string {
   return formatOccupiedDuration(hours, faNum);
@@ -247,7 +247,7 @@ export const LongOccupiedPanel: React.FC<Props> = ({ lockers, onRefreshed, onNot
               )}
             </div>
             <div className="text-[10.5px] text-club-muted mt-0.5">
-              کمدهایی که زمان ورودشان از آستانه انتخابی گذشته را می‌توانید پس از تأیید، گروهی ببندید و آزاد کنید.
+              فقط کمدهایی که <strong>امروز</strong> بیش از آستانه انتخابی پر مانده‌اند نمایش داده می‌شوند.
               {prevDayCount > 0 && !loading && (
                 <span className="text-amber-400 font-bold tnum"> ({faNum(prevDayCount)} مورد از روزهای قبل)</span>
               )}

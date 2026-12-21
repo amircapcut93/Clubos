@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import type { BootstrapData } from '../types/clubos';
 import { apiPost, callMcpTool, faNum } from '../api/client';
+import { BornaRealtimeSyncPanel } from '../components/BornaRealtimeSyncPanel';
 import { cn } from '../utils/cn';
 
 interface Props {
@@ -117,6 +118,9 @@ export const MigrationPage: React.FC<Props> = ({ data, onCreateBackup, onMigrati
           <span>{creating ? 'در حال ساخت و تایید...' : 'ایجاد بکاپ فوری تاییدشده'}</span>
         </button>
       </div>
+
+      {/* Real-Time Incremental Read-Only Borna Sync Panel */}
+      <BornaRealtimeSyncPanel onSynced={onMigrationComplete} />
 
       {/* Borna Legacy Migration Panel */}
       <div className="hw-panel p-5 flex flex-col gap-3.5">

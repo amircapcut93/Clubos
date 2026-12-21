@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Check,
   RefreshCw,
@@ -10,10 +10,27 @@ import {
   Palette,
   SlidersHorizontal,
   Cpu,
+  RotateCcw,
+  Dices,
+  Download,
+  Copy,
+  Sparkles,
+  ShieldCheck,
 } from 'lucide-react';
 import { SKINS } from '../types/clubos';
 import { apiGet, apiPost, faNum } from '../api/client';
 import { cn } from '../utils/cn';
+import {
+  type ThemeTweaks,
+  DEFAULT_THEME_TWEAKS,
+  INSPECTED_COLOR_TOKENS,
+  CONTRAST_PAIRS,
+  applyThemeTweaks,
+  loadThemeTweaks,
+  buildCustomCssExport,
+  readCssVar,
+  computeContrastRatio,
+} from '../utils/themeTweaks';
 import { HardwareAutoConnectPanel } from '../components/HardwareAutoConnectPanel';
 import { BeepPatternPreview } from '../components/BeepPatternPreview';
 import { BuzzerFrameComparator } from '../components/BuzzerFrameComparator';
@@ -70,6 +87,88 @@ export const SettingsPage: React.FC<Props> = ({
     text: string;
     details?: string;
   } | null>(null);
+  const [tweaks, setTweaks] = useState<ThemeTweaks>(() => loadThemeTweaks());
+  const [tokenValues, setTokenValues] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    const id = requestAnimationFrame(() => {
+      const next: Record<string, string> = {};
+      for (const tok of INSPECTED_COLOR_TOKENS) {
+        next[tok] = readCssVar(tok);
+      }
+      setTokenValues(next);
+    });
+    return () => cancelAnimationFrame(id);
+  }, [activeSkin, tweaks]);
+
+  const updateTweaks = (patch: Partial<ThemeTweaks>) => {
+    const next = { ...tweaks, ...patch };
+    setTweaks(next);
+    applyThemeTweaks(next, true);
+    if (patch.density !== undefined) {
+      onChangeDensity(patch.density === '0.82');
+    }
+  };
+
+  const resetTweaks = () => {
+    const def = { ...DEFAULT_THEME_TWEAKS };
+    setTweaks(def);
+    applyThemeTweaks(def, true);
+    onChangeDensity(false);
+    onNotify?.('تنظیمات ظاهری به حالت پیش‌فرض v5 بازنشانی شد.');
+  };
+
+  const randomizeTweaks = () => {
+    const randomSkin = SKINS[Math.floor(Math.random() * SKINS.length)];
+    const next: ThemeTweaks = {
+      radius: 8 + Math.round(Math.random() * 14),
+      glow: Number((0.4 + Math.random() * 1.4).toFixed(1)),
+      font: Number((0.95 + Math.random() * 0.14).toFixed(2)),
+      grid: Number((Math.random() * 0.9).toFixed(2)),
+      density: Math.random() < 0.5 ? '1' : '0.82',
+      grain: Math.random() < 0.85,
+      ambient: Math.random() < 0.85,
+      led: true,
+      motion: true,
+    };
+    setTweaks(next);
+    applyThemeTweaks(next, true);
+    onSelectSkin(randomSkin.key);
+    onChangeDensity(next.density === '0.82');
+  };
+
+  const copyTextSafe = async (txt: string, notice: string) => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(txt);
+        onNotify?.(notice);
+        return;
+      }
+    } catch {
+      // Fallback below
+    }
+    const ta = document.createElement('textarea');
+    ta.value = txt;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    ta.remove();
+    onNotify?.(notice);
+  };
+
+  const exportCustomCssFile = () => {
+    const css = buildCustomCssExport(tweaks, activeSkin);
+    const blob = new Blob([css], { type: 'text/css;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'custom.css';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 800);
+    onNotify?.('فایل custom.css دانلود شد (قابل جایگزینی در custom/custom.css).');
+  };
 
   const handleCheckUpdate = async () => {
     setChecking(true);
@@ -236,19 +335,19 @@ export const SettingsPage: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* 4 Curated AAA Skins Studio Switcher */}
+      {/* 6 Curated AAA Skins Studio Switcher (v5) */}
       <div className="hw-panel p-5 flex flex-col gap-4">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Palette className="w-4 h-4 text-club-primary" />
-            <h2 className="text-[15px] font-black">پوسته‌های دست‌چین استاندارد AAA (۴ پوسته)</h2>
+            <h2 className="text-[15px] font-black">پوسته‌های دست‌چین ClubOS v5 (۶ پوسته تیره و روشن)</h2>
           </div>
           <span className="px-3 py-1 rounded-full text-[11px] font-mono font-bold bg-club-recessed border border-club-border text-club-primary">
             {activeSkin}
           </span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
           {SKINS.map((sk) => {
             const selected = activeSkin === sk.key;
             return (
@@ -281,7 +380,7 @@ export const SettingsPage: React.FC<Props> = ({
                   style={{ background: sk.bg }}
                 >
                   <div className="flex items-center gap-1.5 h-full">
-                    <span className="w-6 h-full rounded-md" style={{ background: sk.surf }} />
+                    <span className="w-6 h-full rounded-md border border-white/10" style={{ background: sk.surf }} />
                     <span className="w-6 h-full rounded-md" style={{ background: sk.pri }} />
                     <span className="w-6 h-full rounded-md" style={{ background: sk.sec }} />
                   </div>
@@ -296,6 +395,219 @@ export const SettingsPage: React.FC<Props> = ({
               </button>
             );
           })}
+        </div>
+      </div>
+
+      {/* ClubOS v5 Live Theme & Contrast Lab */}
+      <div className="hw-panel p-5 flex flex-col gap-5" data-v5-theme-lab>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-club-primary/15 border border-club-primary/35 text-club-primary flex items-center justify-center shrink-0">
+              <Sparkles className="w-4 h-4" />
+            </div>
+            <div>
+              <h2 className="text-[15px] font-black">مرکز فنی و تنظیمات زنده پوسته (ClubOS v5)</h2>
+              <p className="text-[11px] text-club-muted mt-0.5">
+                تغییرات لحظه‌ای روی متغیرهای CSS کل نرم‌افزار + سنجش زنده کنتراست WCAG + خروجی custom.css
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={resetTweaks}
+              className="hw-btn-ghost h-8 px-3 text-[11.5px] inline-flex items-center gap-1.5"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>بازنشانی</span>
+            </button>
+            <button
+              type="button"
+              onClick={randomizeTweaks}
+              className="hw-btn-ink h-8 px-3 text-[11.5px] inline-flex items-center gap-1.5"
+            >
+              <Dices className="w-3.5 h-3.5" />
+              <span>تصادفی</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => copyTextSafe(buildCustomCssExport(tweaks, activeSkin), 'CSS تنظیمات زنده کپی شد.')}
+              className="hw-btn-ghost h-8 px-3 text-[11.5px] inline-flex items-center gap-1.5"
+            >
+              <Copy className="w-3.5 h-3.5" />
+              <span>کپی CSS</span>
+            </button>
+            <button
+              type="button"
+              onClick={exportCustomCssFile}
+              className="hw-btn-primary h-8 px-3.5 text-[11.5px] inline-flex items-center gap-1.5"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>دریافت custom.css</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+          {/* Left column: Sliders & FX Toggles */}
+          <div className="lg:col-span-5 v4-panel-soft p-4 flex flex-col gap-3.5">
+            <div>
+              <div className="flex justify-between text-[11.5px] font-bold mb-1.5">
+                <span>شعاع گوشه پنل‌ها</span>
+                <span className="text-club-primary tnum">{faNum(tweaks.radius)}px</span>
+              </div>
+              <input
+                type="range"
+                min={6}
+                max={24}
+                step={1}
+                value={tweaks.radius}
+                onChange={(e) => updateTweaks({ radius: Number(e.target.value) })}
+                className="w-full accent-emerald-400 cursor-pointer"
+              />
+            </div>
+
+            <div>
+              <div className="flex justify-between text-[11.5px] font-bold mb-1.5">
+                <span>شدت گلو و نور LED</span>
+                <span className="text-club-primary tnum">{faNum(tweaks.glow.toFixed(1))}×</span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={2}
+                step={0.1}
+                value={tweaks.glow}
+                onChange={(e) => updateTweaks({ glow: Number(e.target.value) })}
+                className="w-full accent-emerald-400 cursor-pointer"
+              />
+            </div>
+
+            <div>
+              <div className="flex justify-between text-[11.5px] font-bold mb-1.5">
+                <span>مقیاس کلی فونت</span>
+                <span className="text-club-primary tnum">{faNum(Math.round(tweaks.font * 100))}٪</span>
+              </div>
+              <input
+                type="range"
+                min={0.9}
+                max={1.15}
+                step={0.01}
+                value={tweaks.font}
+                onChange={(e) => updateTweaks({ font: Number(e.target.value) })}
+                className="w-full accent-emerald-400 cursor-pointer"
+              />
+            </div>
+
+            <div>
+              <div className="flex justify-between text-[11.5px] font-bold mb-1.5">
+                <span>شفافیت شبکه پس‌زمینه</span>
+                <span className="text-club-primary tnum">{faNum(Math.round(tweaks.grid * 100))}٪</span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={tweaks.grid}
+                onChange={(e) => updateTweaks({ grid: Number(e.target.value) })}
+                className="w-full accent-emerald-400 cursor-pointer"
+              />
+            </div>
+
+            <div className="pt-1 border-t border-club-border grid grid-cols-2 gap-2 text-[11.5px] font-bold">
+              {(
+                [
+                  ['grain', 'گرین سینمایی'],
+                  ['ambient', 'اورورا و شبکه پس‌زمینه'],
+                  ['led', 'گلو چراغ‌های LED'],
+                  ['motion', 'انیمیشن‌های نرم'],
+                ] as const
+              ).map(([k, label]) => (
+                <label
+                  key={k}
+                  className="flex items-center justify-between gap-2 p-2 rounded-xl bg-club-recessed border border-club-border cursor-pointer"
+                >
+                  <span className="truncate">{label}</span>
+                  <input
+                    type="checkbox"
+                    checked={tweaks[k]}
+                    onChange={(e) => updateTweaks({ [k]: e.target.checked })}
+                    className="accent-emerald-400 w-4 h-4 shrink-0"
+                  />
+                </label>
+              ))}
+            </div>
+          </div>
+
+          {/* Right column: WCAG Contrast Matrix & Live Tokens */}
+          <div className="lg:col-span-7 flex flex-col gap-3.5">
+            <div className="v4-panel-soft p-4">
+              <div className="flex items-center gap-2 text-[12.5px] font-black mb-3">
+                <ShieldCheck className="w-4 h-4 text-club-ok" />
+                <span>سنجش زنده کنتراست خوانایی (WCAG) روی پوسته فعال</span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {CONTRAST_PAIRS.map((p) => {
+                  const fg = tokenValues[p.fg] || '#f1f5f9';
+                  const bg = tokenValues[p.bg] || '#121821';
+                  const ratioVal = computeContrastRatio(fg, bg);
+                  const badge =
+                    ratioVal >= 4.5
+                      ? { txt: 'AA ✓', cls: 'bg-emerald-500/15 text-club-ok border-emerald-500/30' }
+                      : ratioVal >= 3
+                      ? { txt: 'AA Large', cls: 'bg-amber-500/15 text-club-warning border-amber-500/30' }
+                      : { txt: 'کم', cls: 'bg-rose-500/15 text-club-danger border-rose-500/30' };
+                  return (
+                    <div key={p.label} className="p-2.5 rounded-xl bg-club-recessed border border-club-border flex flex-col gap-2">
+                      <div className="flex items-center gap-1.5 text-[11px] font-bold">
+                        <span className="w-4 h-4 rounded border border-club-border shrink-0" style={{ background: fg }} />
+                        <span className="w-4 h-4 rounded border border-club-border shrink-0" style={{ background: bg }} />
+                        <span className="truncate">{p.label}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-[14px] font-black tnum">{faNum(ratioVal.toFixed(2))}</span>
+                        <span className={cn('px-2 py-0.5 rounded-full text-[10px] font-extrabold border', badge.cls)}>
+                          {badge.txt}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="v4-panel-soft p-4">
+              <div className="text-[12px] font-black text-club-muted mb-2.5">
+                توکن‌های رنگ پوسته فعال (کلیک = کپی مقدار CSS)
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 gap-2">
+                {INSPECTED_COLOR_TOKENS.map((tok) => {
+                  const val = tokenValues[tok] || '—';
+                  return (
+                    <button
+                      key={tok}
+                      type="button"
+                      onClick={() => copyTextSafe(val, `مقدار ${tok} کپی شد: ${val}`)}
+                      className="p-2 rounded-xl bg-club-recessed border border-club-border hover:border-club-primary/50 text-right transition-colors"
+                    >
+                      <span
+                        className="block h-6 rounded-md border border-club-border mb-1.5"
+                        style={{ background: `var(${tok})` }}
+                      />
+                      <span dir="ltr" className="block text-[9.5px] font-mono font-bold truncate">
+                        {tok}
+                      </span>
+                      <span dir="ltr" className="block text-[9px] font-mono text-club-muted truncate">
+                        {val}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
         </div>
       </div>
 

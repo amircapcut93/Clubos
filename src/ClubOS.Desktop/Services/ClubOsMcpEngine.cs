@@ -410,7 +410,7 @@ public sealed class ClubOsMcpEngine
 
         return action switch
         {
-            "open" => await reception.OpenLockerByNumberAsync(num, ct).ConfigureAwait(false),
+            "open" => await reception.OpenLockerByNumberAsync(num, allowDisabledOverride: true, ct).ConfigureAwait(false),
             "checkout" => new { lockerNumber = num, checkedOut = await reception.CheckOutLockerAsync(num, ct).ConfigureAwait(false) },
             "enable" => new { lockerNumber = num, enabled = await reception.SetLockerEnabledAsync(num, true, ct).ConfigureAwait(false) },
             "disable" => new { lockerNumber = num, disabled = await reception.SetLockerEnabledAsync(num, false, ct).ConfigureAwait(false) },

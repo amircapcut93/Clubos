@@ -94,13 +94,23 @@ public sealed class ReceptionService : IReceptionService
         return await BuildLockerTilesAsync(db, cancellationToken).ConfigureAwait(false);
     }
 
+    private static readonly TimeSpan TehranOffset = TimeSpan.FromMinutes(210);
+
+    private static bool IsSameTehranDay(DateTime utcTime, DateTime nowUtc)
+    {
+        var entryDate = DateTime.SpecifyKind(utcTime, DateTimeKind.Utc) + TehranOffset;
+        var nowDate = DateTime.SpecifyKind(nowUtc, DateTimeKind.Utc) + TehranOffset;
+        return entryDate.Date == nowDate.Date;
+    }
+
     private static async Task<IReadOnlyList<LockerTileDto>> BuildLockerTilesAsync(
         ClubOsDbContext db,
         CancellationToken cancellationToken)
     {
         var brand = await db.BrandProfiles.AsNoTracking().FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
         var overdueHours = brand?.OverdueLockerAlertHours ?? 4;
-        var overdueThreshold = DateTime.UtcNow.AddHours(-overdueHours);
+        var nowUtc = DateTime.UtcNow;
+        var overdueThreshold = nowUtc.AddHours(-overdueHours);
 
         var lockers = await db.Lockers
             .AsNoTracking()
@@ -152,7 +162,9 @@ public sealed class ReceptionService : IReceptionService
             var hasActive = activeByLockerId.TryGetValue(locker.Id, out var activeAssignment);
             latestClosedByLockerId.TryGetValue(locker.Id, out var lastClosedAssignment);
 
-            var isOverdue = hasActive && activeAssignment!.AssignedAtUtc <= overdueThreshold;
+            var isOverdue = hasActive &&
+                            IsSameTehranDay(activeAssignment!.AssignedAtUtc, nowUtc) &&
+                            activeAssignment.AssignedAtUtc <= overdueThreshold;
 
             LockerState state;
             if (!locker.IsEnabled)
@@ -1520,7 +1532,10 @@ public sealed class ReceptionService : IReceptionService
             FingerprintSlotId: fpId);
     }
 
-    public async Task<LockerCommandResult> OpenLockerByNumberAsync(int lockerNumber, CancellationToken cancellationToken = default)
+    public Task<LockerCommandResult> OpenLockerByNumberAsync(int lockerNumber, CancellationToken cancellationToken = default)
+        => OpenLockerByNumberAsync(lockerNumber, allowDisabledOverride: false, cancellationToken);
+
+    public async Task<LockerCommandResult> OpenLockerByNumberAsync(int lockerNumber, bool allowDisabledOverride, CancellationToken cancellationToken = default)
     {
         await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
 
@@ -1534,7 +1549,8 @@ public sealed class ReceptionService : IReceptionService
             return new LockerCommandResult(false, lockerNumber, "-", -1, 0, 0, false, $"کمد شماره {lockerNumber} در جدول نگاشت یافت نشد.");
         }
 
-        if (!locker.IsEnabled || locker.IsMaintenance)
+        var isDisabledOrMaintenance = !locker.IsEnabled || locker.IsMaintenance;
+        if (isDisabledOrMaintenance && !allowDisabledOverride)
         {
             return new LockerCommandResult(false, lockerNumber, locker.Board.IpAddress, locker.BoardPortZeroBased, 0, 0, false, $"کمد شماره {lockerNumber} غیرفعال یا در حالت تعمیر است.");
         }
@@ -1549,11 +1565,14 @@ public sealed class ReceptionService : IReceptionService
             durationMs,
             cancellationToken).ConfigureAwait(false);
 
+        var overrideTag = isDisabledOrMaintenance ? " [باز کردن دستی کمد غیرفعال/تعمیراتی]" : string.Empty;
         db.AuditLogs.Add(new AuditLog
         {
             Category = "Locker",
-            Action = result.Succeeded ? "OpenRequested" : "OpenFailed",
-            Details = $"کمد {lockerNumber} ({locker.Board.IpAddress} پورت {locker.BoardPortZeroBased}) | تلاش: {result.AttemptsUsed} | زمان: {result.ElapsedMs}ms | {result.ErrorMessage ?? "OK"}"
+            Action = result.Succeeded
+                ? (isDisabledOrMaintenance ? "OpenDisabledOverride" : "OpenRequested")
+                : "OpenFailed",
+            Details = $"کمد {lockerNumber} ({locker.Board.IpAddress} پورت {locker.BoardPortZeroBased}){overrideTag} | تلاش: {result.AttemptsUsed} | زمان: {result.ElapsedMs}ms | {result.ErrorMessage ?? "OK"}"
         });
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
@@ -1963,6 +1982,7 @@ public sealed class ReceptionService : IReceptionService
         return active
             .GroupBy(a => a.LockerId)
             .Select(g => g.OrderByDescending(x => x.AssignedAtUtc).First())
+            .Where(a => IsSameTehranDay(a.AssignedAtUtc, nowUtc))
             .Select(a =>
             {
                 var elapsed = Math.Max(0d, (nowUtc - a.AssignedAtUtc).TotalHours);

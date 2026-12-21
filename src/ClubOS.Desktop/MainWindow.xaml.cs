@@ -52,6 +52,7 @@ public partial class MainWindow : Window
             var server = provider.GetRequiredService<EmbeddedMcpHttpServer>();
             server.TryStart();
             provider.GetRequiredService<AutoBackupScheduler>().Start();
+            provider.GetRequiredService<BornaRealtimeSyncHostedService>().StartIfEnabled();
 
             var hwOpts = provider.GetRequiredService<HardwareRuntimeOptions>();
             var coordinator = provider.GetRequiredService<TerminalScanCoordinator>();
@@ -79,6 +80,7 @@ public partial class MainWindow : Window
         };
         Closed += (_, _) =>
         {
+            provider.GetRequiredService<BornaRealtimeSyncHostedService>().Dispose();
             provider.GetRequiredService<TerminalScanCoordinator>().Dispose();
             provider.GetRequiredService<ResilientAccessTerminalListener>().Dispose();
             provider.GetRequiredService<AutoBackupScheduler>().Dispose();
@@ -186,6 +188,7 @@ public partial class MainWindow : Window
         services.AddSingleton<FingerprintEnrollmentCoordinator>();
         services.AddSingleton<HardwareAutoConnectService>();
         services.AddSingleton<LiveBornaReadOnlyProbeService>();
+        services.AddSingleton<BornaRealtimeSyncHostedService>();
         services.AddSingleton<IWebcamService, PlaceholderWebcamService>();
         if (useDemoInMemory)
         {

@@ -262,13 +262,13 @@ export const DevicesPage: React.FC<Props> = ({ data, onTestBoardRelay, onOpenAut
             <span
               className={cn(
                 'px-2 py-0.5 rounded-full text-[10.5px] font-extrabold border inline-flex items-center gap-1',
-                diag?.terminalListener.isListening
+                diag?.terminalListener?.isListening
                   ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
                   : 'bg-zinc-500/15 text-zinc-400 border-zinc-500/30'
               )}
             >
               <Radio className="w-3 h-3" />
-              {diag?.terminalListener.isListening ? 'لیسنر فعال' : 'متوقف'}
+              {diag?.terminalListener?.isListening ? 'لیسنر فعال' : 'متوقف'}
             </span>
           </div>
 
@@ -276,14 +276,14 @@ export const DevicesPage: React.FC<Props> = ({ data, onTestBoardRelay, onOpenAut
             <div className="rounded-xl hw-recessed p-3">
               <div className="text-[10.5px] text-club-muted font-bold">دستگاه ۱: ورود و خروج (.101)</div>
               <div dir="ltr" className="font-mono font-black text-club-text mt-1 text-left">
-                192.168.1.101:{diag?.terminalListener.port101 ?? 43101}
+                192.168.1.101:{diag?.terminalListener?.port101 ?? 43101}
               </div>
               <div className="text-[10px] text-club-secondary font-bold mt-1">ثبت اثرانگشت + تردد ورود/خروج</div>
             </div>
             <div className="rounded-xl hw-recessed p-3">
               <div className="text-[10.5px] text-club-muted font-bold">دستگاه ۲: کمدها (.102)</div>
               <div dir="ltr" className="font-mono font-black text-club-primary mt-1 text-left">
-                192.168.1.102:{diag?.terminalListener.port102 ?? 43102}
+                192.168.1.102:{diag?.terminalListener?.port102 ?? 43102}
               </div>
               <div className="text-[10px] text-club-ok font-bold mt-1">باز کردن کمد فعلی بدون کسر جلسه</div>
             </div>
@@ -293,7 +293,7 @@ export const DevicesPage: React.FC<Props> = ({ data, onTestBoardRelay, onOpenAut
                 <span>آدرس بایند لیسنر و کارت‌های شبکه سیستم</span>
               </div>
               <div dir="ltr" className="font-mono text-[11px] text-sky-300 mt-1 text-left">
-                Listener: {diag?.terminalListener.boundAddress || '127.0.0.1 (43101, 43102)'}
+                Listener: {diag?.terminalListener?.boundAddress || '127.0.0.1 (43101, 43102)'}
               </div>
               {diag?.nics && diag.nics.length > 0 && (
                 <div dir="ltr" className="mt-1.5 flex flex-wrap gap-1.5">
@@ -330,7 +330,7 @@ export const DevicesPage: React.FC<Props> = ({ data, onTestBoardRelay, onOpenAut
             </div>
             <div>[DRIVER] ResilientWifiLockerController • 6 Boards (84 Relays) Mapped</div>
             <div>
-              [TERMINALS] ResilientAccessTerminalListener • {diag?.terminalListener.boundAddress || '127.0.0.1 (43101, 43102)'}
+              [TERMINALS] ResilientAccessTerminalListener • {diag?.terminalListener?.boundAddress || '127.0.0.1 (43101, 43102)'}
             </div>
             <div>[MCP-HTTP] Streamable JSON-RPC 2.0 active at http://127.0.0.1:43880/mcp</div>
             {(data.hardwareLogs || []).slice(-4).map((line, i) => (

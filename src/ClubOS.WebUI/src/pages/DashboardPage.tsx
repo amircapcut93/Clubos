@@ -4,19 +4,18 @@ import {
   Search,
   SlidersHorizontal,
   ArrowRightLeft,
-  Users,
-  Activity,
-  Lock,
-  Unlock,
   Zap,
   ShieldAlert,
   Wifi,
   ChevronDown,
+  LayoutGrid,
+  Rows3,
 } from 'lucide-react';
 import type { BootstrapData, Locker, LockerStatus, RouteKey } from '../types/clubos';
 import { REAL_BOARDS } from '../types/clubos';
 import { faNum, normFa } from '../api/client';
 import { LockerCard } from '../components/LockerCard';
+import { BoardsLockerMap } from '../components/BoardsLockerMap';
 import { CheckInDrawer } from '../components/CheckInDrawer';
 import { LongOccupiedPanel } from '../components/LongOccupiedPanel';
 import { cn } from '../utils/cn';
@@ -58,6 +57,7 @@ export const DashboardPage: React.FC<Props> = ({
   const [boardMenuOpen, setBoardMenuOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [compact, setCompact] = useState(() => data.settings.lockerSize === 'compact');
+  const [viewMode, setViewMode] = useState<'boards' | 'grid'>('boards');
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerLocker, setDrawerLocker] = useState<Locker | null>(null);
 
@@ -76,10 +76,6 @@ export const DashboardPage: React.FC<Props> = ({
     return c;
   }, [data.lockers]);
 
-  const totalOccupied = counts.Occupied + counts.Overdue;
-  const enabledCount = Math.max(1, counts.all - counts.Disabled);
-  const occPct = Math.round((totalOccupied / enabledCount) * 100);
-  const expiringMembers = data.members.filter((m) => m.status === 'ExpiringSoon').length;
   const hwLive = data.hardwareStatus?.allowNonLoopbackHardware === true;
   const activeBoard = REAL_BOARDS.find((b) => b.id === boardFilter);
 
@@ -113,80 +109,8 @@ export const DashboardPage: React.FC<Props> = ({
 
   return (
     <div className="flex flex-col gap-3.5 max-w-[1800px] mx-auto">
-      {/* Compact Telemetry Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="hw-panel px-4 py-3 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-emerald-500/12 border border-emerald-500/25 text-emerald-400 flex items-center justify-center shrink-0">
-              <Unlock className="w-4 h-4" />
-            </div>
-            <div className="min-w-0">
-              <div className="text-[11.5px] text-club-muted font-bold">آزاد آماده تحویل</div>
-              <div className="text-[11px] text-amber-400 font-bold mt-0.5 tnum">
-                {faNum(counts.Reserved)} رزروی • {faNum(counts.Disabled)} غیرفعال
-              </div>
-            </div>
-          </div>
-          <div className="text-[26px] font-black text-emerald-400 tnum leading-none">
-            {faNum(counts.Available)}
-          </div>
-        </div>
-
-        <div className="hw-panel px-4 py-3 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-rose-500/12 border border-rose-500/25 text-rose-400 flex items-center justify-center shrink-0">
-              <Lock className="w-4 h-4" />
-            </div>
-            <div className="min-w-0">
-              <div className="text-[11.5px] text-club-muted font-bold tnum">
-                اشغال سالن ({faNum(occPct)}٪)
-              </div>
-              <div className="text-[11px] text-rose-400 font-bold mt-0.5 tnum">
-                {counts.Overdue > 0 ? `${faNum(counts.Overdue)} مورد معوق` : 'بدون تاخیر معوق'}
-              </div>
-            </div>
-          </div>
-          <div className="text-[24px] font-black text-club-text tnum leading-none">
-            {faNum(totalOccupied)}
-            <span className="text-[13px] text-club-muted font-bold">/{faNum(enabledCount)}</span>
-          </div>
-        </div>
-
-        <div className="hw-panel px-4 py-3 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-sky-500/12 border border-sky-500/25 text-sky-400 flex items-center justify-center shrink-0">
-              <Activity className="w-4 h-4" />
-            </div>
-            <div className="min-w-0">
-              <div className="text-[11.5px] text-club-muted font-bold">تردد امروز</div>
-              <div className="text-[11px] text-club-muted mt-0.5">دابل‌اسکن هوشمند فعال</div>
-            </div>
-          </div>
-          <div className="text-[26px] font-black text-sky-400 tnum leading-none">
-            {faNum(data.todayCheckins)}
-          </div>
-        </div>
-
-        <div className="hw-panel px-4 py-3 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-club-primary/12 border border-club-primary/25 text-club-primary flex items-center justify-center shrink-0">
-              <Users className="w-4 h-4" />
-            </div>
-            <div className="min-w-0">
-              <div className="text-[11.5px] text-club-muted font-bold">اعضای فعال</div>
-              <div className="text-[11px] text-amber-400 font-bold mt-0.5 tnum">
-                {faNum(expiringMembers)} نزدیک انقضا
-              </div>
-            </div>
-          </div>
-          <div className="text-[26px] font-black text-club-primary tnum leading-none">
-            {faNum(data.summary.activeMembers)}
-          </div>
-        </div>
-      </div>
-
-      {/* Unified Reception Hardware Control Deck */}
-      <div className="hw-panel p-3 flex flex-col gap-2.5">
+      {/* Unified Reception v4 Hardware Control Deck */}
+      <div className="v4-panel p-3 flex flex-col gap-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           {/* Status Filter Pills */}
           <div className="flex flex-wrap items-center gap-1.5">
@@ -232,13 +156,46 @@ export const DashboardPage: React.FC<Props> = ({
               />
             </div>
 
+            <div className="inline-flex items-center rounded-lg bg-club-recessed border border-club-border p-0.5">
+              <button
+                type="button"
+                data-view-mode="boards"
+                onClick={() => setViewMode('boards')}
+                title="نمای ۶ برد فیزیکی (.201 تا .206)"
+                className={cn(
+                  'h-7 px-2 rounded-md text-[11px] font-extrabold inline-flex items-center gap-1 transition-colors',
+                  viewMode === 'boards'
+                    ? 'bg-club-primary/20 text-club-primary'
+                    : 'text-club-muted hover:text-club-text'
+                )}
+              >
+                <Rows3 className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">۶ برد</span>
+              </button>
+              <button
+                type="button"
+                data-view-mode="grid"
+                onClick={() => setViewMode('grid')}
+                title="نمای شبکه‌ای یکپارچه"
+                className={cn(
+                  'h-7 px-2 rounded-md text-[11px] font-extrabold inline-flex items-center gap-1 transition-colors',
+                  viewMode === 'grid'
+                    ? 'bg-club-primary/20 text-club-primary'
+                    : 'text-club-muted hover:text-club-text'
+                )}
+              >
+                <LayoutGrid className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">شبکه</span>
+              </button>
+            </div>
+
             <button
               type="button"
               onClick={toggleDensity}
               className="hw-btn-ghost h-8 px-2.5 text-[11.5px] inline-flex items-center gap-1.5"
             >
               <SlidersHorizontal className="w-3.5 h-3.5 text-club-muted" />
-              <span>{compact ? 'فشرده (۸ ستون)' : 'استاندارد (۷ ستون)'}</span>
+              <span>{compact ? 'فشرده' : 'استاندارد'}</span>
             </button>
 
             <button
@@ -263,139 +220,154 @@ export const DashboardPage: React.FC<Props> = ({
           </div>
         </div>
 
-        {/* Hardware Live Sync Banner + 6 Real Wi-Fi Boards Selector */}
-        {data.hardwareStatus && (
-          <div
-            className={cn(
-              'flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl border text-[11.5px] font-bold',
-              hwLive
-                ? 'border-emerald-500/30 bg-emerald-500/8 text-club-ok'
-                : 'border-amber-500/35 bg-amber-500/8 text-club-warning'
-            )}
-          >
-            <div className="flex items-center gap-2 min-w-0">
-              {hwLive ? <Wifi className="w-4 h-4 shrink-0" /> : <ShieldAlert className="w-4 h-4 shrink-0" />}
-              <span className="truncate">
-                {hwLive
-                  ? `همگام‌سازی سخت‌افزاری فعال (${faNum(data.hardwareStatus.onlineBoardsCount)} از ${faNum(data.hardwareStatus.totalBoardsCount)} برد آنلاین • همگام‌سازی خودکار هر ۴٫۵ ثانیه)`
-                  : 'کمدها در حالت ایزوله (127.0.0.1) هستند و هنوز به بردهای واقعی باشگاه (.201 تا .206) متصل نشده‌اند'}
+        {/* Hardware Live Sync Banner + Compact 6-Board Filter Toggle */}
+        <div
+          className={cn(
+            'flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-xl border text-[11.5px] font-bold',
+            hwLive
+              ? 'border-emerald-500/30 bg-emerald-500/8 text-club-ok'
+              : 'border-amber-500/35 bg-amber-500/8 text-club-warning'
+          )}
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            {hwLive ? <Wifi className="w-4 h-4 shrink-0" /> : <ShieldAlert className="w-4 h-4 shrink-0" />}
+            <span className="truncate">
+              {data.hardwareStatus
+                ? hwLive
+                  ? `همگام‌سازی سخت‌افزاری فعال (${faNum(data.hardwareStatus.onlineBoardsCount)}/${faNum(data.hardwareStatus.totalBoardsCount)} برد آنلاین)`
+                  : 'کمدها در حالت ایزوله (127.0.0.1) هستند و به بردهای واقعی باشگاه متصل نشده‌اند'
+                : 'نقشه ۶ برد فیزیکی (.201 تا .206)'}
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0 text-[11px]">
+            <button
+              type="button"
+              data-board-filter-toggle
+              aria-expanded={boardMenuOpen}
+              aria-controls="board-filter-panel"
+              onClick={() => setBoardMenuOpen((v) => !v)}
+              className={cn(
+                'h-7 px-2.5 rounded-lg font-extrabold border inline-flex items-center gap-1.5 transition-colors active:scale-[0.98]',
+                boardMenuOpen || activeBoard
+                  ? 'bg-club-primary/15 border-club-primary/45 text-club-primary'
+                  : 'bg-club-surface2 border-club-border text-club-text hover:border-club-borderStrong'
+              )}
+            >
+              <Wifi className="w-3.5 h-3.5 shrink-0" />
+              <span>فیلتر ۶ برد</span>
+              <span
+                data-board-filter-current
+                className="px-1.5 py-0.5 rounded bg-club-recessed border border-club-border text-[10px] font-bold text-club-muted tnum"
+              >
+                {activeBoard
+                  ? `${activeBoard.name} (${faNum(activeBoard.start)}–${faNum(activeBoard.end)})`
+                  : 'همه (۱–۸۴)'}
               </span>
-            </div>
-            {!hwLive && onOpenHardwareSetup && (
+              <ChevronDown
+                className={cn('w-3.5 h-3.5 shrink-0 transition-transform duration-150', boardMenuOpen && 'rotate-180')}
+              />
+            </button>
+
+            {activeBoard && !boardMenuOpen && (
+              <button
+                type="button"
+                data-board-filter-clear
+                onClick={() => setBoardFilter(0)}
+                className="h-7 px-2 rounded-lg font-extrabold border bg-club-recessed border-club-border text-club-muted hover:text-club-text transition-colors"
+              >
+                همه
+              </button>
+            )}
+
+            {!hwLive && data.hardwareStatus && onOpenHardwareSetup && (
               <button
                 type="button"
                 onClick={onOpenHardwareSetup}
-                className="hw-btn-primary h-7 px-3 text-[11px] inline-flex items-center gap-1.5 shrink-0"
+                className="hw-btn-primary h-7 px-2.5 text-[11px] inline-flex items-center gap-1 shrink-0"
               >
                 <Zap className="w-3.5 h-3.5" />
-                <span>اتصال خودکار کمدها به سخت‌افزار</span>
+                <span>اتصال خودکار</span>
               </button>
             )}
           </div>
-        )}
-        {/* 6 Real Wi-Fi Boards Filter: collapsed behind one button by default */}
-        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-club-border/70 text-[11px]">
-          <button
-            type="button"
-            data-board-filter-toggle
-            aria-expanded={boardMenuOpen}
-            aria-controls="board-filter-panel"
-            onClick={() => setBoardMenuOpen((v) => !v)}
-            className={cn(
-              'h-8 px-3 rounded-[11px] font-extrabold border inline-flex items-center gap-2 transition-colors active:scale-[0.98]',
-              boardMenuOpen || activeBoard
-                ? 'bg-club-primary/15 border-club-primary/45 text-club-primary'
-                : 'bg-club-surface2 border-club-border text-club-text hover:border-club-borderStrong'
-            )}
-          >
-            <Wifi className="w-3.5 h-3.5 shrink-0" />
-            <span>فیلتر ۶ برد وای‌فای</span>
-            <span
-              data-board-filter-current
-              className="px-1.5 py-0.5 rounded-md bg-club-recessed border border-club-border text-[10.5px] font-bold text-club-muted tnum"
-            >
-              {activeBoard
-                ? `${activeBoard.name} • ${faNum(activeBoard.start)}–${faNum(activeBoard.end)}`
-                : 'همه ۶ برد (۱–۸۴)'}
-            </span>
-            <ChevronDown
-              className={cn('w-3.5 h-3.5 shrink-0 transition-transform duration-150', boardMenuOpen && 'rotate-180')}
-            />
-          </button>
+        </div>
 
-          {activeBoard && !boardMenuOpen && (
+        {/* Expanded 6 Real Wi-Fi Boards Selector */}
+        {boardMenuOpen && (
+          <div
+            id="board-filter-panel"
+            data-board-filter-panel
+            className="w-full flex flex-wrap items-center gap-1.5 rounded-xl hw-recessed border border-club-border p-2 text-[11px]"
+          >
             <button
               type="button"
-              data-board-filter-clear
-              onClick={() => setBoardFilter(0)}
-              className="h-7 px-2.5 rounded-lg font-extrabold border bg-club-recessed border-club-border text-club-muted hover:text-club-text transition-colors"
+              data-board-filter-option={0}
+              onClick={() => {
+                setBoardFilter(0);
+                setBoardMenuOpen(false);
+              }}
+              className={cn(
+                'h-7 px-2.5 rounded-lg font-extrabold border transition-colors',
+                boardFilter === 0
+                  ? 'bg-club-primary/20 border-club-primary/50 text-club-primary'
+                  : 'bg-club-surface border-club-border text-club-muted hover:text-club-text'
+              )}
             >
-              نمایش همه کمدها
+              همه ۶ برد (۱–۸۴)
             </button>
-          )}
-
-          {boardMenuOpen && (
-            <div
-              id="board-filter-panel"
-              data-board-filter-panel
-              className="w-full flex flex-wrap items-center gap-1.5 rounded-xl hw-recessed border border-club-border p-2"
-            >
-              <button
-                type="button"
-                data-board-filter-option={0}
-                onClick={() => {
-                  setBoardFilter(0);
-                  setBoardMenuOpen(false);
-                }}
-                className={cn(
-                  'h-7 px-2.5 rounded-lg font-extrabold border transition-colors',
-                  boardFilter === 0
-                    ? 'bg-club-primary/20 border-club-primary/50 text-club-primary'
-                    : 'bg-club-surface border-club-border text-club-muted hover:text-club-text'
-                )}
-              >
-                همه ۶ برد (۱–۸۴)
-              </button>
-              {REAL_BOARDS.map((b) => {
-                const active = boardFilter === b.id;
-                return (
-                  <button
-                    key={b.id}
-                    type="button"
-                    data-board-filter-option={b.id}
-                    onClick={() => {
-                      setBoardFilter(b.id);
-                      setBoardMenuOpen(false);
-                    }}
-                    className={cn(
-                      'h-7 px-2.5 rounded-lg font-bold border transition-colors tnum inline-flex items-center gap-1.5',
-                      active
-                        ? 'bg-club-primary/20 border-club-primary/50 text-club-primary'
-                        : 'bg-club-surface border-club-border text-club-muted hover:text-club-text'
-                    )}
-                  >
-                    <span className="font-mono text-[10px] opacity-80" dir="ltr">
-                      {b.shortIp}
-                    </span>
-                    <span>
-                      {faNum(b.start)}–{faNum(b.end)}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
+            {REAL_BOARDS.map((b) => {
+              const active = boardFilter === b.id;
+              return (
+                <button
+                  key={b.id}
+                  type="button"
+                  data-board-filter-option={b.id}
+                  onClick={() => {
+                    setBoardFilter(b.id);
+                    setBoardMenuOpen(false);
+                  }}
+                  className={cn(
+                    'h-7 px-2.5 rounded-lg font-bold border transition-colors tnum inline-flex items-center gap-1.5',
+                    active
+                      ? 'bg-club-primary/20 border-club-primary/50 text-club-primary'
+                      : 'bg-club-surface border-club-border text-club-muted hover:text-club-text'
+                  )}
+                >
+                  <bdi className="font-mono text-[10px] opacity-80" dir="ltr">
+                    {b.shortIp}
+                  </bdi>
+                  <span>
+                    {faNum(b.start)}–{faNum(b.end)}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Long-Occupied Lockers: bulk close & release with threshold + confirmation */}
       <LongOccupiedPanel lockers={data.lockers} onRefreshed={onRefresh} onNotify={onNotify} />
 
-      {/* Full-Width 84 Anodized Matte Hardware Locker Deck */}
+      {/* Full-Width 84 Anodized Matte Hardware Locker Deck (v4 6-Board Map or Classic Grid) */}
       {visibleLockers.length === 0 ? (
-        <div className="hw-panel p-10 text-center text-club-muted text-[13px] font-bold">
+        <div className="v4-panel p-10 text-center text-club-muted text-[13px] font-bold">
           هیچ موردی با فیلتر انتخاب‌شده مطابقت ندارد.
         </div>
+      ) : viewMode === 'boards' ? (
+        <BoardsLockerMap
+          lockers={visibleLockers}
+          activeBoardFilter={boardFilter}
+          compact={compact}
+          highlightLocker={highlightLocker}
+          busyLocker={busyLocker}
+          hwLive={hwLive}
+          onOpenRelay={onOpenRelay}
+          onToggleCheckin={(lk) => onToggleCheckin(lk)}
+          onToggleEnable={onToggleEnable}
+          onSelectForCheckin={(lk) => handleOpenCheckinDrawer(lk)}
+        />
       ) : (
         <div
           className={cn(
