@@ -109,7 +109,27 @@ export const DashboardPage: React.FC<Props> = ({
 
   return (
     <div className="flex flex-col gap-3.5 max-w-[1800px] mx-auto">
-      {/* Unified Reception v4 Hardware Control Deck */}
+      {/* Dashboard-Only Compact 4-KPI Strip (per approved Soft-Glass redesign) */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3" data-dashboard-kpis>
+        {[
+          { label: 'آزاد', value: counts.Available, cls: 'text-emerald-400', dot: 'bg-emerald-400' },
+          { label: 'پر', value: counts.Occupied, cls: 'text-rose-400', dot: 'bg-rose-400' },
+          { label: 'معوق', value: counts.Overdue, cls: 'text-orange-400', dot: 'bg-orange-400' },
+          { label: 'تردد امروز', value: data.todayCheckins ?? data.summary?.todayCheckins ?? 0, cls: 'text-sky-400', dot: 'bg-sky-400' },
+        ].map((kpi) => (
+          <div key={kpi.label} className="hw-panel px-4 py-3 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-[12px] font-bold text-club-muted">
+              <span className={cn('w-2 h-2 rounded-full shrink-0', kpi.dot)} />
+              <span>{kpi.label}</span>
+            </div>
+            <div className={cn('text-[22px] font-black tnum leading-none', kpi.cls)}>
+              {faNum(kpi.value)}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Unified Reception Hardware Control Deck */}
       <div className="v4-panel p-3 flex flex-col gap-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           {/* Status Filter Pills */}

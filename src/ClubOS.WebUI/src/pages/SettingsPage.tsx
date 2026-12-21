@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { SKINS } from '../types/clubos';
 import { apiGet, apiPost, faNum } from '../api/client';
+import { useThemePack } from '../themes/ThemePackContext';
 import { cn } from '../utils/cn';
 import {
   type ThemeTweaks,
@@ -73,6 +74,7 @@ export const SettingsPage: React.FC<Props> = ({
   onTestBoardRelay,
   onNotify,
 }) => {
+  const { activePack, packs, setThemePack } = useThemePack();
   const [localTab, setLocalTab] = useState<SettingsTabKey>('appearance');
   const activeTab = controlledTab ?? localTab;
   const setTab = (t: SettingsTabKey) => {
@@ -332,6 +334,68 @@ export const SettingsPage: React.FC<Props> = ({
               فشرده (۸ ستون)
             </button>
           </div>
+        </div>
+      </div>
+
+      {/* Modular Theme & Layout Packs Selector (src/themes/<name>/) */}
+      <div className="hw-panel p-5 flex flex-col gap-4" data-theme-packs-section>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-[15px] font-black flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-club-primary" />
+              <span>بسته‌های چیدمان و پوسته ماژولار (Theme Packs)</span>
+            </h2>
+            <p className="text-[11px] text-club-muted mt-0.5">
+              هر بسته از <code dir="ltr" className="font-mono text-club-primary">src/themes/&lt;name&gt;/</code> بارگذاری می‌شود؛ بدون دست‌زدن به API و منطق برنامه
+            </p>
+          </div>
+          <span dir="ltr" className="px-3 py-1 rounded-full text-[11px] font-mono font-bold bg-club-recessed border border-club-border text-club-primary">
+            {activePack.id}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+          {packs.map((pack) => {
+            const selected = activePack.id === pack.id;
+            return (
+              <button
+                key={pack.id}
+                type="button"
+                data-theme-pack-option={pack.id}
+                onClick={() => {
+                  const next = setThemePack(pack.id);
+                  onSelectSkin(next.defaultSkinKey);
+                  onNotify?.(`بسته طراحی «${next.name}» فعال شد.`);
+                }}
+                className={cn(
+                  'p-4 rounded-2xl border text-right flex flex-col gap-2.5 transition-all',
+                  selected
+                    ? 'border-club-primary bg-club-primary/10 ring-1 ring-club-primary'
+                    : 'border-club-border bg-club-recessed hover:border-club-borderStrong'
+                )}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-black text-[13px] truncate">{pack.name}</span>
+                  {selected ? (
+                    <Check className="w-4 h-4 text-club-primary shrink-0" />
+                  ) : (
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-club-surface2 text-club-muted shrink-0">
+                      {pack.tagline}
+                    </span>
+                  )}
+                </div>
+                <div
+                  className="h-8 rounded-xl p-1.5 flex items-center gap-1.5 border border-white/10"
+                  style={{ background: pack.previewSwatches.bg }}
+                >
+                  <span className="w-6 h-full rounded-md border border-white/10" style={{ background: pack.previewSwatches.surface }} />
+                  <span className="w-6 h-full rounded-md" style={{ background: pack.previewSwatches.primary }} />
+                  <span className="w-6 h-full rounded-md" style={{ background: pack.previewSwatches.secondary }} />
+                </div>
+                <div className="text-[11px] text-club-muted leading-relaxed">{pack.description}</div>
+              </button>
+            );
+          })}
         </div>
       </div>
 

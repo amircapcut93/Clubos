@@ -1,0 +1,58 @@
+{
+  "id": "industrial-matte",
+  "name": "صنعتی مات (Linear / TE)",
+  "tagline": "ساختار دقیق",
+  "description": "سطوح مات و بدون بلور با خطوط ۱px دقیق و کنتراست حداکثری برای کار طولانی",
+  "defaultSkinKey": "obsidian-orange",
+  "isDark": true,
+  "previewSwatches": {
+    "bg": "#0c0a09",
+    "surface": "#171412",
+    "primary": "#f97316",
+    "secondary": "#38bdf8"
+  },
+  "layout": {
+    "shell": "drawer-minimal",
+    "lockerStyle": "anodized-clean",
+    "checkinStyle": "floating-toast",
+    "dashboardOnlyKpi": true,
+    "contextualUndo": true,
+    "showGlobalSearchInTopBar": true,
+    "showNewMemberInTopBar": true,
+    "defaultCompactLockers": false,
+    "hubs": [
+      {
+        "id": "reception",
+        "label": "پذیرش و ۸۴ کمد",
+        "sub": "کنترل لحظه‌ای رله‌ها و تردد زنده",
+        "targetRoute": "dashboard",
+        "matchRoutes": ["dashboard"],
+        "iconKey": "reception"
+      },
+      {
+        "id": "members",
+        "label": "اعضا و ثبت‌نام",
+        "sub": "پرونده، تمدید، بدهی و اثرانگشت",
+        "targetRoute": "members",
+        "matchRoutes": ["members", "newmember"],
+        "iconKey": "members"
+      },
+      {
+        "id": "reports",
+        "label": "گزارش‌ها و مالی",
+        "sub": "تحلیل درآمد، تردد و بستن شیفت",
+        "targetRoute": "reports",
+        "matchRoutes": ["reports"],
+        "iconKey": "reports"
+      },
+      {
+        "id": "tech",
+        "label": "مرکز فنی و تنظیمات",
+        "sub": "سخت‌افزار، بکاپ، AI و پوسته‌ها",
+        "targetRoute": "settings",
+        "matchRoutes": ["settings", "devices", "migration", "assistant"],
+        "iconKey": "tech"
+      }
+    ]
+  }
+}

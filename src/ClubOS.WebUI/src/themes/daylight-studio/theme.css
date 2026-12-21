@@ -1,0 +1,20 @@
+/* Theme Pack: Daylight Studio */
+[data-theme-pack="daylight-studio"] .hw-panel,
+[data-theme-pack="daylight-studio"] .v4-panel {
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  background: rgba(255, 255, 255, 0.88);
+  border-color: rgba(15, 23, 42, 0.11);
+  box-shadow: 0 10px 24px -16px rgba(15, 23, 42, 0.18);
+}
+
+[data-theme-pack="daylight-studio"] .sg-topbar {
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  background: rgba(255, 255, 255, 0.84);
+  border-bottom: 1px solid rgba(15, 23, 42, 0.1);
+}
+
+[data-theme-pack="daylight-studio"] .sg-drawer {
+  background: rgba(255, 255, 255, 0.96);
+}

@@ -1,0 +1,1213 @@
+<!doctype html>
+<html lang="fa" dir="rtl" data-mode="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>ClubOS — پرسش‌نامه طراحی مجدد رابط کاربری (ALPHA FITNESS GYM)</title>
+<style>
+  :root,
+  [data-mode="dark"] {
+    --bg: #0b0e14;
+    --surface: #121722;
+    --surface-2: #182030;
+    --recessed: #080b10;
+    --border: rgba(148, 163, 184, 0.16);
+    --border-strong: rgba(148, 163, 184, 0.34);
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --primary: #10b981;
+    --primary-rgb: 16, 185, 129;
+    --primary-ink: #04130d;
+    --accent: #38bdf8;
+    --warn: #f59e0b;
+    --danger: #f43f5e;
+    --shadow: 0 12px 30px -16px rgba(0, 0, 0, 0.72);
+  }
+  [data-mode="light"] {
+    --bg: #f1f4f8;
+    --surface: #ffffff;
+    --surface-2: #f8fafc;
+    --recessed: #e6ebf2;
+    --border: rgba(15, 23, 42, 0.12);
+    --border-strong: rgba(15, 23, 42, 0.28);
+    --text: #0f172a;
+    --muted: #475569;
+    --primary: #047857;
+    --primary-rgb: 4, 120, 87;
+    --primary-ink: #ffffff;
+    --accent: #0369a1;
+    --warn: #b45309;
+    --danger: #be123c;
+    --shadow: 0 8px 22px -12px rgba(15, 23, 42, 0.14);
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Vazirmatn', 'Segoe UI', Tahoma, sans-serif;
+    line-height: 1.65;
+    overflow-x: hidden;
+  }
+  button, input, textarea {
+    font-family: inherit;
+    color: inherit;
+  }
+  .tnum { font-variant-numeric: tabular-nums; }
+
+  .container {
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: 24px 20px 112px;
+  }
+
+  /* Header */
+  .hero {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    padding: 22px 24px;
+    box-shadow: var(--shadow);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 22px;
+  }
+  .hero-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 12px;
+    border-radius: 999px;
+    background: rgba(var(--primary-rgb), 0.14);
+    border: 1px solid rgba(var(--primary-rgb), 0.36);
+    color: var(--primary);
+    font-size: 12px;
+    font-weight: 800;
+    margin-bottom: 10px;
+  }
+  .hero h1 {
+    margin: 0;
+    font-size: 22px;
+    font-weight: 900;
+    letter-spacing: -0.02em;
+  }
+  .hero p {
+    margin: 8px 0 0;
+    color: var(--muted);
+    font-size: 13.5px;
+    max-width: 760px;
+  }
+  .mode-btn {
+    border: 1px solid var(--border-strong);
+    background: var(--surface-2);
+    border-radius: 11px;
+    padding: 9px 14px;
+    font-size: 12.5px;
+    font-weight: 800;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .mode-btn:hover { border-color: var(--primary); }
+
+  /* Sections */
+  .q-section {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    padding: 20px;
+    margin-bottom: 18px;
+    box-shadow: var(--shadow);
+  }
+  .q-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 14px;
+    flex-wrap: wrap;
+  }
+  .q-title {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0;
+    font-size: 16.5px;
+    font-weight: 900;
+  }
+  .q-num {
+    width: 28px;
+    height: 28px;
+    border-radius: 9px;
+    background: rgba(var(--primary-rgb), 0.14);
+    border: 1px solid rgba(var(--primary-rgb), 0.36);
+    color: var(--primary);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 13px;
+    font-weight: 900;
+    flex-shrink: 0;
+  }
+  .q-sub {
+    margin: 4px 38px 0 0;
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+  .q-type {
+    font-size: 11px;
+    font-weight: 800;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: var(--recessed);
+    border: 1px solid var(--border);
+    color: var(--muted);
+  }
+
+  /* Grids */
+  .opt-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .opt-grid.cols-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  @media (max-width: 900px) {
+    .opt-grid, .opt-grid.cols-3 { grid-template-columns: 1fr; }
+  }
+
+  /* Option Card */
+  .opt-card {
+    position: relative;
+    text-align: right;
+    background: var(--recessed);
+    border: 1.5px solid var(--border);
+    border-radius: 14px;
+    padding: 14px;
+    cursor: pointer;
+    transition: border-color 0.16s ease, background 0.16s ease, transform 0.12s ease;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .opt-card:hover {
+    border-color: var(--border-strong);
+    transform: translateY(-1px);
+  }
+  .opt-card.selected {
+    border-color: var(--primary);
+    background: rgba(var(--primary-rgb), 0.09);
+    box-shadow: 0 0 0 1px rgba(var(--primary-rgb), 0.25);
+  }
+  .opt-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .opt-name {
+    font-size: 13.5px;
+    font-weight: 900;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .rec-tag {
+    font-size: 10px;
+    font-weight: 800;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: rgba(var(--primary-rgb), 0.18);
+    color: var(--primary);
+  }
+  .opt-check {
+    width: 20px;
+    height: 20px;
+    border-radius: 999px;
+    border: 1.5px solid var(--border-strong);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    font-weight: 900;
+    flex-shrink: 0;
+  }
+  .opt-card.selected .opt-check {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: var(--primary-ink);
+  }
+  .opt-desc {
+    margin: 0;
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  /* Mini Visual Mockups */
+  .mockup {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 9px;
+    min-height: 76px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .m-bar {
+    height: 14px;
+    border-radius: 5px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 6px;
+    font-size: 9px;
+    color: var(--muted);
+  }
+  .m-pill {
+    display: inline-block;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: rgba(var(--primary-rgb), 0.2);
+    color: var(--primary);
+    font-size: 8.5px;
+    font-weight: 800;
+  }
+  .m-body {
+    flex: 1;
+    display: flex;
+    gap: 6px;
+  }
+  .m-rail {
+    width: 22px;
+    border-radius: 5px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 0;
+  }
+  .m-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 3px;
+    background: var(--muted);
+    opacity: 0.45;
+  }
+  .m-dot.on { background: var(--primary); opacity: 1; }
+  .m-grid {
+    flex: 1;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 4px;
+  }
+  .m-cell {
+    height: 18px;
+    border-radius: 4px;
+    background: rgba(16, 185, 129, 0.16);
+    border: 1px solid rgba(16, 185, 129, 0.35);
+  }
+  .m-cell.r { background: rgba(244, 63, 94, 0.16); border-color: rgba(244, 63, 94, 0.38); }
+  .m-cell.y { background: rgba(234, 179, 8, 0.16); border-color: rgba(234, 179, 8, 0.38); }
+  .m-dock {
+    margin: 0 auto;
+    height: 14px;
+    width: 68%;
+    border-radius: 999px;
+    background: var(--surface-2);
+    border: 1px solid var(--border-strong);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+  }
+
+  /* Nav chips preview */
+  .nav-map {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .nav-chip {
+    font-size: 10.5px;
+    font-weight: 800;
+    padding: 4px 8px;
+    border-radius: 7px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+  }
+  .nav-chip.on {
+    color: var(--primary);
+    border-color: rgba(var(--primary-rgb), 0.45);
+    background: rgba(var(--primary-rgb), 0.12);
+  }
+
+  /* Locker preview cards */
+  .lk-demo {
+    border-radius: 10px;
+    padding: 9px;
+    border: 1px solid rgba(16, 185, 129, 0.4);
+    background: rgba(16, 185, 129, 0.12);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .lk-demo.occ {
+    border-color: rgba(244, 63, 94, 0.45);
+    background: rgba(244, 63, 94, 0.13);
+  }
+  .lk-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .lk-num { font-size: 19px; font-weight: 900; line-height: 1; }
+  .lk-led {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 9.5px;
+    font-weight: 800;
+    padding: 2px 6px;
+    border-radius: 999px;
+    background: rgba(0, 0, 0, 0.28);
+  }
+  [data-mode="light"] .lk-led { background: rgba(255, 255, 255, 0.72); }
+  .lk-led i { width: 6px; height: 6px; border-radius: 50%; background: #34d399; display: inline-block; }
+  .lk-demo.occ .lk-led i { background: #fb7185; }
+  .lk-btns {
+    display: flex;
+    gap: 4px;
+    font-size: 9.5px;
+    font-weight: 800;
+  }
+  .lk-btn {
+    flex: 1;
+    text-align: center;
+    padding: 3px 4px;
+    border-radius: 6px;
+    background: rgba(148, 163, 184, 0.18);
+    border: 1px solid rgba(148, 163, 184, 0.28);
+  }
+  .lk-pwr {
+    width: 24px;
+    text-align: center;
+    padding: 3px 0;
+    border-radius: 6px;
+    border: 1px solid rgba(148, 163, 184, 0.35);
+    background: rgba(148, 163, 184, 0.16);
+    flex-shrink: 0;
+  }
+
+  /* Live TopBar Preview (Q5) */
+  .live-preview {
+    background: var(--recessed);
+    border: 1px dashed var(--border-strong);
+    border-radius: 12px;
+    padding: 12px;
+    margin-bottom: 12px;
+  }
+  .lp-label {
+    font-size: 11px;
+    color: var(--muted);
+    font-weight: 700;
+    margin-bottom: 7px;
+  }
+  .lp-bar {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 8px 12px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    font-size: 11.5px;
+  }
+  .lp-brand { font-weight: 900; color: var(--primary); }
+  .lp-search {
+    flex: 1;
+    min-width: 140px;
+    background: var(--recessed);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 4px 10px;
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .lp-cta {
+    background: var(--primary);
+    color: var(--primary-ink);
+    font-weight: 900;
+    font-size: 11px;
+    padding: 4px 10px;
+    border-radius: 8px;
+  }
+  .lp-ghost {
+    border: 1px solid var(--border-strong);
+    background: var(--surface-2);
+    font-size: 10.5px;
+    font-weight: 800;
+    padding: 3px 8px;
+    border-radius: 7px;
+    color: var(--muted);
+  }
+
+  /* Architecture Diagram (Q6) */
+  .arch-flow {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 12px;
+    font-size: 11.5px;
+    font-weight: 800;
+  }
+  .arch-box {
+    padding: 8px 12px;
+    border-radius: 10px;
+    background: var(--recessed);
+    border: 1px solid var(--border-strong);
+  }
+  .arch-box.lock { border-color: var(--warn); color: var(--warn); }
+  .arch-box.open { border-color: var(--primary); color: var(--primary); }
+
+  /* Checkbox list for Q5 */
+  .chk-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  @media (max-width: 820px) {
+    .chk-grid { grid-template-columns: 1fr; }
+  }
+  .chk-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    background: var(--recessed);
+    border: 1.5px solid var(--border);
+    border-radius: 12px;
+    padding: 12px;
+    cursor: pointer;
+    font-size: 12.5px;
+  }
+  .chk-item.selected {
+    border-color: var(--primary);
+    background: rgba(var(--primary-rgb), 0.08);
+  }
+  .chk-item input {
+    margin-top: 3px;
+    accent-color: var(--primary);
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
+  }
+  .chk-item b { display: block; font-size: 12.5px; margin-bottom: 2px; }
+  .chk-item span { font-size: 11.5px; color: var(--muted); }
+
+  /* Textarea */
+  textarea {
+    width: 100%;
+    min-height: 100px;
+    border-radius: 12px;
+    background: var(--recessed);
+    border: 1px solid var(--border-strong);
+    padding: 12px 14px;
+    font-size: 13px;
+    resize: vertical;
+    outline: none;
+  }
+  textarea:focus { border-color: var(--primary); }
+
+  /* Sticky Bottom Bar */
+  .sticky-bar {
+    position: fixed;
+    right: 0;
+    left: 0;
+    bottom: 0;
+    background: var(--surface);
+    border-top: 1px solid var(--border-strong);
+    padding: 12px 20px;
+    z-index: 40;
+    box-shadow: 0 -10px 30px -14px rgba(0, 0, 0, 0.55);
+  }
+  .sticky-in {
+    max-width: 1180px;
+    margin: 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .progress-pill {
+    font-size: 12.5px;
+    font-weight: 900;
+    padding: 6px 12px;
+    border-radius: 999px;
+    background: var(--recessed);
+    border: 1px solid var(--border);
+  }
+  .bar-btns {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    flex-wrap: wrap;
+  }
+  .btn-primary {
+    border: 0;
+    background: var(--primary);
+    color: var(--primary-ink);
+    font-weight: 900;
+    font-size: 13px;
+    padding: 10px 18px;
+    border-radius: 11px;
+    cursor: pointer;
+  }
+  .btn-primary:hover { filter: brightness(1.07); }
+  .btn-ghost {
+    border: 1px solid var(--border-strong);
+    background: var(--surface-2);
+    color: var(--text);
+    font-weight: 800;
+    font-size: 12.5px;
+    padding: 10px 14px;
+    border-radius: 11px;
+    cursor: pointer;
+  }
+  .btn-ghost:hover { border-color: var(--primary); }
+
+  /* Preview summary box */
+  .summary-box {
+    margin-top: 12px;
+    background: var(--recessed);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 12px;
+    font-family: ui-monospace, Consolas, monospace;
+    font-size: 11.5px;
+    direction: rtl;
+    white-space: pre-wrap;
+    color: var(--muted);
+    max-height: 220px;
+    overflow: auto;
+  }
+
+  /* Toast */
+  .toast {
+    position: fixed;
+    top: 18px;
+    left: 18px;
+    z-index: 90;
+    background: var(--surface);
+    border: 1.5px solid var(--primary);
+    color: var(--text);
+    padding: 10px 16px;
+    border-radius: 12px;
+    font-size: 12.5px;
+    font-weight: 800;
+    box-shadow: var(--shadow);
+    opacity: 0;
+    transform: translateY(-8px);
+    pointer-events: none;
+    transition: opacity 0.2s ease, transform 0.2s ease;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+</style>
+</head>
+<body>
+<div class="toast" id="toast">پاسخ‌ها کپی شد!</div>
+
+<main class="container">
+  <header class="hero">
+    <div>
+      <div class="hero-badge">ALPHA FITNESS GYM • بازطراحی از صفر ClubOS</div>
+      <h1>پرسش‌نامه انتخاب ساختار، ظاهر و زیربنای ماژولار جدید</h1>
+      <p>
+        قرار است رابط کاربری <strong>ClubOS</strong> با کمک <strong>Google Stitch</strong> از صفر و با معماری کاملاً باز طراحی شود تا بعداً هر ایجنت یا طراح بتواند <strong>هر پوسته، هر چیدمان صفحه و هر جای دکمه‌ها</strong> را بدون دست‌زدن به منطق برنامه و دیتابیس به‌راحتی عوض کند.
+        گزینه‌های دلخواهتان را انتخاب کنید، دکمه <strong>«کپی پاسخ‌ها»</strong> را بزنید و در چت بفرستید.
+      </p>
+    </div>
+    <button type="button" class="mode-btn" id="modeToggle">حالت روشن / تیره فرم</button>
+  </header>
+
+  <!-- Q1 -->
+  <section class="q-section" data-question="shell">
+    <div class="q-head">
+      <div>
+        <h2 class="q-title"><span class="q-num tnum">۱</span>چیدمان اصلی و ناوبری (Shell &amp; Navigation)</h2>
+        <p class="q-sub">منوی اصلی برنامه کجا قرار بگیرد تا بیشترین فضا و سرعت را در میز پذیرش داشته باشید؟</p>
+      </div>
+      <span class="q-type">تک‌انتخابی</span>
+    </div>
+    <div class="opt-grid">
+      <button type="button" class="opt-card selected" data-q="shell" data-val="drawer-minimal">
+        <div class="opt-top">
+          <div class="opt-name">سایدبار کشویی راست + هدر خلوت <span class="rec-tag">پیشنهادی</span></div>
+          <span class="opt-check">✓</span>
+        </div>
+        <div class="mockup">
+          <div class="m-bar"><span>☰ ALPHA</span><span class="m-pill">جستجو</span><span>+ عضو</span></div>
+          <div class="m-body"><div class="m-grid"><i class="m-cell"></i><i class="m-cell r"></i><i class="m-cell"></i><i class="m-cell y"></i><i class="m-cell"></i><i class="m-cell"></i><i class="m-cell r"></i><i class="m-cell"></i></div></div>
+        </div>
+        <p class="opt-desc">۱۰۰٪ عرض مانیتور در اختیار ۸۴ کمد است؛ منو فقط با دکمه ☰ باز می‌شود.</p>
+      </button>
+
+      <button type="button" class="opt-card" data-q="shell" data-val="icon-rail">
+        <div class="opt-top">
+          <div class="opt-name">ریل آیکونی ثابت ۶۴px سمت راست</div>
+          <span class="opt-check"></span>
+        </div>
+        <div class="mockup">
+          <div class="m-bar"><span>ALPHA</span><span class="m-pill">جستجو</span><span>+ عضو</span></div>
+          <div class="m-body">
+            <div class="m-rail"><i class="m-dot on"></i><i class="m-dot"></i><i class="m-dot"></i><i class="m-dot"></i></div>
+            <div class="m-grid"><i class="m-cell"></i><i class="m-cell r"></i><i class="m-cell"></i><i class="m-cell y"></i><i class="m-cell"></i><i class="m-cell"></i><i class="m-cell r"></i><i class="m-cell"></i></div>
+          </div>
+        </div>
+        <p class="opt-desc">دسترسی یک‌کلیکه به همه بخش‌ها از نوار باریک راست، بدون اشغال عرض زیاد.</p>
+      </button>
+
+      <button type="button" class="opt-card" data-q="shell" data-val="top-tabs">
+        <div class="opt-top">
+          <div class="opt-name">نوار تب تک‌خطی بالا (بدون سایدبار)</div>
+          <span class="opt-check"></span>
+        </div>
+        <div class="mockup">
+          <div class="m-bar"><span>ALPHA</span><span><span class="m-pill">پذیرش</span> اعضا گزارش فنی</span><span>+ عضو</span></div>
+          <div class="m-body"><div class="m-grid"><i class="m-cell"></i><i class="m-cell r"></i><i class="m-cell"></i><i class="m-cell y"></i><i class="m-cell"></i><i class="m-cell"></i><i class="m-cell r"></i><i class="m-cell"></i></div></div>
+        </div>
+        <p class="opt-desc">سبک مدرن Apple / Stripe؛ همه صفحات در یک خط بالا و کاملاً ساده.</p>
+      </button>
+
+      <button type="button" class="opt-card" data-q="shell" data-val="floating-dock">
+        <div class="opt-top">
+          <div class="opt-name">داک شناور پایین صفحه (سبک macOS/iPadOS)</div>
+          <span class="opt-check"></span>
+        </div>
+        <div class="mockup">
+          <div class="m-bar"><span>ALPHA</span><span class="m-pill">جستجو</span></div>
+          <div class="m-body"><div class="m-grid"><i class="m-cell"></i><i class="m-cell r"></i><i class="m-cell"></i><i class="m-cell y"></i></div></div>
+          <div class="m-dock"><i class="m-dot on"></i><i class="m-dot"></i><i class="m-dot"></i><i class="m-dot"></i><i class="m-dot"></i></div>
+        </div>
+        <p class="opt-desc">ظاهر خاص و لمسی با داک آیکونی پایین صفحه و فضای کاملاً آزاد بالا.</p>
+      </button>
+    </div>
+  </section>
+
+  <!-- Q2 -->
+  <section class="q-section" data-question="ia">
+    <div class="q-head">
+      <div>
+        <h2 class="q-title"><span class="q-num tnum">۲</span>ساختار و گروه‌بندی صفحات (Information Architecture)</h2>
+        <p class="q-sub">صفحات متعدد فعلی و زیرمنوهای شلوغ چطور دسته‌بندی شوند؟</p>
+      </div>
+      <span class="q-type">تک‌انتخابی</span>
+    </div>
+    <div class="opt-grid cols-3">
+      <button type="button" class="opt-card selected" data-q="ia" data-val="4-hubs">
+        <div class="opt-top">
+          <div class="opt-name">۴ بخش اصلی تمیز <span class="rec-tag">پیشنهادی</span></div>
+          <span class="opt-check">✓</span>
+        </div>
+        <div class="nav-map">
+          <span class="nav-chip on">۱. پذیرش و ۸۴ کمد</span>
+          <span class="nav-chip">۲. اعضا و ثبت‌نام</span>
+          <span class="nav-chip">۳. گزارش‌ها و مالی</span>
+          <span class="nav-chip">۴. مرکز فنی و تنظیمات</span>
+        </div>
+        <p class="opt-desc">حداقل شلوغی؛ ابزارهای سخت‌افزار، بکاپ، AI و پوسته‌ها همگی منظم داخل «مرکز فنی».</p>
+      </button>
+
+      <button type="button" class="opt-card" data-q="ia" data-val="5-core">
+        <div class="opt-top">
+          <div class="opt-name">۵ بخش مستقل</div>
+          <span class="opt-check"></span>
+        </div>
+        <div class="nav-map">
+          <span class="nav-chip on">پذیرش</span>
+          <span class="nav-chip">اعضا</span>
+          <span class="nav-chip">ثبت‌نام سریع</span>
+          <span class="nav-chip">گزارش‌ها</span>
+          <span class="nav-chip">تنظیمات و فنی</span>
+        </div>
+        <p class="opt-desc">«ثبت‌نام سریع» به‌عنوان صفحه مستقل و همیشه در دسترس در سطح اول منو.</p>
+      </button>
+
+      <button type="button" class="opt-card" data-q="ia" data-val="all-8-clean">
+        <div class="opt-top">
+          <div class="opt-name">حفظ ۸ صفحه (بدون زیرمنو)</div>
+          <span class="opt-check"></span>
+        </div>
+        <div class="nav-map">
+          <span class="nav-chip on">داشبورد</span>
+          <span class="nav-chip">اعضا</span>
+          <span class="nav-chip">ثبت‌نام</span>
+          <span class="nav-chip">گزارش‌ها</span>
+          <span class="nav-chip">دستیار AI</span>
+          <span class="nav-chip">دستگاه‌ها</span>
+          <span class="nav-chip">بکاپ</span>
+          <span class="nav-chip">تنظیمات</span>
+        </div>
+        <p class="opt-desc">همه صفحات فعلی جدا در منو کشویی بمانند ولی نوارهای تودرتو کاملاً حذف شوند.</p>
+      </button>
+    </div>
+  </section>
+
+  <!-- Q3 -->
+  <section class="q-section" data-question="visualStyle">
+    <div class="q-head">
+      <div>
+        <h2 class="q-title"><span class="q-num tnum">۳</span>سبک بصری و هویت گرافیکی (برای Google Stitch)</h2>
+        <p class="q-sub">جهت هنری پایه برای بازطراحی صفحات در Stitch کدام باشد؟</p>
+      </div>
+      <span class="q-type">تک‌انتخابی</span>
+    </div>
+    <div class="opt-grid">
+      <button type="button" class="opt-card selected" data-q="visualStyle" data-val="industrial-linear">
+        <div class="opt-top">
+          <div class="opt-name">صنعتی مینیمال مات (Linear / TE) <span class="rec-tag">پیشنهادی</span></div>
+          <span class="opt-check">✓</span>
+        </div>
+        <div class="mockup" style="background:#0c0e13;border-color:#232833">
+          <div style="display:flex;gap:6px">
+            <span style="flex:1;height:28px;border-radius:6px;background:#141820;border:1px solid #2b313d"></span>
+            <span style="width:42px;height:28px;border-radius:6px;background:#10b981"></span>
+            <span style="width:28px;height:28px;border-radius:6px;background:#1f2430;border:1px solid #2e3545"></span>
+          </div>
+          <div style="font-size:10px;color:#94a3b8">خطوط دقیق ۱px، بدون گرادیان شلوغ، کنتراست بسیار بالا</div>
+        </div>
+        <p class="opt-desc">دقیق، مرتب، بدون افکت اضافه؛ بسیار سریع و خوانا برای کار روزانه پذیرش.</p>
+      </button>
+
+      <button type="button" class="opt-card" data-q="visualStyle" data-val="soft-glass">
+        <div class="opt-top">
+          <div class="opt-name">مدرن و نرم با عمق ملایم (Apple / Sequoia)</div>
+          <span class="opt-check"></span>
+        </div>
+        <div class="mockup" style="background:linear-gradient(135deg,#0f172a,#1e1b4b);border-color:rgba(255,255,255,.15)">
+          <div style="display:flex;gap:6px">
+            <span style="flex:1;height:28px;border-radius:10px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14)"></span>
+            <span style="width:48px;height:28px;border-radius:10px;background:rgba(56,189,248,.85)"></span>
+          </div>
+          <div style="font-size:10px;color:#cbd5e1">گوشه‌های نرم‌تر، کارت‌های نیمه‌شفاف و حس لوکس دسکتاپ</div>
+        </div>
+        <p class="opt-desc">حس صیقلی و نرم با سایه‌های بسیار لطیف و سطوح شیشه‌ای ملایم.</p>
+      </button>
+
+      <button type="button" class="opt-card" data-q="visualStyle" data-val="gym-hud">
+        <div class="opt-top">
+          <div class="opt-name">ورزشی پرکنتراست و عددی (HUD پذیرش)</div>
+          <span class="opt-check"></span>
+        </div>
+        <div class="mockup" style="background:#07080a;border-color:#262626">
+          <div style="display:flex;gap:6px;align-items:center">
+            <span class="tnum" style="font-size:18px;font-weight:900;color:#00e5a0">۸۴</span>
+            <span style="flex:1;height:10px;border-radius:2px;background:#1f2937"><i style="display:block;width:62%;height:100%;background:#00e5a0"></i></span>
+            <span style="padding:2px 7px;border-radius:4px;background:#e11d48;color:#fff;font-size:9px;font-weight:900">LIVE</span>
+          </div>
+          <div style="font-size:10px;color:#a1a1aa">اعداد درشت، اسکن در نیم‌ثانیه از فاصله ۱.۵ متری</div>
+        </div>
+        <p class="opt-desc">حس پرانرژی ورزشی با عددهای بزرگ و تفکیک فوری وضعیت‌ها.</p>
+      </button>
+
+      <button type="button" class="opt-card" data-q="visualStyle" data-val="daylight-first">
+        <div class="opt-top">
+          <div class="opt-name">روشن روزانه به‌عنوان پیش‌فرض</div>
+          <span class="opt-check"></span>
+        </div>
+        <div class="mockup" style="background:#eef2f6;border-color:#cbd5e1;color:#0f172a">
+          <div style="display:flex;gap:6px">
+            <span style="flex:1;height:28px;border-radius:8px;background:#fff;border:1px solid #cbd5e1"></span>
+            <span style="width:46px;height:28px;border-radius:8px;background:#047857"></span>
+          </div>
+          <div style="font-size:10px;color:#475569">خوانایی حداکثری زیر نور لامپ پذیرش + تم شب اختیاری</div>
+        </div>
+        <p class="opt-desc">برنامه با پوسته روشن و تمیز باز می‌شود و تم تیره در تنظیمات قابل انتخاب است.</p>
+      </button>
+    </div>
+  </section>
+
+  <!-- Q4 -->
+  <section class="q-section" data-question="lockerStyle">
+    <div class="q-head">
+      <div>
+        <h2 class="q-title"><span class="q-num tnum">۴</span>ظاهر و تراکم کارت‌های ۸۴ کمد (با حفظ الزامی دکمه ⏻)</h2>
+        <p class="q-sub">در همه حالت‌ها، دکمه فعال/غیرفعال (⏻) روی تک‌تک کمدها دست‌نخورده و همیشه در دسترس می‌ماند.</p>
+      </div>
+      <span class="q-type">تک‌انتخابی</span>
+    </div>
+    <div class="opt-grid cols-3">
+      <button type="button" class="opt-card selected" data-q="lockerStyle" data-val="anodized-clean">
+        <div class="opt-top">
+          <div class="opt-name">آلومینیوم مات استاندارد <span class="rec-tag">پیشنهادی</span></div>
+          <span class="opt-check">✓</span>
+        </div>
+        <div class="lk-demo occ">
+          <div class="lk-row">
+            <span class="lk-num tnum">۱۲</span>
+            <span class="lk-led"><i></i>پر</span>
+          </div>
+          <div style="font-size:10.5px;font-weight:700">علی رضایی • ۱۴:۱۰</div>
+          <div class="lk-btns"><span class="lk-btn">باز کردن</span><span class="lk-btn">خروج</span><span class="lk-pwr">⏻</span></div>
+        </div>
+        <p class="opt-desc">۷ تا ۸ ستون؛ تعادل عالی بین سرعت دید و دکمه‌های مستقیم روی کارت.</p>
+      </button>
+
+      <button type="button" class="opt-card" data-q="lockerStyle" data-val="pos-ultra-compact">
+        <div class="opt-top">
+          <div class="opt-name">فوق‌فشرده POS (بدون اسکرول)</div>
+          <span class="opt-check"></span>
+        </div>
+        <div class="lk-demo" style="padding:7px">
+          <div class="lk-row">
+            <span class="lk-num tnum" style="font-size:16px">۰۷</span>
+            <span class="lk-led"><i></i>آزاد</span>
+            <span class="lk-pwr">⏻</span>
+          </div>
+          <div style="font-size:9.5px;color:var(--muted)">کلیک روی کارت = پنل سریع ورود/باز کردن</div>
+        </div>
+        <p class="opt-desc">دیدن تقریباً همه ۸۴ کمد یک‌جا روی مانیتور پذیرش بدون نیاز به اسکرول.</p>
+      </button>
+
+      <button type="button" class="opt-card" data-q="lockerStyle" data-val="board-grouped">
+        <div class="opt-top">
+          <div class="opt-name">تفکیک‌شده در ۶ باکس برد واقعی</div>
+          <span class="opt-check"></span>
+        </div>
+        <div class="mockup">
+          <div class="m-bar"><span>برد ۱ (.201) • ۱–۱۶</span><span class="m-pill">آنلاین</span></div>
+          <div class="m-grid" style="grid-template-columns:repeat(8,1fr)">
+            <i class="m-cell"></i><i class="m-cell r"></i><i class="m-cell"></i><i class="m-cell"></i>
+            <i class="m-cell y"></i><i class="m-cell"></i><i class="m-cell r"></i><i class="m-cell"></i>
+          </div>
+          <div style="font-size:9.5px;color:var(--muted)">۶ کادر مستقل (.201 تا .206) همراه با دکمه ⏻ روی هر کمد</div>
+        </div>
+        <p class="opt-desc">عیب‌یابی سخت‌افزاری بسیار سریع‌تر چون هر برد وای‌فای یک کادر مشخص دارد.</p>
+      </button>
+    </div>
+  </section>
+
+  <!-- Q5 -->
+  <section class="q-section" data-question="quickActions">
+    <div class="q-head">
+      <div>
+        <h2 class="q-title"><span class="q-num tnum">۵</span>جایگذاری دکمه‌های پرتکرار و حذف شلوغی</h2>
+        <p class="q-sub">با تیک‌زدن هر گزینه، پیش‌نمایش زنده هدر بالا فوراً تغییر می‌کند.</p>
+      </div>
+      <span class="q-type">چندانتخابی</span>
+    </div>
+
+    <div class="live-preview">
+      <div class="lp-label">پیش‌نمایش زنده هدر جدید بر اساس انتخاب‌های شما:</div>
+      <div class="lp-bar" id="liveHeaderPreview">
+        <span class="lp-brand">☰ ALPHA</span>
+        <span class="lp-search" id="lpSearch">جستجوی فوری عضو یا کمد... (Ctrl+K)</span>
+        <span class="lp-ghost" id="lpKpi">آزاد ۷۲ • پر ۱۰</span>
+        <span class="lp-ghost" id="lpUndo">↩ بازگشت (Undo)</span>
+        <span class="lp-cta" id="lpNewMember">+ عضو جدید</span>
+      </div>
+    </div>
+
+    <div class="chk-grid">
+      <label class="chk-item selected">
+        <input type="checkbox" data-q="quickActions" value="header-new-member" checked />
+        <div><b>دکمه «عضو جدید» همیشه در هدر بالا</b><span>ثبت‌نام سریع از هر صفحه‌ای فقط با یک کلیک.</span></div>
+      </label>
+      <label class="chk-item selected">
+        <input type="checkbox" data-q="quickActions" value="header-global-search" checked />
+        <div><b>جستجوی فوری Ctrl+K در وسط هدر</b><span>یافتن عضو، شماره تماس یا کمد از هر جای برنامه.</span></div>
+      </label>
+      <label class="chk-item selected">
+        <input type="checkbox" data-q="quickActions" value="dashboard-only-kpi" checked />
+        <div><b>نوار آمار (آزاد/پر/معوق) فقط داخل داشبورد</b><span>در صفحات اعضا، گزارش‌ها و تنظیمات هدر کاملاً خلوت بماند.</span></div>
+      </label>
+      <label class="chk-item selected">
+        <input type="checkbox" data-q="quickActions" value="contextual-undo" checked />
+        <div><b>دکمه Undo فقط پس از انجام عملیات نمایش داده شود</b><span>به‌جای ثابت‌بودن دائمی در هدر، فضای بیشتری آزاد می‌شود.</span></div>
+      </label>
+      <label class="chk-item selected">
+        <input type="checkbox" data-q="quickActions" value="checkin-toast" checked />
+        <div><b>کارت تردد اثرانگشت به‌شکل پنل شناور گوشه صفحه</b><span>به‌جای مودال تمام‌صفحه که جلوی کار با کمدها را می‌گیرد.</span></div>
+      </label>
+    </div>
+  </section>
+
+  <!-- Q6 -->
+  <section class="q-section" data-question="architecture">
+    <div class="q-head">
+      <div>
+        <h2 class="q-title"><span class="q-num tnum">۶</span>زیربنای ماژولار برای ایجنت‌های بعدی</h2>
+        <p class="q-sub">تا هر ایجنت دیگری بتواند بدون خراب‌کردن برنامه، کل پوسته و چیدمان دکمه‌ها/صفحات را عوض کند.</p>
+      </div>
+      <span class="q-type">تک‌انتخابی</span>
+    </div>
+
+    <div class="arch-flow">
+      <div class="arch-box lock">Core Logic &amp; API (قفل و دست‌نخورده)</div>
+      <span>→</span>
+      <div class="arch-box open">Layout Manifest (جای دکمه و صفحه)</div>
+      <span>→</span>
+      <div class="arch-box open">Theme Packs (پوسته، هدر، سایدبار و کارت)</div>
+    </div>
+
+    <div class="opt-grid">
+      <button type="button" class="opt-card selected" data-q="architecture" data-val="full-theme-pack">
+        <div class="opt-top">
+          <div class="opt-name">Headless Core + Theme/Layout Packs <span class="rec-tag">پیشنهادی</span></div>
+          <span class="opt-check">✓</span>
+        </div>
+        <p class="opt-desc">
+          هر ایجنت بعدی فقط با ساختن یک پوشه جدید در <code dir="ltr">src/themes/&lt;name&gt;/</code> می‌تواند کل رنگ‌ها، نوع ناوبری (سایدبار/تب/داک)، چیدمان دکمه‌ها و حتی ظاهر <code>LockerCard</code> را بدون دست‌زدن به API و منطق عوض کند.
+        </p>
+      </button>
+
+      <button type="button" class="opt-card" data-q="architecture" data-val="manifest-plus-css">
+        <div class="opt-top">
+          <div class="opt-name">layout.json + theme.css سبک</div>
+          <span class="opt-check"></span>
+        </div>
+        <p class="opt-desc">
+          ساختار کامپوننت‌ها ثابت می‌ماند؛ فقط با ویرایش <code>layout.json</code> ترتیب دکمه‌ها/صفحات و با <code>theme.css</code> رنگ‌ها و فونت‌ها عوض می‌شوند.
+        </p>
+      </button>
+    </div>
+  </section>
+
+  <!-- Q7 -->
+  <section class="q-section" data-question="workflow">
+    <div class="q-head">
+      <div>
+        <h2 class="q-title"><span class="q-num tnum">۷</span>روند اجرا با پلاگین Google Stitch</h2>
+        <p class="q-sub">ترجیح می‌دهید کار را چطور پیش ببریم؟</p>
+      </div>
+      <span class="q-type">تک‌انتخابی</span>
+    </div>
+    <div class="opt-grid">
+      <button type="button" class="opt-card selected" data-q="workflow" data-val="stitch-first">
+        <div class="opt-top">
+          <div class="opt-name">اول طراحی در Google Stitch، بعد پیاده‌سازی <span class="rec-tag">پیشنهادی</span></div>
+          <span class="opt-check">✓</span>
+        </div>
+        <p class="opt-desc">ابتدا صفحات اصلی در Stitch طراحی و برای تایید به شما نشان داده می‌شوند؛ پس از تایید، زیربنای ماژولار و کل React از نو پیاده می‌شود.</p>
+      </button>
+
+      <button type="button" class="opt-card" data-q="workflow" data-val="direct-build">
+        <div class="opt-top">
+          <div class="opt-name">ساخت مستقیم و تحویل با اسکرین‌شات</div>
+          <span class="opt-check"></span>
+        </div>
+        <p class="opt-desc">مستقیم بر اساس انتخاب‌های همین فرم، زیربنای ماژولار و رابط جدید ساخته شده و با اسکرین‌شات روی سرور مجازی تایید می‌شود.</p>
+      </button>
+    </div>
+  </section>
+
+  <!-- Q8 -->
+  <section class="q-section">
+    <div class="q-head">
+      <div>
+        <h2 class="q-title"><span class="q-num tnum">۸</span>توضیحات آزاد و موارد آزاردهنده فعلی</h2>
+        <p class="q-sub">هر چیزی که در طراحی فعلی خراب/شلوغ بود یا حتماً باید عوض یا حذف شود بنویسید.</p>
+      </div>
+      <span class="q-type">اختیاری</span>
+    </div>
+    <textarea id="notesInput" placeholder="مثلاً: هدر فعلی دوخطی و شلوغ است، دکمه‌های فرعی را از بالا بردارید، سایز فونت عدد کمدها بزرگ‌تر شود..."></textarea>
+    <div class="summary-box" id="summaryPreview"></div>
+  </section>
+</main>
+
+<footer class="sticky-bar">
+  <div class="sticky-in">
+    <div class="progress-pill tnum" id="progressPill">۷ از ۷ بخش انتخاب شد</div>
+    <div class="bar-btns">
+      <button type="button" class="btn-ghost" id="downloadBtn">دانلود فایل پاسخ‌ها (.json)</button>
+      <button type="button" class="btn-primary" id="copyBtn">کپی پاسخ‌ها برای ارسال در چت</button>
+    </div>
+  </div>
+</footer>
+
+<script>
+(() => {
+  const LABELS = {
+    shell: {
+      'drawer-minimal': 'سایدبار کشویی راست + هدر خلوت',
+      'icon-rail': 'ریل آیکونی ثابت ۶۴px سمت راست',
+      'top-tabs': 'نوار تب تک‌خطی بالا (بدون سایدبار)',
+      'floating-dock': 'داک شناور پایین صفحه (macOS/iPadOS)'
+    },
+    ia: {
+      '4-hubs': '۴ بخش اصلی تمیز',
+      '5-core': '۵ بخش مستقل',
+      'all-8-clean': 'حفظ ۸ صفحه بدون زیرمنو'
+    },
+    visualStyle: {
+      'industrial-linear': 'صنعتی مینیمال مات (Linear / Teenage Engineering)',
+      'soft-glass': 'مدرن و نرم با عمق ملایم (Apple / Sequoia)',
+      'gym-hud': 'ورزشی پرکنتراست و عددی (HUD پذیرش)',
+      'daylight-first': 'روشن روزانه به‌عنوان پیش‌فرض'
+    },
+    lockerStyle: {
+      'anodized-clean': 'آلومینیوم مات استاندارد (۷-۸ ستون + دکمه ⏻)',
+      'pos-ultra-compact': 'فوق‌فشرده POS بدون اسکرول (+ دکمه ⏻)',
+      'board-grouped': 'تفکیک‌شده در ۶ باکس برد واقعی (.201-.206 + دکمه ⏻)'
+    },
+    quickActions: {
+      'header-new-member': 'عضو جدید همیشه در هدر',
+      'header-global-search': 'جستجوی فوری Ctrl+K در وسط هدر',
+      'dashboard-only-kpi': 'آمار لحظه‌ای فقط داخل داشبورد',
+      'contextual-undo': 'Undo فقط پس از انجام عملیات',
+      'checkin-toast': 'کارت تردد اثرانگشت به‌شکل پنل شناور گوشه'
+    },
+    architecture: {
+      'full-theme-pack': 'Headless Core + Theme/Layout Packs (src/themes/<name>/)',
+      'manifest-plus-css': 'layout.json + theme.css سبک'
+    },
+    workflow: {
+      'stitch-first': 'اول طراحی در Google Stitch و نمایش، سپس پیاده‌سازی',
+      'direct-build': 'ساخت مستقیم و تحویل با اسکرین‌شات'
+    }
+  };
+
+  const state = {
+    shell: 'drawer-minimal',
+    ia: '4-hubs',
+    visualStyle: 'industrial-linear',
+    lockerStyle: 'anodized-clean',
+    quickActions: [
+      'header-new-member',
+      'header-global-search',
+      'dashboard-only-kpi',
+      'contextual-undo',
+      'checkin-toast'
+    ],
+    architecture: 'full-theme-pack',
+    workflow: 'stitch-first',
+    notes: ''
+  };
+
+  function showToast(msg) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(t._timer);
+    t._timer = setTimeout(() => t.classList.remove('show'), 2600);
+  }
+
+  function updateHeaderPreview() {
+    const set = new Set(state.quickActions);
+    document.getElementById('lpSearch').style.display = set.has('header-global-search') ? '' : 'none';
+    document.getElementById('lpNewMember').style.display = set.has('header-new-member') ? '' : 'none';
+    document.getElementById('lpKpi').style.display = set.has('dashboard-only-kpi') ? 'none' : '';
+    document.getElementById('lpUndo').style.display = set.has('contextual-undo') ? 'none' : '';
+  }
+
+  function buildSummaryText() {
+    const lines = [
+      'پاسخ‌های بازطراحی ClubOS (ALPHA FITNESS GYM):',
+      `۱. چیدمان و ناوبری: ${LABELS.shell[state.shell]} (${state.shell})`,
+      `۲. گروه‌بندی صفحات: ${LABELS.ia[state.ia]} (${state.ia})`,
+      `۳. سبک بصری (Stitch): ${LABELS.visualStyle[state.visualStyle]} (${state.visualStyle})`,
+      `۴. کارت‌های ۸۴ کمد: ${LABELS.lockerStyle[state.lockerStyle]} (${state.lockerStyle})`,
+      `۵. دکمه‌های سریع و خلوت‌سازی: ${state.quickActions.map(k => LABELS.quickActions[k]).join('، ') || 'هیچ‌کدام'}`,
+      `۶. زیربنای ماژولار: ${LABELS.architecture[state.architecture]} (${state.architecture})`,
+      `۷. روند اجرا: ${LABELS.workflow[state.workflow]} (${state.workflow})`,
+      `۸. توضیحات: ${state.notes.trim() || '—'}`,
+      '',
+      'JSON:',
+      JSON.stringify(state, null, 2)
+    ];
+    return lines.join('\n');
+  }
+
+  function render() {
+    const required = ['shell', 'ia', 'visualStyle', 'lockerStyle', 'architecture', 'workflow'];
+    const done = required.filter(k => Boolean(state[k])).length + (state.quickActions.length >= 0 ? 1 : 0);
+    document.getElementById('progressPill').textContent = `${String(done).replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d])} از ۷ بخش انتخاب شد`;
+    updateHeaderPreview();
+    document.getElementById('summaryPreview').textContent = buildSummaryText();
+  }
+
+  document.addEventListener('click', (e) => {
+    const card = e.target.closest('.opt-card[data-q]');
+    if (!card) return;
+    const q = card.dataset.q;
+    const val = card.dataset.val;
+    state[q] = val;
+    document.querySelectorAll(`.opt-card[data-q="${q}"]`).forEach((el) => {
+      const sel = el.dataset.val === val;
+      el.classList.toggle('selected', sel);
+      const chk = el.querySelector('.opt-check');
+      if (chk) chk.textContent = sel ? '✓' : '';
+    });
+    render();
+  });
+
+  document.addEventListener('change', (e) => {
+    const inp = e.target;
+    if (inp.matches('input[type="checkbox"][data-q="quickActions"]')) {
+      const label = inp.closest('.chk-item');
+      if (label) label.classList.toggle('selected', inp.checked);
+      state.quickActions = Array.from(
+        document.querySelectorAll('input[type="checkbox"][data-q="quickActions"]:checked')
+      ).map(el => el.value);
+      render();
+    }
+  });
+
+  document.getElementById('notesInput').addEventListener('input', (e) => {
+    state.notes = e.target.value;
+    render();
+  });
+
+  document.getElementById('modeToggle').addEventListener('click', () => {
+    const root = document.documentElement;
+    root.dataset.mode = root.dataset.mode === 'light' ? 'dark' : 'light';
+  });
+
+  document.getElementById('copyBtn').addEventListener('click', async () => {
+    const text = buildSummaryText();
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+        showToast('پاسخ‌ها کپی شد! در چت Paste کنید.');
+        return;
+      }
+    } catch {}
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    ta.remove();
+    showToast('پاسخ‌ها کپی شد! در چت Paste کنید.');
+  });
+
+  document.getElementById('downloadBtn').addEventListener('click', () => {
+    const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'clubos-ui-redesign-answers.json';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 800);
+    showToast('فایل پاسخ‌ها دانلود شد.');
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>

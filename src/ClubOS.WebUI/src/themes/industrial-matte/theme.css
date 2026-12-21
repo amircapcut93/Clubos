@@ -1,0 +1,17 @@
+/* Theme Pack: Industrial Matte (Linear / Teenage Engineering inspired) */
+[data-theme-pack="industrial-matte"] .hw-panel,
+[data-theme-pack="industrial-matte"] .v4-panel {
+  backdrop-filter: none;
+  background: var(--club-surface);
+  border-color: var(--club-border-strong);
+  box-shadow: none;
+}
+
+[data-theme-pack="industrial-matte"] .sg-topbar {
+  background: var(--club-surface);
+  border-bottom: 1px solid var(--club-border-strong);
+}
+
+[data-theme-pack="industrial-matte"] .sg-drawer {
+  background: var(--club-surface);
+}

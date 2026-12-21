@@ -6,6 +6,7 @@ import { apiGet, apiPost, fetchBootstrap, fetchRuntimeConfig } from './api/clien
 import { UndoProvider, useUndo } from './context/UndoContext';
 import { SidebarDrawer } from './components/SidebarDrawer';
 import { TopBar } from './components/TopBar';
+import { ThemePackProvider } from './themes/ThemePackContext';
 import { applySkinSmooth, applyThemeTweaks, loadThemeTweaks } from './utils/themeTweaks';
 import { CommandKpiStrip } from './components/CommandKpiStrip';
 import { TECH_HUB_ROUTES, TechHubSubNav } from './components/TechHubSubNav';
@@ -143,7 +144,8 @@ export const App: React.FC = () => {
   }
 
   return (
-    <UndoProvider onRefresh={refresh} onNotify={showToast}>
+    <ThemePackProvider>
+      <UndoProvider onRefresh={refresh} onNotify={showToast}>
       <AppContent
         data={data}
         setData={setData}
@@ -171,7 +173,8 @@ export const App: React.FC = () => {
         setSyncingLockers={setSyncingLockers}
         toast={toast}
       />
-    </UndoProvider>
+      </UndoProvider>
+    </ThemePackProvider>
   );
 };
 
@@ -400,26 +403,18 @@ const AppContent: React.FC<{
         instagram={modulesConfig.instagram}
       />
 
-      {/* v4 Single-Line Top Command Header (4 Focused Workspaces) */}
+      {/* Single-Line Soft-Glass Top Bar (drawer-minimal + Ctrl+K global search + contextual Undo) */}
       <TopBar
         route={route}
         isDark={activeSkinMeta.dark}
         clubTitle={modulesConfig.clubTitle}
         hardwareStatus={data.hardwareStatus}
-        bornaSync={data.bornaSync}
+        members={data.members}
+        lockers={data.lockers}
         showNewMemberShortcut={modulesConfig.enabledRoutes.includes('newmember')}
         onOpenMenu={() => setMenuOpen(true)}
         onToggleTheme={toggleTheme}
         onNavigate={setRoute}
-        onNotify={showToast}
-        onRefresh={refresh}
-      />
-
-      {/* v4 Slim Live KPI & Global Fuzzy Search Command Bar */}
-      <CommandKpiStrip
-        members={data.members}
-        lockers={data.lockers}
-        todayCheckins={data.todayCheckins}
         onJumpMember={(id) => {
           setSelectedMemberId(id);
           setRoute('members');
@@ -429,7 +424,6 @@ const AppContent: React.FC<{
           setRoute('dashboard');
           setTimeout(() => setHighlightLocker(null), 3500);
         }}
-        onNotify={showToast}
       />
 
       {/* 100% Width Workspace */}

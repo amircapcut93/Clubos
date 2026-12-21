@@ -1,0 +1,58 @@
+{
+  "id": "daylight-studio",
+  "name": "استودیو روشن (Daylight)",
+  "tagline": "تم روز",
+  "description": "زمینه روشن و تمیز با سایه‌های نرم و خوانایی کامل زیر نور لامپ پذیرش",
+  "defaultSkinKey": "arctic-light",
+  "isDark": false,
+  "previewSwatches": {
+    "bg": "#eef2f7",
+    "surface": "#ffffff",
+    "primary": "#047857",
+    "secondary": "#0369a1"
+  },
+  "layout": {
+    "shell": "drawer-minimal",
+    "lockerStyle": "anodized-clean",
+    "checkinStyle": "floating-toast",
+    "dashboardOnlyKpi": true,
+    "contextualUndo": true,
+    "showGlobalSearchInTopBar": true,
+    "showNewMemberInTopBar": true,
+    "defaultCompactLockers": false,
+    "hubs": [
+      {
+        "id": "reception",
+        "label": "پذیرش و ۸۴ کمد",
+        "sub": "کنترل لحظه‌ای رله‌ها و تردد زنده",
+        "targetRoute": "dashboard",
+        "matchRoutes": ["dashboard"],
+        "iconKey": "reception"
+      },
+      {
+        "id": "members",
+        "label": "اعضا و ثبت‌نام",
+        "sub": "پرونده، تمدید، بدهی و اثرانگشت",
+        "targetRoute": "members",
+        "matchRoutes": ["members", "newmember"],
+        "iconKey": "members"
+      },
+      {
+        "id": "reports",
+        "label": "گزارش‌ها و مالی",
+        "sub": "تحلیل درآمد، تردد و بستن شیفت",
+        "targetRoute": "reports",
+        "matchRoutes": ["reports"],
+        "iconKey": "reports"
+      },
+      {
+        "id": "tech",
+        "label": "مرکز فنی و تنظیمات",
+        "sub": "سخت‌افزار، بکاپ، AI و پوسته‌ها",
+        "targetRoute": "settings",
+        "matchRoutes": ["settings", "devices", "migration", "assistant"],
+        "iconKey": "tech"
+      }
+    ]
+  }
+}
