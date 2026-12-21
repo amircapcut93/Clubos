@@ -5,6 +5,7 @@ import {
 import type { BootstrapData } from '../types/clubos';
 import { REAL_BOARDS } from '../types/clubos';
 import { faNum } from '../api/client';
+import { FinanceDailyClosePanel } from '../components/FinanceDailyClosePanel';
 
 interface Props {
   data: BootstrapData;
@@ -452,6 +453,7 @@ export const ReportsPage: React.FC<Props> = ({ data, onExportCsv }) => {
           </div>
         </div>
       )}
+      {(tab === 'overview' || tab === 'finance') && <FinanceDailyClosePanel />}
     </div>
   );
 };

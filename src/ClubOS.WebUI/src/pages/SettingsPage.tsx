@@ -1,3 +1,4 @@
+import { MultiSportPlansPanel } from '../components/MultiSportPlansPanel';
 import React, { useState } from 'react';
 import { Check, RefreshCw, DownloadCloud, GitBranch, ExternalLink, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { SKINS } from '../types/clubos';
@@ -236,6 +237,7 @@ export const SettingsPage: React.FC<Props> = ({ activeSkin, onSelectSkin }) => {
           })}
         </div>
       </div>
+      <MultiSportPlansPanel />
     </div>
   );
 };

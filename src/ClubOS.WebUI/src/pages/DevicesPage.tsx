@@ -3,6 +3,7 @@ import { ShieldAlert, Radio } from 'lucide-react';
 import type { BootstrapData } from '../types/clubos';
 import { REAL_BOARDS } from '../types/clubos';
 import { faNum } from '../api/client';
+import { BridgeBiometricsPanel } from '../components/BridgeBiometricsPanel';
 
 interface Props {
   data: BootstrapData;
@@ -110,6 +111,7 @@ export const DevicesPage: React.FC<Props> = ({ data, onTestBoardRelay }) => {
           </div>
         </div>
       </div>
+      <BridgeBiometricsPanel />
     </div>
   );
 };
