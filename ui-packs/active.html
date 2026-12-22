@@ -2476,7 +2476,7 @@ PARTS['set-borna']=()=>{
   const st=bs.running?tag('در حال همگام‌سازی','busy'):bs.enabled?tag('خودکار فعال','free'):tag('متوقف','off');
   return`<header><h2>همگام‌سازی خودکار با برنا</h2>${st}<p>هر فایل بکاپ جدید در <span class="code">${esc(bs.dir||'D:\\BackUp')}</span> به‌صورت خودکار شناسایی و روی دیتابیس ایزوله <span class="code">ClubOS_Dev</span> همگام می‌شود.</p></header>
   <div class="stack">${swAct('همگام‌سازی خودکار بکاپ‌های برنا','borna-toggle',!!bs.enabled,{sub:`پایش زنده پوشه و بررسی دوره‌ای هر ${fa(bs.intervalSec||30)} ثانیه`})}
-  ${bs.lastFile?`<p class="mut">آخرین فایل: <span class="code">${esc(bs.lastFile)}</span>${bs.lastSyncTs?` · ${agoD(bs.lastSyncTs)} ساعت ${tm(bs.lastSyncTs)}`:''}${bs.lastSummary?` · ${esc(bs.lastSummary)}`:''}</p>`:'<p class="mut">هنوز فایلی در این اجرا همگام نشده است.</p>'}
+  ${bs.lastFile?`<p class="mut">آخرین فایل: <span class="code">${esc(bs.lastFile)}</span>${bs.lastSyncTs?` · ${agoD(bs.lastSyncTs)} ساعت ${tm(bs.lastSyncTs)}`:''}${bs.lastSummary?` · ${esc(bs.lastSummary)}`:''}${bs.totalFingerprints!=null?` · <b>${fa(bs.totalFingerprints)}</b> اثر انگشت منتقل‌شده`:''}</p>`:`<p class="mut">هنوز فایلی در این اجرا همگام نشده است.${bs.totalFingerprints!=null?` (<b>${fa(bs.totalFingerprints)}</b> اثر انگشت ثبت‌شده)`:''}</p>`}
   ${bs.lastError?`<p class="note c-late">${esc(bs.lastError)}</p>`:''}
   <div class="row mid">${btn(bs.running?'در حال سینک...':'همگام‌سازی فوری با برنا','borna-now',{k:'pri',i:'refresh',off:!!bs.running})}</div></div>`;
 };

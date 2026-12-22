@@ -772,7 +772,7 @@ public sealed class ClubOsAlphaWallApiRouter
         CancellationToken ct)
     {
         var summary = await reception.GetDashboardSummaryAsync(ct).ConfigureAwait(false);
-        var members = await reception.SearchMembersAsync(null, 500, ct).ConfigureAwait(false);
+        var members = await reception.SearchMembersAsync(null, 2500, ct).ConfigureAwait(false);
         var plans = await reception.GetMembershipPlansAsync(ct).ConfigureAwait(false);
         var schedules = await subs.GetSchedulesAsync(ct).ConfigureAwait(false);
         var policy = await backup.GetPolicyAsync(ct).ConfigureAwait(false);
@@ -927,6 +927,43 @@ public sealed class ClubOsAlphaWallApiRouter
             rssi = -48 - (b.Id - 1) * 3
         }).ToList();
 
+        var fpRows = await db.MemberFingerprints
+            .AsNoTracking()
+            .Select(f => new
+            {
+                f.MemberId,
+                f.SlotIndex,
+                HasData = f.TemplateBytes != null || f.TerminalFingerprintId.HasValue
+            })
+            .ToListAsync(ct).ConfigureAwait(false);
+
+        var fpSlotsByMember = new Dictionary<int, bool[]>();
+        var totalFingerprints = 0;
+        foreach (var fp in fpRows)
+        {
+            if (!fp.HasData) continue;
+            if (!fpSlotsByMember.TryGetValue(fp.MemberId, out var slotsArr))
+            {
+                slotsArr = [false, false, false];
+                fpSlotsByMember[fp.MemberId] = slotsArr;
+            }
+            var idx = Math.Clamp(fp.SlotIndex - 1, 0, 2);
+            if (!slotsArr[idx])
+            {
+                slotsArr[idx] = true;
+                totalFingerprints++;
+            }
+        }
+
+        bool[] GetFingers(int memberId, bool hasFallback)
+        {
+            if (fpSlotsByMember.TryGetValue(memberId, out var arr))
+            {
+                return [arr[0] || hasFallback, arr[1], arr[2]];
+            }
+            return [hasFallback, false, false];
+        }
+
         var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var mappedMembers = members.Select(m =>
         {
@@ -953,7 +990,7 @@ public sealed class ClubOsAlphaWallApiRouter
                     ? ToUnixMs(m.InsuranceStartDate.Value.AddYears(1))
                     : (long?)null,
                 vip = m.ReservedLockerNumber,
-                fingers = new[] { m.HasFingerprint, false, false },
+                fingers = GetFingers(m.Id, m.HasFingerprint),
                 cancelled = m.Status == MemberStatus.Archived
             };
         }).ToList();
@@ -994,7 +1031,7 @@ public sealed class ClubOsAlphaWallApiRouter
                     sub = $"S-{m.Id}",
                     ins = (long?)null,
                     vip = (int?)null,
-                    fingers = new[] { false, false, false },
+                    fingers = GetFingers(m.Id, (m.FingerprintTemplate is { Length: > 0 }) || m.FingerprintSlotId.HasValue),
                     cancelled = m.Status == MemberStatus.Archived
                 });
             }
@@ -1018,6 +1055,20 @@ public sealed class ClubOsAlphaWallApiRouter
             title = s.Title,
             g = s.AllowedGender == Gender.Female ? "f" : "m"
         }).ToList();
+
+        var bs = _bornaAutoSync.GetStatus();
+        var bornaSyncObj = new
+        {
+            enabled = bs.Enabled,
+            running = bs.Running,
+            dir = bs.Dir,
+            intervalSec = bs.IntervalSec,
+            lastFile = bs.LastFile,
+            lastSyncTs = bs.LastSyncTs,
+            lastSummary = bs.LastSummary,
+            lastError = bs.LastError,
+            totalFingerprints
+        };
 
         return new
         {
@@ -1070,7 +1121,7 @@ public sealed class ClubOsAlphaWallApiRouter
                 copy = true
             }).ToList(),
             mock = _mockModeOverride,
-            bornaSync = _bornaAutoSync.GetStatus(),
+            bornaSync = bornaSyncObj,
             lcd = _lastLcd,
             app = new { ver = ClubOsMcpEngine.ServerVersion, commit = "live", behind = 0, news = Array.Empty<object>() },
             ai = new
