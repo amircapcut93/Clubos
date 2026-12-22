@@ -253,13 +253,142 @@ public sealed class ClubOsAlphaWallApiRouter
             return Ok(new { ok = true, visitId });
         }
 
-        // 4. Member extensions: settle, insurance, vip-locker, fingers/{slot}
+        // 4. Member creation (alpha-locker-wall sends { d: { ... } })
+        if (method == "POST" && path.Equals("/api/members", StringComparison.OrdinalIgnoreCase))
+        {
+            if (obj?["d"] is not JsonObject dObj)
+                return null; // Fall through to ClubOsWebApiRouter for legacy React UI
+
+            var first = GetStr(dObj, "first", "").Trim();
+            var last = GetStr(dObj, "last", "-").Trim();
+            if (string.IsNullOrWhiteSpace(first)) return Bad("نام عضو ارسال نشده است.");
+            var phone = GetStr(dObj, "phone", "").Trim();
+            var nid = GetStr(dObj, "nid", "").Trim();
+            var gender = GetStr(dObj, "g", "m") == "f" ? Gender.Female : Gender.Male;
+            var hasInsurance = GetBool(dObj, "ins", false);
+            var tariffStr = GetStr(dObj, "tariff", "");
+            var methodStr = GetStr(dObj, "method", "pos");
+            var restStr = GetStr(dObj, "rest", "debt");
+            var paidTomanObj = dObj.TryGetPropertyValue("paid", out var pNode) && pNode is not null && pNode.GetValueKind() != JsonValueKind.Null
+                ? GetLong(dObj, "paid", -1)
+                : -1;
+
+            var fps = new List<FingerprintEnrollmentInput>();
+            string[] fpLabels = ["شست راست", "اشاره راست", "اشاره چپ"];
+            if (dObj.TryGetPropertyValue("fingers", out var fn) && fn is JsonArray fArr)
+            {
+                for (var i = 0; i < Math.Min(3, fArr.Count); i++)
+                {
+                    if (fArr[i] is not null && bool.TryParse(fArr[i]!.ToString(), out var on) && on)
+                    {
+                        fps.Add(new FingerprintEnrollmentInput(i + 1, fpLabels[i], null, new byte[498]));
+                    }
+                }
+            }
+
+            var created = await reception.CreateMemberAsync(new CreateMemberRequest(
+                first,
+                string.IsNullOrWhiteSpace(last) ? "-" : last,
+                string.IsNullOrWhiteSpace(phone) ? null : phone,
+                string.IsNullOrWhiteSpace(nid) ? null : nid,
+                null,
+                gender,
+                null,
+                fps,
+                hasInsurance,
+                hasInsurance ? PersianDateHelper.TehranToday : null), ct).ConfigureAwait(false);
+
+            var plans = await reception.GetMembershipPlansAsync(ct).ConfigureAwait(false);
+            var chosenPlan = (int.TryParse(tariffStr, out var tid) ? plans.FirstOrDefault(p => p.Id == tid) : null)
+                ?? plans.FirstOrDefault();
+            if (chosenPlan is not null)
+            {
+                var extraFeeIrr = hasInsurance ? 2_100_000L : 0L;
+                var grossTotalIrr = chosenPlan.PriceIrr + extraFeeIrr;
+                var pm = MapPaymentMethod(methodStr);
+                long paidIrr;
+                long discIrr;
+                if (methodStr.Equals("deal", StringComparison.OrdinalIgnoreCase))
+                {
+                    paidIrr = 0;
+                    discIrr = 0;
+                }
+                else
+                {
+                    paidIrr = paidTomanObj >= 0 ? Math.Min(paidTomanObj * 10, grossTotalIrr) : grossTotalIrr;
+                    var rem = Math.Max(0, grossTotalIrr - paidIrr);
+                    discIrr = restStr.Equals("disc", StringComparison.OrdinalIgnoreCase) ? rem : 0;
+                }
+
+                await reception.AssignSubscriptionAsync(new AssignSubscriptionRequest(
+                    created.Id,
+                    chosenPlan.Id,
+                    paidIrr,
+                    discIrr,
+                    pm,
+                    extraFeeIrr,
+                    hasInsurance ? "بیمه ورزشی ۱ ساله" : null), ct).ConfigureAwait(false);
+            }
+
+            return (201, JsonSerializer.Serialize(new { ok = true, id = created.Id, pay = 1, message = $"عضو {created.FullName} ثبت شد." }, JsonOpts));
+        }
+
+        // 4b. Member extensions: renew ({ d: ... }), settle, insurance, vip-locker, fingers/{slot}
         if (method == "POST" && path.StartsWith("/api/members/", StringComparison.OrdinalIgnoreCase))
         {
             var segs = path["/api/members/".Length..].Split('/', StringSplitOptions.RemoveEmptyEntries);
             if (segs.Length >= 2 && int.TryParse(segs[0], out var memberId))
             {
                 var action = segs[1].ToLowerInvariant();
+                if (action == "renew" && obj?["d"] is JsonObject rdObj)
+                {
+                    var hasInsurance = GetBool(rdObj, "ins", false);
+                    var tariffStr = GetStr(rdObj, "tariff", "");
+                    var methodStr = GetStr(rdObj, "method", "pos");
+                    var restStr = GetStr(rdObj, "rest", "debt");
+                    var paidTomanObj = rdObj.TryGetPropertyValue("paid", out var pNode) && pNode is not null && pNode.GetValueKind() != JsonValueKind.Null
+                        ? GetLong(rdObj, "paid", -1)
+                        : -1;
+
+                    var plans = await reception.GetMembershipPlansAsync(ct).ConfigureAwait(false);
+                    var chosenPlan = (int.TryParse(tariffStr, out var tid) ? plans.FirstOrDefault(p => p.Id == tid) : null)
+                        ?? plans.FirstOrDefault();
+                    if (chosenPlan is null) return Bad("تعرفه‌ای یافت نشد.");
+
+                    var extraFeeIrr = hasInsurance ? 2_100_000L : 0L;
+                    var grossTotalIrr = chosenPlan.PriceIrr + extraFeeIrr;
+                    var pm = MapPaymentMethod(methodStr);
+                    long paidIrr;
+                    long discIrr;
+                    if (methodStr.Equals("deal", StringComparison.OrdinalIgnoreCase))
+                    {
+                        paidIrr = 0;
+                        discIrr = 0;
+                    }
+                    else
+                    {
+                        paidIrr = paidTomanObj >= 0 ? Math.Min(paidTomanObj * 10, grossTotalIrr) : grossTotalIrr;
+                        var rem = Math.Max(0, grossTotalIrr - paidIrr);
+                        discIrr = restStr.Equals("disc", StringComparison.OrdinalIgnoreCase) ? rem : 0;
+                    }
+
+                    await reception.AssignSubscriptionAsync(new AssignSubscriptionRequest(
+                        memberId,
+                        chosenPlan.Id,
+                        paidIrr,
+                        discIrr,
+                        pm,
+                        extraFeeIrr,
+                        hasInsurance ? "بیمه ورزشی ۱ ساله" : null), ct).ConfigureAwait(false);
+
+                    if (hasInsurance)
+                    {
+                        await reception.UpdateMemberInsuranceAsync(memberId, true, PersianDateHelper.TehranToday, ct).ConfigureAwait(false);
+                    }
+
+                    return Ok(new { ok = true, pay = 1, message = "تمدید اشتراک ثبت شد." });
+                }
+
                 if (action == "settle")
                 {
                     var file = await reception.GetMemberFileAsync(memberId, ct).ConfigureAwait(false);
@@ -623,9 +752,11 @@ public sealed class ClubOsAlphaWallApiRouter
             rssi = -48 - (b.Id - 1) * 3
         }).ToList();
 
+        var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var mappedMembers = members.Select(m =>
         {
             var parts = (m.FullName ?? string.Empty).Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
+            var endMs = m.SubscriptionEndDate.HasValue ? ToUnixMs(m.SubscriptionEndDate.Value) : nowMs;
             return new
             {
                 id = m.Id,
@@ -637,8 +768,12 @@ public sealed class ClubOsAlphaWallApiRouter
                 tariff = plans.FirstOrDefault()?.Id.ToString() ?? "daily",
                 total = Math.Max(m.RemainingSessions, 12),
                 used = 0,
-                end = m.SubscriptionEndDate.HasValue ? ToUnixMs(m.SubscriptionEndDate.Value) : DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                start = endMs - 30L * 86_400_000L,
+                joined = endMs - 30L * 86_400_000L,
+                end = endMs,
                 debt = m.DebtAmountIrr / 10,
+                disc = 0L,
+                sub = $"S-{m.Id}",
                 ins = m.HasInsurance && m.InsuranceStartDate.HasValue
                     ? ToUnixMs(m.InsuranceStartDate.Value.AddYears(1))
                     : (long?)null,
@@ -673,8 +808,12 @@ public sealed class ClubOsAlphaWallApiRouter
                     tariff = plans.FirstOrDefault()?.Id.ToString() ?? "daily",
                     total = 12,
                     used = 0,
-                    end = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                    start = nowMs - 30L * 86_400_000L,
+                    joined = nowMs - 30L * 86_400_000L,
+                    end = nowMs,
                     debt = 0L,
+                    disc = 0L,
+                    sub = $"S-{m.Id}",
                     ins = (long?)null,
                     vip = (int?)null,
                     fingers = new[] { false, false, false },
@@ -707,7 +846,7 @@ public sealed class ClubOsAlphaWallApiRouter
             set = new
             {
                 club = brandProfile.ClubName,
-                insurance = 150000,
+                insurance = 210000,
                 lockSec = brandProfile.DefaultLockerOpenSeconds,
                 lateHours = brandProfile.OverdueLockerAlertHours,
                 friClosed = true,
@@ -729,7 +868,14 @@ public sealed class ClubOsAlphaWallApiRouter
             {
                 id = (int)j.Id,
                 ts = ToUnixMs(j.CreatedAtUtc),
-                op = j.Action.ToString().ToLowerInvariant(),
+                op = j.Action switch
+                {
+                    DeviceSyncAction.Enroll => "finger",
+                    DeviceSyncAction.RemoveUser => "del",
+                    DeviceSyncAction.CleanOrphanUsers => "purge",
+                    DeviceSyncAction.CopyUserBetweenDevices => "copy",
+                    _ => "push"
+                },
                 who = j.MemberId.HasValue ? $"عضو #{j.MemberId}" : "عملیات گروهی",
                 dev = $"دستگاه #{j.DeviceId}",
                 st = j.Status == DeviceSyncStatus.Success ? "ok" : (j.Status == DeviceSyncStatus.Failed ? "err" : "wait"),
@@ -750,7 +896,12 @@ public sealed class ClubOsAlphaWallApiRouter
             app = new { ver = ClubOsMcpEngine.ServerVersion, commit = "live", behind = 0, news = Array.Empty<object>() },
             ai = new
             {
-                provider = aiSettings.Provider.ToString().ToLowerInvariant(),
+                provider = aiSettings.Provider switch
+                {
+                    AiProviderKind.GoogleGemini => "gemini",
+                    AiProviderKind.OpenAiCompatible => "custom",
+                    _ => "offline"
+                },
                 model = aiSettings.ModelName ?? "",
                 mask = aiSettings.HasSavedApiKey ? "••••••••" : ""
             }

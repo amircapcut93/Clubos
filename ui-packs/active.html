@@ -281,33 +281,42 @@ button.fig:hover{background:var(--fill)}
 .page .fig>b{font-size:33px}
 .wallbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .wallbar .seg button{padding:0 9px}
-.wall{--dh:clamp(62px,calc((100dvh - 364px)/6),104px);display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-.cab{position:relative;padding:0 8px 8px;border-radius:9px;box-shadow:inset 0 1px 0 rgb(255 255 255/.2),inset 0 -2px 0 rgb(0 0 0/.24)}
-.cab>header{display:flex;align-items:center;gap:9px;height:30px;padding:0 3px;font-size:12.5px;color:var(--on-paint-2)}
+.wall{--dh:clamp(88px,calc((100dvh - 300px)/5),118px);display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.cab{position:relative;padding:0 10px 10px;border-radius:10px;box-shadow:inset 0 1px 0 rgb(255 255 255/.2),inset 0 -2px 0 rgb(0 0 0/.24)}
+.cab>header{display:flex;align-items:center;gap:9px;height:32px;padding:0 3px;font-size:12.5px;color:var(--on-paint-2)}
 .cab>header b{font-weight:700;color:var(--on-paint)}
 .led{width:8px;height:8px;border-radius:50%;background:oklch(.83 .19 150);box-shadow:0 0 0 2px rgb(0 0 0/.28)}
 .is-down .led{background:oklch(.68 .21 27)}
-.doors{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}
-.door{position:relative;height:var(--dh);border-radius:4px;background:var(--hole);perspective:360px;transition:opacity .2s}
-.leaf{position:absolute;inset:0;display:flex;flex-direction:column;align-items:flex-start;padding:6px 7px 4px;border-radius:4px;overflow:hidden;background:var(--c);color:var(--k);box-shadow:inset 0 1px 0 rgb(255 255 255/.34),inset 0 -1.5px 0 rgb(0 0 0/.17);transform-origin:100% 50%;transition:transform .5s var(--ease),filter .15s}
-.leaf::before{content:"";position:absolute;top:9px;inset-inline-end:8px;width:15px;height:9.5px;background:repeating-linear-gradient(currentColor 0 1.5px,transparent 1.5px 4px);opacity:.34}
-.leaf>b{font:700 clamp(21px,calc(var(--dh)*.33),32px)/1 var(--display)}
-.leaf .who{max-width:100%;margin-top:auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;font-weight:600;line-height:1.45}
-.leaf .el{font-size:11.5px;line-height:1.3}
+.doors{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
+.door{position:relative;height:var(--dh);border-radius:6px;background:var(--hole);perspective:360px;transition:opacity .2s;cursor:pointer;user-select:none}
+.leaf{position:absolute;inset:0;display:flex;flex-direction:column;align-items:flex-start;padding:12px 10px 7px;border-radius:6px;overflow:hidden;background:var(--c);color:var(--k);box-shadow:inset 0 1px 0 rgb(255 255 255/.34),inset 0 -1.5px 0 rgb(0 0 0/.17);transform-origin:100% 50%;transition:transform .5s var(--ease),filter .15s}
+.leaf::before{display:none}
+.leaf>b{font:700 clamp(24px,calc(var(--dh)*.33),33px)/1.18 var(--display);margin-top:0}
+.leaf .who{max-width:100%;margin-top:auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px;font-weight:600;line-height:1.45}
+.leaf .el{font-size:12px;line-height:1.3}
 .leaf>b+.el{margin-top:auto}
+.d-qact{position:absolute;top:6px;inset-inline-end:6px;z-index:2;display:grid;place-items:center;width:26px;height:26px;border:0;border-radius:6px;background:rgb(0 0 0/.14);color:currentColor;cursor:pointer;opacity:.86;transition:background .15s,opacity .15s,transform .12s}
+.d-qact .i{width:15px;height:15px}
+.d-qact:hover{opacity:1;background:rgb(0 0 0/.28);transform:scale(1.06)}
+.d-qact.q-out:hover{background:oklch(.56 .20 26);color:#fff}
+.d-qact.q-on:hover{background:oklch(.52 .14 152);color:#fff}
+.d-qact.q-off:hover{background:rgb(0 0 0/.32)}
 .door:hover .leaf{filter:brightness(1.07)}
 .door.sel{outline:2.5px solid var(--on-paint);outline-offset:1.5px}
 .door:focus-visible{outline:3px solid var(--on-paint);outline-offset:1.5px}
 .door.dim{opacity:.17}
-.door.own .leaf::before{width:11px;height:11px;border-radius:50%;border:3.5px solid var(--vip);background:none;opacity:1}
+.door.own .leaf{box-shadow:inset 0 0 0 2px var(--vip),inset 0 -1.5px 0 rgb(0 0 0/.17)}
 .c-off .leaf{background:repeating-linear-gradient(135deg,var(--c) 0 6px,color-mix(in oklab,var(--c) 86%,#000) 6px 12px)}
 .is-open .leaf{transform:rotateY(56deg)}
 .is-down .leaf{filter:grayscale(1);opacity:.45}
 .cab-x{position:absolute;inset:auto 8px 8px;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;border-radius:6px;background:var(--surface);color:var(--ink);font-size:13px;font-weight:600}
-.dense .wall{--dh:38px;grid-template-columns:repeat(3,minmax(0,1fr))}
+.dense .wall{--dh:46px;grid-template-columns:repeat(3,minmax(0,1fr))}
+.dense .doors{grid-template-columns:repeat(6,minmax(0,1fr));gap:4px}
 .dense .door .leaf{align-items:center;justify-content:center;padding:2px 0 0}
 .dense .door .who,.dense .door .el,.dense .door .leaf::before{display:none}
 .dense .door .leaf>b{font-size:19px}
+.dense .door .d-qact{width:20px;height:20px;top:3px;inset-inline-end:3px;border-radius:4px}
+.dense .door .d-qact .i{width:12px;height:12px}
 
 .insp,.feed{padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
 .insp-t{display:grid;grid-template-columns:86px minmax(0,1fr);gap:14px;align-items:center}
@@ -608,7 +617,7 @@ button.fig:hover{background:var(--fill)}
   .figures{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 18px}
   .fig>b,.page .fig>b{font-size:32px}
   .page .figures{grid-template-columns:minmax(0,1fr)}
-  .wall,.dense .wall{grid-template-columns:minmax(0,1fr);--dh:46px}
+  .wall,.dense .wall{grid-template-columns:minmax(0,1fr);--dh:74px}
   .door .leaf{align-items:center;justify-content:center;padding:2px 0 0}
   .door .who,.door .el,.door .leaf::before{display:none}
   .desk-side,.join-s,.asks,.g3{grid-template-columns:minmax(0,1fr)}
@@ -1247,7 +1256,8 @@ function stats(){
   return{c,used:c.busy+c.late,inside:inside().length,today:today.length,last:today[today.length-1],active:ms.active+ms.near,near:ms.near,expired:ms.expired};
 }
 const matchMember=(m,q,any)=>{
-  if(/^\d+$/.test(q))return(any||q.length>2)&&(String(m.id).startsWith(q)||m.phone.includes(q)||m.nid.startsWith(q));
+  if(!m)return false;
+  if(/^\d+$/.test(q))return(any||q.length>2)&&(String(m.id).startsWith(q)||(m.phone||'').includes(q)||(m.nid||'').startsWith(q));
   const n=norm(full(m));return q.split(' ').every(t=>n.includes(t));
 };
 function access(m){
@@ -1293,7 +1303,7 @@ const OPS={
     if(L.visit||L.off)throw Error(`کمد ${fa(l)} آزاد نیست`);
     if(L.vip&&L.vip!==m)throw Error(`کمد ${fa(l)} برای ${full(M(L.vip))} رزرو است`);
     if(!bd(l).online)throw Error(`برد ${fa(bno(l))} قطع است؛ کمد دیگری انتخاب کنید`);
-    const v={id:db.visits.length+1,m,l,in:now(),out:null};db.visits.push(v);L.visit=v.id;p.used++;
+    const v={id:p._srvId||(db.visits.length+1),m,l,in:now(),out:null};db.visits.push(v);L.visit=v.id;p.used++;
     hwlog('ok','ترمینال ورودی',`${full(p)} وارد شد، کمد ${fa(l)}`);
     return{msg:`ورود ${full(p)} روی کمد ${fa(l)} ثبت شد`,after:()=>swing(l)}}},
   'visit.deny':{undo:false,run({m,why}){db.denies.unshift({m,ts:now(),why});hwlog('warn','ترمینال ورودی',`ورود ${full(M(m))} رد شد`);return{}}},
@@ -1344,7 +1354,7 @@ const OPS={
   'pkg.del':{run({id}){const i=db.packages.findIndex(p=>p.id===id),t=db.packages[i].title;db.packages.splice(i,1);return{msg:`پکیج «${t}» حذف شد`}}},
   'slot.add':{run(s){db.slots.push({id:Math.max(0,...db.slots.map(x=>x.id))+1,day:+s.day,start:s.start,end:s.end,title:s.title,g:s.g});return{msg:`سانس «${s.title}» برای ${SAT[+s.day]} اضافه شد`}}},
   'slot.del':{run({id}){const i=db.slots.findIndex(s=>s.id===id),x=db.slots[i];db.slots.splice(i,1);return{msg:`سانس «${x.title}» ${SAT[x.day]} حذف شد`}}},
-  'backup.make':{undo:false,run({sum:s,mb,path}){db.backups.unshift({id:db.backups[0].id+1,ts:now(),mb,sum:s,ok:true,copy:!!path});return{msg:'بکاپ گرفته و امضای آن تایید شد'}}},
+  'backup.make':{undo:false,run({sum:s,mb,path}){db.backups.unshift({id:(db.backups[0]?db.backups[0].id:0)+1,ts:now(),mb,sum:s,ok:true,copy:!!path});return{msg:'بکاپ گرفته و امضای آن تایید شد'}}},
   'backup.verify':{undo:false,run({id}){const b=db.backups.find(x=>x.id===id);b.ok=true;return{msg:`بکاپ ${dMid(b.ts)} سالم است`}}},
   'app.update':{undo:false,run(){const n=db.app.news[0];db.app={ver:'2.7.0',commit:n[0],behind:0,news:[]};return{msg:'برنامه به نسخه ۲٫۷٫۰ رسید'}}},
   'ai.save':{undo:false,run({provider,model,mask}){db.ai={provider,model,mask};return{msg:'سرویس دستیار تنظیم شد'}}},
@@ -1354,13 +1364,18 @@ const FINGER=['شست راست','اشاره راست','اشاره چپ'];
 const undoStack=[];
 async function run(name,p={},o={}){
   const op=OPS[name];
-  if(Core.live){try{await Core.send(name,p)}catch(e){toast(e.message,'err');return null}}
+  if(Core.live){
+    let res;
+    try{res=await Core.send(name,p)}catch(e){toast(e.message,'err');return null}
+    if(name==='visit.in'&&res&&res.id)p=Object.assign({},p,{_srvId:res.id});
+  }
   const snap=op.undo===false?null:structuredClone(db);let r;
   try{r=op.run(p)||{}}catch(e){if(snap)db=snap;console.warn('[ClubOS] '+name,e);toast(e.message,'err');refresh();return null}
   if(snap){undoStack.push({label:r.msg||name,snap});if(undoStack.length>25)undoStack.shift()}
   refresh();
   if(r.msg&&!o.quiet)toast(r.msg,r.kind||'ok',!!snap);
   if(r.after)r.after();
+  if(Core.live)Core.pull().then(ch=>{if(ch)refresh()}).catch(()=>{});
   return r;
 }
 async function undo(){
@@ -1390,8 +1405,8 @@ const dayCash=d=>{const p=dayPays(d),by=byMethod(p),refunds=sum(db.refunds.filte
 const mixCalc=({base,pos,disc,tax})=>{const b=base||0,off=Math.round(b*disc/100),t=Math.round((b-off)*tax/100),final=b-off+t,a=Math.round(final*pos/100/1000)*1000;return{off,tax:t,final,pos:Math.min(a,final),cash:final-Math.min(a,final)}};
 const hist=m=>{
   let s=m.id*7919;const r=()=>{s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
-  const odd=r()<.5?1:0,h=m.g==='m'?(r()<.25?6.8:16.5+r()*4):8.8+r()*4,o=[],d0=sod(now());
-  for(let d=69;d>0;d--){const a=sod(d0-d*DAY+12*HOUR),w=sat(a),go=r(),j=r(),k=r();if(a<sod(m.joined)||a>m.end||w===6)continue;if(go<(w%2===odd?.74:.1))o.push({ts:a+h*HOUR+Math.round(j*50-20)*MIN,stay:Math.round(55+k*55)})}
+  const odd=r()<.5?1:0,h=m.g==='m'?(r()<.25?6.8:16.5+r()*4):8.8+r()*4,o=[],d0=sod(now()),joined=m.joined||(now()-30*DAY);
+  for(let d=69;d>0;d--){const a=sod(d0-d*DAY+12*HOUR),w=sat(a),go=r(),j=r(),k=r();if(a<sod(joined)||a>m.end||w===6)continue;if(go<(w%2===odd?.74:.1))o.push({ts:a+h*HOUR+Math.round(j*50-20)*MIN,stay:Math.round(55+k*55)})}
   return o;
 };
 </script>
@@ -1454,9 +1469,9 @@ function cmdRow(it,i){
   let n,t,s='',a;
   if(it.k==='do'){n=ic(it.c.i);t=it.c.t;a=b('اجرا','main','Enter',1)}
   else if(it.k==='locker'){
-    const L=lk(it.no),st=lstate(L),m=L.visit?M(V(L.visit).m):L.vip?M(L.vip):null;
-    n=plate(it.no,st);t=`کمد ${fa(it.no)}`;s=STT[st]+(m?`، ${esc(full(m))}`:'')+(L.visit?`، ${durL(now()-V(L.visit).in)}`:L.note?`، ${esc(L.note)}`:'');
-    a=tag(STT[st],st)+(L.visit?b('باز کردن','main','Enter',1)+b('خروج','out','Shift Enter')+b('پرونده','file','Ctrl Enter'):L.off?'':b('ثبت ورود','main','Enter',1));
+    const L=lk(it.no),st=lstate(L),v=L.visit?V(L.visit):null,m=v?M(v.m):L.vip?M(L.vip):null;
+    n=plate(it.no,st);t=`کمد ${fa(it.no)}`;s=STT[st]+(m?`، ${esc(full(m))}`:'')+(v?`، ${durL(now()-v.in)}`:L.note?`، ${esc(L.note)}`:'');
+    a=tag(STT[st],st)+(v?b('باز کردن','main','Enter',1)+b('خروج','out','Shift Enter')+b('پرونده','file','Ctrl Enter'):L.off?'':b('ثبت ورود','main','Enter',1));
   }else{
     const m=it.m,[st,c]=MST[mst(m)];
     n=it.v?plate(it.v.l,isLate(it.v)?'late':'busy'):`<span>${fa(m.id)}</span>`;t=esc(full(m));s=`${fa(m.phone)}، ${plan(m.tariff).name}، ${fa(left(m))} جلسه مانده`;
@@ -1487,7 +1502,7 @@ function cmdRun(it,mode){
   if(!it)return;
   if(it.k==='do'){cmdClose();return it.c.f()}
   if(it.k==='locker'){
-    const no=it.no,L=lk(no),id=L.visit?V(L.visit).m:L.vip;
+    const no=it.no,L=lk(no),v=L.visit?V(L.visit):null,id=v?v.m:L.vip;
     if(mode==='out'){if(!L.visit)return toast(`کمد ${fa(no)} خالی است`,'err');cmdClose();return run('visit.out',{v:L.visit})}
     if(mode==='file'){if(!id)return toast(`کمد ${fa(no)} دست کسی نیست`,'err');cmdClose();return openFile(id)}
     if(!L.visit&&!L.off)return L.vip?(cmdClose(),checkIn(L.vip,no)):cmdAssign(no);
@@ -1689,7 +1704,10 @@ function door(L){
   const st=lstate(L),v=L.visit?V(L.visit):null,m=v?M(v.m):L.vip?M(L.vip):null,f=ui.wall.filter,on=ui.wall.sel===L.no,el=v?now()-v.in:0;
   const hit=f==='all'||f===st||f==='busy'&&st==='late';
   const label=`کمد ${fa(L.no)}، ${STT[st]}${m?'، '+full(m):''}${v?'، '+durL(el):''}`;
-  return`<button type="button" class="door c-${st}${v&&L.vip?' own':''}${hit?'':' dim'}${on?' sel':''}${ui.open.has(L.no)?' is-open':''}" data-act="door" data-no="${L.no}" data-ctx="locker:${L.no}" tabindex="${on?0:-1}" aria-pressed="${on}" aria-label="${esc(label)}" title="${esc(label)}"><span class="leaf"><b>${fa(L.no)}</b>${m?`<span class="who">${esc(m.last)}</span>`:''}${v?`<span class="el" data-since="${v.in}">${durS(el)}</span>`:st==='vip'?'<span class="el">VIP</span>':st==='off'?'<span class="el">غیرفعال</span>':''}</span></button>`;
+  const qa=v?`<button type="button" class="d-qact q-out" data-act="door-out" data-v="${v.id}" data-no="${L.no}" title="تخلیه کمد ${fa(L.no)}" aria-label="تخلیه کمد ${fa(L.no)}">${ic('out')}</button>`
+    :st==='off'?`<button type="button" class="d-qact q-on" data-act="door-on" data-no="${L.no}" title="فعال کردن کمد ${fa(L.no)}" aria-label="فعال کردن کمد ${fa(L.no)}">${ic('power')}</button>`
+    :`<button type="button" class="d-qact q-off" data-act="door-off" data-no="${L.no}" title="غیرفعال کردن کمد ${fa(L.no)}" aria-label="غیرفعال کردن کمد ${fa(L.no)}">${ic('ban')}</button>`;
+  return`<div role="button" class="door c-${st}${v&&L.vip?' own':''}${hit?'':' dim'}${on?' sel':''}${ui.open.has(L.no)?' is-open':''}" data-act="door" data-no="${L.no}" data-ctx="locker:${L.no}" tabindex="${on?0:-1}" aria-pressed="${on}" aria-label="${esc(label)}" title="${esc(label)}"><span class="leaf">${qa}<b>${fa(L.no)}</b>${m?`<span class="who">${esc(m.last||m.first||full(m))}</span>`:''}${v?`<span class="el" data-since="${v.in}">${durS(el)}</span>`:st==='vip'?'<span class="el">VIP</span>':st==='off'?'<span class="el">غیرفعال</span>':''}</span></div>`;
 }
 PARTS.wall=()=>`<div class="${ui.wall.dense?'dense':''}"><div class="wall">${db.boards.map(b=>{
   const bl=bmeta(b.id),ls=db.lockers.slice(bl.start-1,bl.end),u=ls.filter(L=>L.visit).length;
@@ -1732,7 +1750,7 @@ PARTS.feed=()=>`<div class="feed"><header><h2>تازه‌ترین ترددها</
   <ol>${events(Math.max(3,Math.min(9,Math.floor((innerHeight-560)/54)))).map(e=>{const m=M(e.m),mid=m?m.id:e.m;return`<li data-ctx="member:${mid}">${e.k==='no'?`<span class="no">${ic('ban')}</span>`:plate(e.l,e.k==='in'?'busy':'free')}<div><b>${esc(full(m))}</b><small>${e.k==='in'?'وارد شد':e.k==='out'?'خارج شد':'رد شد: '+esc(e.why)}</small></div><time>${tm(e.ts)}</time></li>`}).join('')}</ol>
   <footer><span>آزمایش پنجره ورود</span>${btn('مجاز','sim',{k:'sm',d:{v:'ok'}})}${btn('منقضی','sim',{k:'sm',d:{v:'no'}})}</footer></div>`;
 
-PARTS['late-list']=()=>`<ul class="pickl" data-keep>${lateVisits().map(v=>{const m=M(v.m);return`<li><label><input type="checkbox" data-act="late-tick" data-v="${v.id}"${ui.lateSel.has(v.id)?' checked':''}>${plate(v.l,'late')}<span><b>${esc(full(m))}</b><br><small>ورود ${tm(v.in)}، ${fa(m.phone)}</small></span><span>${durL(now()-v.in)}</span></label></li>`}).join('')}</ul>`;
+PARTS['late-list']=()=>`<ul class="pickl" data-keep>${lateVisits().map(v=>{const m=M(v.m);return`<li><label><input type="checkbox" data-act="late-tick" data-v="${v.id}"${ui.lateSel.has(v.id)?' checked':''}>${plate(v.l,'late')}<span><b>${esc(full(m))}</b><br><small>ورود ${tm(v.in)}، ${m?fa(m.phone):''}</small></span><span>${durL(now()-v.in)}</span></label></li>`}).join('')}</ul>`;
 PARTS['late-foot']=()=>{const n=ui.lateSel.size,all=lateVisits().length;return btn(n?`آزادسازی ${fa(n)} کمد`:'کمدی انتخاب نشده','late-go',{k:'pri',i:'out',off:!n})+btn(n===all?'برداشتن همه':'انتخاب همه','late-all',{k:'quiet'})+'<span class="grow"></span>'+btn('انصراف','dlg-x',{k:'quiet'})};
 const lateVisits=()=>db.visits.filter(isLate);
 function lateDlg(){
@@ -1752,6 +1770,9 @@ function simulate(ok){
 }
 Object.assign(ACTS,{
   door:d=>selectDoor(+d.no,true),
+  'door-out':(d,t,ev)=>{if(ev)ev.stopPropagation();run('visit.out',{v:+d.v})},
+  'door-on':(d,t,ev)=>{if(ev)ev.stopPropagation();run('locker.on',{no:+d.no})},
+  'door-off':(d,t,ev)=>{if(ev)ev.stopPropagation();run('locker.off',{no:+d.no,note:''})},
   open:d=>run('locker.open',{no:+d.no}),
   out:d=>run('visit.out',{v:+d.v}),
   assign:d=>{const L=lk(+d.no);L.vip?checkIn(L.vip,L.no):cmdAssign(L.no)},
@@ -1769,7 +1790,7 @@ Object.assign(ACTS,{
   'late-go':()=>{const list=[...ui.lateSel];closeDlg();run('visit.outMany',{list})}
 });
 MENUS.locker=no=>{
-  const L=lk(no),id=L.visit?V(L.visit).m:L.vip;
+  const L=lk(no),v=L.visit?V(L.visit):null,id=v?v.m:L.vip;
   return[`کمد ${fa(no)}، ${STT[lstate(L)]}`,[
     {t:'باز کردن قفل',i:'unlock',off:L.off,f:()=>run('locker.open',{no})},
     !L.visit&&!L.off&&{t:L.vip?`ثبت ورود ${esc(full(M(L.vip)))}`:'ثبت ورود روی این کمد',i:'in',f:()=>L.vip?checkIn(L.vip,no):cmdAssign(no)},
@@ -1847,7 +1868,7 @@ PARTS['members-table']=()=>{
   if(!r.length)return empty('عضوی پیدا نشد','بخشی از نام خانوادگی یا چهار رقم آخر موبایل را امتحان کنید.',btn('ثبت عضو جدید','go',{i:'userplus',d:{r:'join'}}));
   return`<div class="tw fit"><table class="tbl"><thead><tr>${h('id','شماره')}${h('name','نام و نام خانوادگی')}${h('plan','رشته')}${h('left','جلسه مانده')}${h('end','انقضا')}${h('debt','بدهی')}${h('ins','بیمه تا')}${h('st','وضعیت')}<th scope="col"><span class="sr">عملیات</span></th></tr></thead><tbody>${r.slice(p*size,(p+1)*size).map(m=>{
     const[t,c]=MST[mst(m)],v=here.get(m.id);
-    return`<tr data-ctx="member:${m.id}" data-dbl="${m.id}"><td>${fa(m.id)}</td><td><button type="button" class="link" data-act="file" data-id="${m.id}">${esc(full(m))}</button></td><td>${esc(plan(m.tariff).name)}</td><td>${fa(left(m))} از ${fa(m.total)}<i class="mini" style="--p:${Math.round(left(m)/m.total*100)}%"></i></td><td>${dShort(m.end)}</td><td>${m.debt?`<span class="neg">${num(m.debt)}</span>`:'<span class="mut">ندارد</span>'}</td><td>${insOk(m)?dShort(m.ins):'<span class="mut">ندارد</span>'}</td><td>${tag(t,c)}</td><td><div class="acts">${v?btn(`کمد ${fa(v.l)}`,'open',{i:'unlock',k:'sm',d:{no:v.l},title:`باز کردن قفل کمد ${fa(v.l)}`}):btn('ثبت ورود','checkin',{i:'in',k:'sm',d:{id:m.id}})}${btn('تمدید','file',{i:'cash',k:'sm',d:{id:m.id,tab:'fee'}})}</div></td></tr>`}).join('')}</tbody></table></div>${pager('members',r.length,size)}`;
+    return`<tr data-ctx="member:${m.id}" data-dbl="${m.id}"><td>${fa(m.id)}</td><td><button type="button" class="link" data-act="file" data-id="${m.id}">${esc(full(m))}</button></td><td>${esc(plan(m.tariff).name)}</td><td>${fa(left(m))} از ${fa(m.total)}<i class="mini" style="--p:${m.total?Math.round(left(m)/m.total*100):0}%"></i></td><td>${dShort(m.end)}</td><td>${m.debt?`<span class="neg">${num(m.debt)}</span>`:'<span class="mut">ندارد</span>'}</td><td>${insOk(m)?dShort(m.ins):'<span class="mut">ندارد</span>'}</td><td>${tag(t,c)}</td><td><div class="acts">${v?btn(`کمد ${fa(v.l)}`,'open',{i:'unlock',k:'sm',d:{no:v.l},title:`باز کردن قفل کمد ${fa(v.l)}`}):btn('ثبت ورود','checkin',{i:'in',k:'sm',d:{id:m.id}})}${btn('تمدید','file',{i:'cash',k:'sm',d:{id:m.id,tab:'fee'}})}</div></td></tr>`}).join('')}</tbody></table></div>${pager('members',r.length,size)}`;
 };
 ACTS['members-xls']=()=>xlsx('اعضای باشگاه',['شماره عضویت','نام','نام خانوادگی','جنسیت','موبایل','کد ملی','رشته','کل جلسات','جلسه مانده','شروع','انقضا','بدهی (تومان)','تخفیف (تومان)','بیمه تا','وضعیت'],memberRows().map(m=>[m.id,m.first,m.last,m.g==='m'?'آقا':'خانم',m.phone,m.nid,plan(m.tariff).name,m.total,left(m),dShort(m.start),dShort(m.end),m.debt,m.disc,insOk(m)?dShort(m.ins):'',MST[mst(m)][0]]));
 MENUS.member=id=>{const m=M(id),v=openVisit(id);return[`${esc(full(m))}، ${fa(id)}`,[
@@ -1855,15 +1876,15 @@ MENUS.member=id=>{const m=M(id),v=openVisit(id);return[`${esc(full(m))}، ${fa(i
   v?{t:`باز کردن کمد ${fa(v.l)}`,i:'unlock',f:()=>run('locker.open',{no:v.l})}:{t:'ثبت ورود',i:'in',f:()=>checkIn(id)},
   v&&{t:'ثبت خروج و آزادسازی',i:'out',f:()=>run('visit.out',{v:v.id})},'-',
   {t:'تمدید شهریه',i:'cash',f:()=>openFile(id,'fee')},
-  {t:'یک روز مهلت اضطراری',i:'clock',off:m.cancelled,f:()=>run('member.grace',{m:id})},
-  {t:'کپی شماره موبایل',i:'copy',f:()=>ACTS.copy({v:m.phone,t:'شماره موبایل کپی شد'})}]]};
+  {t:'یک روز مهلت اضطراری',i:'clock',off:!m||m.cancelled,f:()=>run('member.grace',{m:id})},
+  {t:'کپی شماره موبایل',i:'copy',f:()=>ACTS.copy({v:m?m.phone:'',t:'شماره موبایل کپی شد'})}]]};
 document.addEventListener('dblclick',ev=>{const t=ev.target.closest('[data-dbl]');if(t&&!ev.target.closest('button,a,input'))openFile(+t.dataset.dbl)});
 
 /* ---------- پرونده کشویی ---------- */
 function openFile(id,tab){
   const m=M(id);if(!m)return;
   closePop();closeDlg();if(!layer.file)layer.backFile=document.activeElement;layer.file=true;
-  const t=plans().some(p=>p.id===m.tariff)?m.tariff:db.tariffs[0].id;
+  const t=plans().some(p=>p.id===m.tariff)?m.tariff:(db.tariffs[0]||{id:'daily'}).id;
   ui.file={id,tab:tab||'status',d:newPlan(t),settle:'pos',vip:''};
   const el=$('#drawer');el.hidden=false;syncLayers();paint('file');el.scrollTop=0;
   const x=$('.file-h .btn.ico',el);if(x)x.focus({preventScroll:true});
@@ -1894,9 +1915,9 @@ PARTS['file-status']=()=>{
     <div><dt>بدهی</dt><dd>${m.debt?`<span style="color:var(--late-t)">${toman(m.debt)}</span>`:'ندارد'}</dd></div>
     <div><dt>آخرین تخفیف</dt><dd>${m.disc?toman(m.disc):'ندارد'}</dd></div>
     <div><dt>کد ملی</dt><dd>${m.nid?fa(m.nid):'ثبت نشده'}</dd></div>
-    <div><dt>عضویت از</dt><dd>${dMid(m.joined)}</dd></div>
-    <div><dt>شناسه اشتراک</dt><dd><button type="button" class="link code" data-act="copy" data-v="${m.sub}" data-t="شناسه اشتراک کپی شد">${m.sub}</button></dd></div></dl>
-    <div class="row mid">${btn('<bdi dir="ltr">+۱</bdi> روز مهلت اضطراری','grace',{i:'clock',d:{id:m.id},off:m.cancelled})}${btn('تمدید شهریه','file-tab',{i:'cash',d:{v:'fee'}})}${m.cancelled?'':btn('استرداد اشتراک','file-refund',{i:'undo',k:'quiet',d:{id:m.sub}})}</div></section>
+    <div><dt>عضویت از</dt><dd>${m.joined?dMid(m.joined):'—'}</dd></div>
+    <div><dt>شناسه اشتراک</dt><dd>${m.sub?`<button type="button" class="link code" data-act="copy" data-v="${m.sub}" data-t="شناسه اشتراک کپی شد">${m.sub}</button>`:'—'}</dd></div></dl>
+    <div class="row mid">${btn('<bdi dir="ltr">+۱</bdi> روز مهلت اضطراری','grace',{i:'clock',d:{id:m.id},off:m.cancelled})}${btn('تمدید شهریه','file-tab',{i:'cash',d:{v:'fee'}})}${m.cancelled||!m.sub?'':btn('استرداد اشتراک','file-refund',{i:'undo',k:'quiet',d:{id:m.sub}})}</div></section>
   ${m.debt?`<section><h3>تسویه بدهی</h3><div class="row mid">${segs('file.settle',[['pos','کارت‌خوان'],['cash','نقد'],['c2c','کارت‌به‌کارت']],'file-status','روش تسویه')}${btn(`دریافت ${toman(m.debt)}`,'settle',{k:'pri',d:{id:m.id}})}</div></section>`:''}
   <section><h3>بیمه ورزشی یک‌ساله</h3>${swAct(ok?`فعال تا ${dMid(m.ins)}`:'غیرفعال','ins',ok,{d:{id:m.id},sub:ok?`${fa(Math.ceil((m.ins-now())/DAY))} روز مانده`:'روشن کردن کلید، بیمه را از امروز ۳۶۵ روز فعال می‌کند. مبلغش در صندوق ثبت نمی‌شود؛ برای ثبت مبلغ از زبانه شهریه استفاده کنید.'})}</section>
   <section><h3>پیام یادآوری</h3><p class="note">${esc(msg)}</p><div>${btn('کپی متن پیامک','copy',{i:'copy',d:{v:msg,t:'متن پیامک کپی شد'}})}</div></section>`;
@@ -1936,7 +1957,7 @@ PARTS['file-habit']=()=>{
   const cnt=(a,b)=>all.filter(t=>t>now()-a*DAY&&t<=now()-b*DAY).length,recent=cnt(21,0)/3,before=cnt(63,21)/6,hours={},wds={};
   all.forEach(t=>{const x=new Date(t).getHours();hours[x]=(hours[x]||0)+1;wds[sat(t)]=(wds[sat(t)]||0)+1});
   const top=o=>+Object.keys(o).sort((a,b)=>o[b]-o[a])[0],wk=d0-sat(now())*DAY;
-  const grid=SAT.map((w,r)=>`<span>${w}</span>`+Array.from({length:10},(_,c)=>{const t=sod(wk-(9-c)*7*DAY+r*DAY+12*HOUR);return`<i class="${days.has(t)?'on':t>d0||t<sod(m.joined)?'na':''}" title="${dMid(t)}${days.has(t)?'، حاضر':''}"></i>`}).join('')).join('');
+  const grid=SAT.map((w,r)=>`<span>${w}</span>`+Array.from({length:10},(_,c)=>{const t=sod(wk-(9-c)*7*DAY+r*DAY+12*HOUR),jn=m.joined||(now()-30*DAY);return`<i class="${days.has(t)?'on':t>d0||t<sod(jn)?'na':''}" title="${dMid(t)}${days.has(t)?'، حاضر':''}"></i>`}).join('')).join('');
   return`<section><dl class="kv"><div><dt>حضور در ۳۰ روز گذشته</dt><dd>${fa(cnt(30,0))} جلسه</dd></div><div><dt>میانگین ماندن</dt><dd>${h.length?durL(sum(h,x=>x.stay)/h.length*MIN):'هنوز ثبت نشده'}</dd></div><div><dt>ساعت و روز همیشگی</dt><dd>${SAT[top(wds)]}ها، حدود ${fa(top(hours))}</dd></div><div><dt>آخرین حضور</dt><dd>${agoD(all[all.length-1])}</dd></div></dl>
     ${before>=1&&recent<before*.6?`<p class="note c-vip"><b>حضورش کم شده است.</b> سه هفته اخیر هفته‌ای ${dec(recent)} جلسه آمده؛ قبلاً ${dec(before)} جلسه بود.</p>`:''}</section>
   <section><h3>ده هفته گذشته</h3><div class="att" role="img" aria-label="تقویم حضور ده هفته گذشته، ${fa(all.length)} حضور">${grid}</div></section>
@@ -1966,8 +1987,8 @@ async function enroll(key,slot){
 const rcLine=(t,v,c='')=>`<p class="${c}"><span>${t}</span><i></i><b>${v}</b></p>`;
 const rcLines=b=>rcLine(esc(b.t.name),num(b.base))+rcLine('بیمه یک‌ساله',b.ins?num(b.ins):'ندارد')+rcLine('جمع کل',num(b.total),'tot')+(b.deal?rcLine('توافقی با صاحب باشگاه',num(b.deal)):rcLine('پرداختی',num(b.paid)))+rcLine('تخفیف',b.disc?num(b.disc):'ندارد')+rcLine('بدهی',b.debt?num(b.debt):'ندارد',b.debt?'debt':'');
 ACTS.print=d=>{
-  const p=db.payments[+d.id-1],m=M(p.m),l=(a,b)=>`<p><span>${a}</span><b>${b}</b></p>`;
-  $('#print').innerHTML=`<h2>${esc(db.set.club)}</h2><p class="c">رسید ${KIND[p.kind]}، ${dShort(p.ts)} ساعت ${tm(p.ts)}</p>${l('عضو',esc(full(m)))}${l('شماره عضویت',fa(m.id))}${l('رشته',esc(plan(p.tariff).name))}${l('شهریه',num(p.base))}${p.ins?l('بیمه یک‌ساله',num(p.ins)):''}${p.disc?l('تخفیف',num(p.disc)):''}${p.deal?l('توافقی',num(p.deal)):l(`پرداختی، ${PAY[p.method][0]}`,toman(p.paid))}${p.debt?l('بدهی',toman(p.debt)):''}${l('اعتبار تا',dShort(m.end))}<p class="c">شماره رسید ${fa(p.id)}</p>`;
+  const p=db.payments.find(x=>x.id===+d.id)||db.payments[+d.id-1];if(!p)return;const m=M(p.m),l=(a,b)=>`<p><span>${a}</span><b>${b}</b></p>`;
+  $('#print').innerHTML=`<h2>${esc(db.set.club)}</h2><p class="c">رسید ${KIND[p.kind]}، ${dShort(p.ts)} ساعت ${tm(p.ts)}</p>${l('عضو',esc(full(m)))}${l('شماره عضویت',fa(m?m.id:p.m))}${l('رشته',esc(plan(p.tariff).name))}${l('شهریه',num(p.base))}${p.ins?l('بیمه یک‌ساله',num(p.ins)):''}${p.disc?l('تخفیف',num(p.disc)):''}${p.deal?l('توافقی',num(p.deal)):l(`پرداختی، ${PAY[p.method][0]}`,toman(p.paid))}${p.debt?l('بدهی',toman(p.debt)):''}${l('اعتبار تا',m?dShort(m.end):'—')}<p class="c">شماره رسید ${fa(p.id)}</p>`;
   window.print();
 };
 Object.assign(ACTS,{
@@ -1992,7 +2013,7 @@ Object.assign(ACTS,{
 /* ==========================================================================
    join: ثبت عضو جدید. پیش‌نویس تا ثبت نهایی حفظ می‌شود، حتی با رفتن به صفحه دیگر.
    ========================================================================== */
-const freshJoin=()=>Object.assign(newPlan(db.tariffs[0].id),{first:'',last:'',phone:'',nid:'',g:(curSlot()||{g:'m'}).g,ins:true,fingers:[false,false,false],err:{},tried:false,done:null});
+const freshJoin=()=>Object.assign(newPlan((db.tariffs[0]||{id:'daily'}).id),{first:'',last:'',phone:'',nid:'',g:(curSlot()||{g:'m'}).g,ins:true,fingers:[false,false,false],err:{},tried:false,done:null});
 PAGES.join={t:'ثبت عضو جدید',init(){if(!ui.join||ui.join.done)ui.join=freshJoin()},html:()=>`<div class="join">${part('join-main')}${part('join-side','join-s')}</div>`};
 PARTS['join-main']=()=>{
   const j=ui.join;
@@ -2125,7 +2146,7 @@ PARTS['fin-board']=()=>{
   return`<header><h2>بهره‌وری بردهای کمد</h2><p>درصد زمانی که کمدهای هر برد پر بوده‌اند (۱۶+۱۶+۱۲+۱۶+۱۶+۸).</p></header>${db.boards.map((x,i)=>{const bl=bmeta(x.id);return`<div class="meter"><b>برد ${fa(x.id)}، ${fa(bl.start)} تا ${fa(bl.end)}</b><span><i style="width:${u[i].toFixed(1)}%"></i></span><b>${pct(u[i])}</b></div>`}).join('')}`;
 };
 PARTS['fin-ins']=()=>{const l=db.members.filter(alive),y=l.filter(insOk).length,p=l.length?y/l.length*100:0;return`<header><h2>پوشش بیمه اعضا</h2></header><div class="row mid"><span class="huge">${pct(p)}</span><span>از ${num(l.length)} عضو فعال<br>بیمه ورزشی معتبر دارند</span></div><div class="prog" style="margin:14px 0 12px"><i style="--p:${p}%"></i></div>${btn(`${fa(l.length-y)} عضو فعال بدون بیمه`,'see',{i:'shield',d:{r:'members',f:'noins'}})}`};
-const payRow=p=>{const m=M(p.m);return[dShort(p.ts),tm(p.ts),m.id,full(m),m.phone,plan(p.tariff).name,KIND[p.kind],PAY[p.method][0],p.total,p.ins,p.paid,p.debt,p.disc,p.deal,p.sub]};
+const payRow=p=>{const m=M(p.m);return[dShort(p.ts),tm(p.ts),m?m.id:p.m,full(m),m?m.phone:'',plan(p.tariff).name,KIND[p.kind],PAY[p.method][0],p.total,p.ins,p.paid,p.debt,p.disc,p.deal,p.sub]};
 const PAY_HEAD=['تاریخ','ساعت','شماره عضویت','نام','موبایل','رشته','نوع ثبت','روش پرداخت','جمع کل (تومان)','بیمه','پرداختی','بدهی','تخفیف','توافقی','شناسه اشتراک'];
 ACTS['fin-xls']=()=>xlsx('گزارش مالی',PAY_HEAD,paysIn(...finRange()).map(payRow));
 
@@ -2152,7 +2173,7 @@ const dealRows=()=>paysIn(...finRange()).filter(p=>p.deal).sort((a,b)=>b.ts-a.ts
 PARTS['deal-bar']=()=>rangeBar('deal-bar deal-table')+`<span class="grow"></span>${btn('خروجی اکسل','deal-xls',{i:'down'})}`;
 PARTS['deal-table']=()=>{
   const r=dealRows();if(!r.length)return empty('در این بازه توافقی ثبت نشده','وقتی در ثبت‌نام یا تمدید «توافقی با صاحب باشگاه» انتخاب شود، اینجا می‌آید.');
-  return`<p style="margin-bottom:10px"><b>${toman(sum(r,p=>p.deal))}</b> از ${fa(r.length)} ثبت. این مبلغ در صندوق روز و دریافتی کل حساب نشده است.</p><div class="tw fit"><table class="tbl"><thead><tr><th scope="col">تاریخ</th><th scope="col">شماره</th><th scope="col">نام</th><th scope="col">رشته</th><th scope="col">نوع</th><th scope="col">مبلغ توافقی</th></tr></thead><tbody>${r.map(p=>{const m=M(p.m),mid=m?m.id:p.m;return`<tr data-dbl="${mid}" data-ctx="member:${mid}"><td>${dShort(p.ts)}</td><td>${fa(mid)}</td><td><button type="button" class="link" data-act="file" data-id="${m.id}">${esc(full(m))}</button></td><td>${esc(plan(p.tariff).name)}</td><td>${KIND[p.kind]}</td><td>${num(p.deal)}</td></tr>`}).join('')}</tbody></table></div>`;
+  return`<p style="margin-bottom:10px"><b>${toman(sum(r,p=>p.deal))}</b> از ${fa(r.length)} ثبت. این مبلغ در صندوق روز و دریافتی کل حساب نشده است.</p><div class="tw fit"><table class="tbl"><thead><tr><th scope="col">تاریخ</th><th scope="col">شماره</th><th scope="col">نام</th><th scope="col">رشته</th><th scope="col">نوع</th><th scope="col">مبلغ توافقی</th></tr></thead><tbody>${r.map(p=>{const m=M(p.m),mid=m?m.id:p.m;return`<tr data-dbl="${mid}" data-ctx="member:${mid}"><td>${dShort(p.ts)}</td><td>${fa(mid)}</td><td><button type="button" class="link" data-act="file" data-id="${mid}">${esc(full(m))}</button></td><td>${esc(plan(p.tariff).name)}</td><td>${KIND[p.kind]}</td><td>${num(p.deal)}</td></tr>`}).join('')}</tbody></table></div>`;
 };
 ACTS['deal-xls']=()=>xlsx('توافقی با صاحب باشگاه',['تاریخ','شماره عضویت','نام','رشته','نوع','مبلغ (تومان)'],dealRows().map(p=>[dShort(p.ts),p.m,full(M(p.m)),plan(p.tariff).name,KIND[p.kind],p.deal]));
 
@@ -2169,7 +2190,7 @@ PARTS['cash-mix']=()=>`<header><h2>پرداخت ترکیبی</h2><p>یک مبل�
   <div class="g2">${memberBtn('عضو','mix.m','cash-mix')}${inp('مبلغ پایه (تومان)','mix.base',{type:'money',ph:'۰',paint:'mix-out'})}${stepper('تخفیف، درصد','mix.disc',0,100,'mix-out','cash-mix')}${stepper('مالیات، درصد','mix.tax',0,30,'mix-out','cash-mix')}</div>
   <div class="fld"><label for="f-mix-pos">تقسیم کارت‌خوان و نقد</label><input type="range" class="range" id="f-mix-pos" data-bind="mix.pos" data-type="range" data-paint="mix-out" min="0" max="100" step="5" value="${ui.mix.pos}" style="--p:${ui.mix.pos}%"></div>${part('mix-out','stack')}</div>`;
 PARTS['mix-out']=()=>{const x=ui.mix,c=mixCalc(x);return`<dl class="kv note">${kvRow(`کارت‌خوان، ${pct(x.pos)}`,toman(c.pos))}${kvRow(`نقد، ${pct(100-x.pos)}`,toman(c.cash))}${c.off?kvRow('تخفیف',num(-c.off)):''}${c.tax?kvRow('مالیات',num(c.tax)):''}${kvRow('جمع نهایی',toman(c.final))}</dl><div>${btn('ثبت پرداخت ترکیبی','mix-save',{k:'pri',i:'check',off:!x.m||!c.final})}</div>`};
-const refundOf=()=>{const k=en(ui.refund.sub).trim().toLowerCase().replace(/^s-?/,'');return k?db.members.find(m=>m.sub.slice(2)===k):null};
+const refundOf=()=>{const k=en(ui.refund.sub).trim().toLowerCase().replace(/^s-?/,'');return k?db.members.find(m=>m.sub&&m.sub.slice(2)===k):null};
 PARTS['cash-refund']=()=>{
   const r=ui.refund,m=refundOf(),p=m&&db.payments.filter(x=>x.sub===m.sub&&x.kind!=='settle').pop(),paid=p?p.paid:0,fair=m&&p?Math.round(paid*left(m)/m.total/1e4)*1e4:0,over=r.amount>paid;
   return`<header><h2>استرداد اشتراک</h2><p>سند جبرانی ثبت می‌شود و اشتراک عضو همان لحظه غیرفعال می‌شود.</p></header><div class="stack"><div class="g2">${inp('شناسه اشتراک','refund.sub',{type:'ltr',ph:'S-48210',paint:'cash-refund',hint:'در پرونده عضو، زبانه وضعیت'})}${inp('مبلغ استرداد (تومان)','refund.amount',{type:'money',ph:'۰',paint:'cash-refund',err:over&&m?'از پرداختی این اشتراک بیشتر است':''})}${sel('علت','refund.why',['انصراف عضو','مشکل پزشکی','جابه‌جایی محل زندگی','اشتباه در ثبت','سایر'].map(x=>[x,x]))}${inp('توضیح','refund.note',{ph:'اختیاری'})}</div>
@@ -2219,7 +2240,7 @@ PARTS['bio-form']=()=>{
   <div class="row mid">${btn(BIO[b.op],'bio-go',{k:b.op==='del'||b.op==='purge'?'bad':'pri',i:'send',off:bad})}${need&&!b.m?'<span class="mut">اول عضو را انتخاب کنید.</span>':b.op==='copy'&&b.dev===b.to?'<span class="mut">مبدا و مقصد باید فرق کنند.</span>':''}</div></div>`;
 };
 const QST={wait:['در صف','off'],run:['در حال اجرا','busy'],ok:['موفق','free'],err:['خطا','late']};
-PARTS['bio-queue']=()=>{const n=k=>db.queue.filter(q=>q.st===k).length;return`<header><h2>صف همگام‌سازی</h2><div class="row mid" style="gap:6px">${Object.entries(QST).map(([k,[t,c]])=>tag(`${t} ${fa(n(k))}`,c)).join('')}</div></header><div class="tw" style="max-height:300px"><table class="tbl"><thead><tr><th scope="col">عملیات</th><th scope="col">کاربر</th><th scope="col">دستگاه</th><th scope="col">ساعت</th><th scope="col">وضعیت</th><th scope="col"><span class="sr">عملیات</span></th></tr></thead><tbody>${db.queue.slice(0,30).map(q=>`<tr><td>${BIO[q.op]}</td><td>${esc(q.who)}</td><td>${q.dev}</td><td>${tm(q.ts)}</td><td>${tag(QST[q.st][0]+(q.note?`، ${q.note}`:''),QST[q.st][1])}</td><td><div class="acts">${q.st==='err'?btn('تلاش دوباره','bio-retry',{k:'sm',i:'refresh',d:{id:q.id}}):''}</div></td></tr>`).join('')}</tbody></table></div>`};
+PARTS['bio-queue']=()=>{const n=k=>db.queue.filter(q=>q.st===k).length;return`<header><h2>صف همگام‌سازی</h2><div class="row mid" style="gap:6px">${Object.entries(QST).map(([k,[t,c]])=>tag(`${t} ${fa(n(k))}`,c)).join('')}</div></header><div class="tw" style="max-height:300px"><table class="tbl"><thead><tr><th scope="col">عملیات</th><th scope="col">کاربر</th><th scope="col">دستگاه</th><th scope="col">ساعت</th><th scope="col">وضعیت</th><th scope="col"><span class="sr">عملیات</span></th></tr></thead><tbody>${db.queue.slice(0,30).map(q=>{const st=QST[q.st]||QST.wait;return`<tr><td>${BIO[q.op]||q.op}</td><td>${esc(q.who)}</td><td>${q.dev}</td><td>${tm(q.ts)}</td><td>${tag(st[0]+(q.note?`، ${q.note}`:''),st[1])}</td><td><div class="acts">${q.st==='err'?btn('تلاش دوباره','bio-retry',{k:'sm',i:'refresh',d:{id:q.id}}):''}</div></td></tr>`}).join('')}</tbody></table></div>`};
 PARTS['lcd-form']=()=>`<header><h2>پیام روی ترمینال ورودی</h2></header><div class="stack">${part('lcd-view')}${inp('خط اول','lcd.a',{paint:'lcd-view'})}${inp('خط دوم','lcd.b',{paint:'lcd-view'})}<div class="row"><div style="width:140px">${stepper('مدت، ثانیه','lcd.sec',2,60,'lcd-view','lcd-form')}</div>${btn('ارسال به نمایشگر','lcd-go',{k:'pri',i:'send'})}</div></div>`;
 PARTS['lcd-view']=()=>{const a=[...ui.lcd.a],b=[...ui.lcd.b];return`<div class="lcd" aria-label="پیش‌نمایش نمایشگر"><p>${esc(a.slice(0,24).join(''))}</p><p>${esc(b.slice(0,24).join(''))}</p></div>${a.length>24||b.length>24?'<small>هر خط تا ۲۴ نویسه نمایش داده می‌شود.</small>':''}`};
 PARTS['bio-all']=()=>{const n=inside().length;return`<header><h2>پایان روز</h2></header><div class="stack"><p>${n?`${fa(n)} کمد هنوز پر است. با آزادسازی، برای همه خروج ثبت می‌شود و کمدها برای فردا آماده می‌شوند.`:'همه کمدها خالی‌اند.'}</p><div>${btn('آزادسازی همه کمدها','all-ask',{k:'bad',i:'out',off:!n})}</div></div>`};
@@ -2261,24 +2282,24 @@ PAGES.assistant={t:'دستیار',
   init(){if(!AI_VIEW[ui.sub])ui.sub='chat';if(!ui.ai.msgs.length)ui.ai.msgs.push({r:'ai',h:'<p>درباره کمدها، اعضا، بدهی‌ها، درآمد، بیمه یا بکاپ بپرسید. جواب‌ها از همین داده‌های باشگاه حساب می‌شود.</p>'})},
   html:()=>`<div class="page"><header class="head"><h1>دستیار</h1></header><nav class="tabs" aria-label="بخش‌های دستیار">${AI_TABS.map(([k,t])=>`<a href="#/assistant/${k}"${ui.sub===k?' aria-current="page"':''}>${t}</a>`).join('')}</nav>${AI_VIEW[ui.sub]()}</div>`};
 PARTS['ai-log']=()=>ui.ai.msgs.map(m=>`<div class="msg ${m.r}">${m.h}</div>`).join('')+(ui.ai.busy?'<div class="msg ai"><span class="dots" role="status" aria-label="در حال آماده کردن جواب"><i></i><i></i><i></i></span></div>':'');
-PARTS['ai-mode']=()=>`<p class="note">${db.ai.provider==='offline'?'حالت آفلاین داخلی: جواب‌ها با قاعده‌های آماده و بدون اینترنت ساخته می‌شوند.':`سرویس ${esc(AI_PROV[db.ai.provider])} تنظیم شده است.${Core.live?'':' در پیش‌نمایش، جواب‌ها همچنان آفلاین‌اند.'}`}</p>`;
+PARTS['ai-mode']=()=>`<p class="note">${db.ai.provider==='offline'?'حالت آفلاین داخلی: جواب‌ها با قاعده‌های آماده و بدون اینترنت ساخته می‌شوند.':`سرویس ${esc(AI_PROV[db.ai.provider]||db.ai.provider)} تنظیم شده است.${Core.live?'':' در پیش‌نمایش، جواب‌ها همچنان آفلاین‌اند.'}`}</p>`;
 const mTable=(h,r)=>`<div class="tw"><table class="tbl"><thead><tr>${h.map(x=>`<th scope="col">${x}</th>`).join('')}</tr></thead><tbody>${r.map(x=>`<tr>${x.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
-const mLink=m=>`<button type="button" class="link" data-act="file" data-id="${m.id}">${esc(full(m))}</button>`;
+const mLink=m=>m?`<button type="button" class="link" data-act="file" data-id="${m.id}">${esc(full(m))}</button>`:'عضو ناشناس';
 function answer(q){
   const n=norm(q),has=(...w)=>w.some(x=>n.includes(norm(x))),s=stats(),L=n.match(/کمد (?:شماره )?(\d{1,2})(?!\d)/);
   if(L&&+L[1]>0&&+L[1]<85){
     const k=lk(+L[1]),st=lstate(k),v=k.visit?V(k.visit):null,m=v?M(v.m):k.vip?M(k.vip):null;
     return`<p>کمد ${fa(k.no)} ${v?`دست ${mLink(m)} است، از ساعت ${tm(v.in)} یعنی ${durL(now()-v.in)}.`:st==='vip'?`برای ${mLink(m)} رزرو است و الان خالی است.`:st==='off'?`از سرویس خارج است${k.note?`: ${esc(k.note)}`:''}.`:'آزاد است.'}</p>${v?`<div class="row mid">${btn('باز کردن قفل','open',{k:'sm',i:'unlock',d:{no:k.no}})}${btn('ثبت خروج','out',{k:'sm',i:'out',d:{v:v.id}})}</div>`:''}`;
   }
-  if(has('بکاپ','پشتیبان')){const b=db.backups[0],bad=db.backups.filter(x=>!x.ok).length;return`<p>آخرین بکاپ ${agoD(b.ts)} ساعت ${tm(b.ts)} گرفته شده، ${dec(b.mb)} مگابایت است و امضای آن ${b.ok?'تایید شده':'هنوز بررسی نشده'}.${bad?` ${fa(bad)} بکاپ قدیمی‌تر هنوز آزمون سلامت نشده است.`:''}</p><div class="row mid">${btn('تهیه بکاپ فوری','backup-now',{k:'sm',i:'db'})}<a class="btn sm quiet" href="#/settings/backup">تاریخچه بکاپ‌ها</a></div>`}
+  if(has('بکاپ','پشتیبان')){const b=db.backups[0],bad=db.backups.filter(x=>!x.ok).length;if(!b)return`<p>هنوز بکاپی ثبت نشده است.</p><div class="row mid">${btn('تهیه بکاپ فوری','backup-now',{k:'sm',i:'db'})}<a class="btn sm quiet" href="#/settings/backup">تاریخچه بکاپ‌ها</a></div>`;return`<p>آخرین بکاپ ${agoD(b.ts)} ساعت ${tm(b.ts)} گرفته شده، ${dec(b.mb)} مگابایت است و امضای آن ${b.ok?'تایید شده':'هنوز بررسی نشده'}.${bad?` ${fa(bad)} بکاپ قدیمی‌تر هنوز آزمون سلامت نشده است.`:''}</p><div class="row mid">${btn('تهیه بکاپ فوری','backup-now',{k:'sm',i:'db'})}<a class="btn sm quiet" href="#/settings/backup">تاریخچه بکاپ‌ها</a></div>`}
   if(has('بدهکار','بدهی','منقضی')){
     const d=db.members.filter(m=>m.debt).sort((a,b)=>b.debt-a.debt),x=db.members.filter(m=>mst(m)==='expired'&&now()-m.end<14*DAY).sort((a,b)=>b.end-a.end);
     return`<p>${fa(d.length)} نفر در مجموع ${toman(sum(d,m=>m.debt))} بدهی دارند. بیشترین‌ها:</p>${mTable(['نام','موبایل','بدهی'],d.slice(0,6).map(m=>[mLink(m),fa(m.phone),num(m.debt)]))}<p>اشتراک ${fa(x.length)} نفر در دو هفته گذشته تمام شده و هنوز تمدید نکرده‌اند.</p>${x.length?mTable(['نام','پایان اشتراک'],x.slice(0,5).map(m=>[mLink(m),dLong(m.end)])):''}<div class="row mid">${btn('همه بدهکاران','see',{k:'sm',d:{r:'members',f:'debt'}})}${btn('همه منقضی‌ها','see',{k:'sm',d:{r:'members',f:'expired'}})}</div>`;
   }
-  if(has('اوج','شلوغ')){const h={};db.visits.forEach(v=>{const k=new Date(v.in).getHours();h[k]=(h[k]||0)+1});const t=Object.entries(h).sort((a,b)=>b[1]-a[1]);return`<p>امروز شلوغ‌ترین ساعت ${fa(t[0][0])} تا ${fa(+t[0][0]+1)} با ${fa(t[0][1])} ورود بوده${t[1]?` و بعد از آن ساعت ${fa(t[1][0])} با ${fa(t[1][1])} ورود`:''}.</p><div><a class="btn sm" href="#/finance">نقشه هفتگی ساعات اوج</a></div>`}
+  if(has('اوج','شلوغ')){const h={};db.visits.forEach(v=>{const k=new Date(v.in).getHours();h[k]=(h[k]||0)+1});const t=Object.entries(h).sort((a,b)=>b[1]-a[1]);if(!t.length)return'<p>هنوز ورودی ثبت نشده است تا ساعت شلوغی محاسبه شود.</p>';return`<p>امروز شلوغ‌ترین ساعت ${fa(t[0][0])} تا ${fa(+t[0][0]+1)} با ${fa(t[0][1])} ورود بوده${t[1]?` و بعد از آن ساعت ${fa(t[1][0])} با ${fa(t[1][1])} ورود`:''}.</p><div><a class="btn sm" href="#/finance">نقشه هفتگی ساعات اوج</a></div>`}
   if(has('درآمد','بیمه','دریافتی','فروش','30 روز')){
     const a=sod(now()-30*DAY),p=paysIn(a,now()),pr=paysIn(sod(a-30*DAY),a-1),t=sum(p,x=>x.paid),t0=sum(pr,x=>x.paid),by=byMethod(p),top=Object.entries(by).sort((x,y)=>y[1]-x[1])[0],al=db.members.filter(alive),i=al.filter(insOk).length,ins=sum(p,x=>x.ins),ch=t0?Math.round((t-t0)/t0*100):0;
-    return`<p>در ۳۰ روز گذشته ${toman(t)} از ${fa(p.length)} پرداخت دریافت شده؛ ${ch?`${pct(Math.abs(ch))} ${ch>0?'بیشتر':'کمتر'} از ۳۰ روز قبل از آن`:'برابر ۳۰ روز قبل'}. بیشترین سهم با ${PAY[top[0]][0]} است، ${pct(top[1]/t*100)}.</p><p>${toman(ins)} از این مبلغ بابت بیمه بوده است. ${pct(i/al.length*100)} اعضای فعال بیمه معتبر دارند و ${fa(al.length-i)} نفر ندارند.</p><div class="row mid"><a class="btn sm" href="#/finance">نمودار درآمد</a>${btn('اعضای بدون بیمه','see',{k:'sm',d:{r:'members',f:'noins'}})}</div>`;
+    return`<p>در ۳۰ روز گذشته ${toman(t)} از ${fa(p.length)} پرداخت دریافت شده؛ ${ch?`${pct(Math.abs(ch))} ${ch>0?'بیشتر':'کمتر'} از ۳۰ روز قبل از آن`:'برابر ۳۰ روز قبل'}.${t?` بیشترین سهم با ${PAY[top[0]][0]} است، ${pct(top[1]/t*100)}.`:''}</p><p>${toman(ins)} از این مبلغ بابت بیمه بوده است. ${pct(al.length?i/al.length*100:0)} اعضای فعال بیمه معتبر دارند و ${fa(al.length-i)} نفر ندارند.</p><div class="row mid"><a class="btn sm" href="#/finance">نمودار درآمد</a>${btn('اعضای بدون بیمه','see',{k:'sm',d:{r:'members',f:'noins'}})}</div>`;
   }
   const f=db.members.filter(m=>n.includes(norm(full(m)))),w=f.length?f:db.members.filter(m=>n.split(' ').includes(norm(m.last)));
   if(w.length)return`<p>${w.length>1?`${fa(w.length)} عضو با این نام هست:`:'این عضو پیدا شد:'}</p>${mTable(['نام','وضعیت','جلسه مانده','بدهی'],w.slice(0,6).map(m=>[mLink(m),MST[mst(m)][0]+(openVisit(m.id)?'، در سالن':''),fa(left(m)),m.debt?num(m.debt):'ندارد']))}`;
@@ -2302,7 +2323,7 @@ const AI_PROV={openai:'OpenAI',anthropic:'Anthropic',gemini:'Google Gemini',open
 PARTS['ai-key']=()=>{
   const k=ui.key,a=db.ai,on=a.provider!=='offline';
   return`<header><h2>سرویس و کلید API</h2><p>کلید با DPAPI ویندوز روی همین سیستم رمز می‌شود و هیچ‌وقت در مرورگر ذخیره نمی‌ماند.${Core.live?'':' در پیش‌نمایش جایی ثبت نمی‌شود.'}</p></header><div class="stack" style="max-width:640px">
-  <p class="note ${on?'c-free':''}">${on?`<b>${esc(AI_PROV[a.provider])}</b>، مدل <span class="code">${esc(a.model||'پیش‌فرض')}</span>، کلید <span class="code">${esc(a.mask)}</span>`:'الان حالت آفلاین داخلی فعال است و به کلید نیازی ندارد.'}</p>
+  <p class="note ${on?'c-free':''}">${on?`<b>${esc(AI_PROV[a.provider]||a.provider)}</b>، مدل <span class="code">${esc(a.model||'پیش‌فرض')}</span>، کلید <span class="code">${esc(a.mask)}</span>`:'الان حالت آفلاین داخلی فعال است و به کلید نیازی ندارد.'}</p>
   <div class="g2">${sel('سرویس','key.provider',Object.entries(AI_PROV),{paint:'ai-key'})}${k.provider==='offline'?'':inp('نام مدل','key.model',{type:'ltr',ph:'همان نامی که در پنل سرویس آمده'})}</div>
   ${k.provider==='offline'?'':inp('کلید API','key.value',{type:'ltr',pass:true,ph:'sk-...'})}
   <div class="row mid">${btn(k.provider==='offline'?'استفاده از حالت آفلاین':'ذخیره امن کلید','key-save',{k:'pri',i:'key'})}${on?btn('حذف کلید','key-drop',{k:'quiet bad',i:'trash'}):''}</div></div>`;
@@ -2310,7 +2331,7 @@ PARTS['ai-key']=()=>{
 
 /* ---------- MCP: ۱۲ ابزار، در حالت زنده با JSON-RPC و در پیش‌نمایش با همین داده‌ها ---------- */
 const memJ=m=>({id:m.id,name:full(m),phone:m.phone,status:mst(m),sessions_left:left(m),expires:J(m.end).map(p2).join('-'),debt:m.debt});
-const lockJ=L=>({no:L.no,state:lstate(L),member:L.visit?full(M(V(L.visit).m)):L.vip?full(M(L.vip)):null,board:bno(L.no),port:port(L.no)});
+const lockJ=L=>{const v=L&&L.visit?V(L.visit):null;return{no:L.no,state:lstate(L),member:v?full(M(v.m)):L.vip?full(M(L.vip)):null,board:bno(L.no),port:port(L.no)}};
 const TOOLS=[
   ['get_today_summary','خلاصه امروز: تردد، حاضران، کمدها و دریافتی',()=>{const s=stats(),c=dayCash(sod(now()));return{date:J(now()).map(p2).join('-'),visits:s.today,inside:s.inside,lockers:s.c,received:c.received,refunds:c.refunds}}],
   ['list_lockers','وضعیت ۸۴ کمد؛ اینجا شش کمد اول',()=>({total:84,items:db.lockers.slice(0,6).map(lockJ)})],
@@ -2323,7 +2344,7 @@ const TOOLS=[
   ['list_expired','اشتراک‌های تمام‌شده',()=>{const d=db.members.filter(m=>mst(m)==='expired');return{count:d.length,items:d.slice(0,4).map(memJ)}}],
   ['revenue_report','دریافتی ۳۰ روز گذشته به تفکیک روش',()=>{const p=paysIn(sod(now()-30*DAY),now());return{days:30,count:p.length,received:sum(p,x=>x.paid),by_method:byMethod(p),agreements:sum(p,x=>x.deal)}}],
   ['hardware_status','وضعیت بردها و دستگاه‌ها',()=>({mock:db.mock,boards:db.boards.map(b=>({ip:b.ip,online:b.online,ms:b.ms})),devices:db.devices.length})],
-  ['backup_status','آخرین بکاپ و امضای آن',()=>{const b=db.backups[0];return{file:bakName(b),size_mb:b.mb,verified:!!b.ok,sha256:b.sum}}]
+  ['backup_status','آخرین بکاپ و امضای آن',()=>{const b=db.backups[0];return b?{file:bakName(b),size_mb:b.mb,verified:!!b.ok,sha256:b.sum}:{file:null,size_mb:0,verified:false,sha256:''}}]
 ];
 async function mcpCall(method,params){
   const r=await fetch(Core.base+MANIFEST.api.mcp,{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json, text/event-stream'},body:JSON.stringify({jsonrpc:'2.0',id:Date.now(),method,params})});
@@ -2410,7 +2431,7 @@ async function makeBackup(){
   const data=new TextEncoder().encode(JSON.stringify(db));let s;
   try{s=[...new Uint8Array(await crypto.subtle.digest('SHA-256',data))].map(b=>b.toString(16).padStart(2,'0')).join('')}catch{s='crc32-'+crc32(data).toString(16)}
   if(!Core.live)await wait(700);
-  ui.bakBusy=false;await run('backup.make',{sum:s,mb:+(db.backups[0].mb+.1).toFixed(1),path:ui.backup2.trim()});
+  ui.bakBusy=false;await run('backup.make',{sum:s,mb:+(((db.backups[0]&&db.backups[0].mb)||0)+.1).toFixed(1),path:ui.backup2.trim()});
 }
 PARTS['set-bak']=()=>{const b=db.backups[0]||{ts:now(),mb:0,sum:'—',ok:false,copy:false};return`<header><h2>پشتیبان دیتابیس</h2><p>هر بکاپ با امضای یکپارچگی ذخیره و هم‌زمان در مسیر دوم کپی می‌شود.</p></header><div class="stack"><p>آخرین بکاپ: <b>${agoD(b.ts)} ساعت ${tm(b.ts)}</b>، ${dec(b.mb)} مگابایت، ${b.ok?'امضا تایید شده':'امضا بررسی نشده'}.</p>
   <div class="row"><div style="flex:0 1 380px;min-width:220px">${inp('مسیر دوم','backup2',{type:'ltr',ph:'D:\\ClubOS-Backup'})}</div>${btn(ui.bakBusy?'در حال تهیه بکاپ':'تهیه بکاپ فوری','backup-now',{k:'pri',i:'db',off:ui.bakBusy})}</div></div>`};
