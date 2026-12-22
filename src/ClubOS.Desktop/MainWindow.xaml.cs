@@ -55,6 +55,10 @@ public partial class MainWindow : Window
                 server.TryStart();
                 provider.GetRequiredService<AutoBackupScheduler>().Start();
                 provider.GetRequiredService<BornaRealtimeSyncHostedService>().StartIfEnabled();
+                if (!useDemoInMemory)
+                {
+                    provider.GetRequiredService<BornaBackupAutoSyncHostedService>().Start();
+                }
 
                 var hwOpts = provider.GetRequiredService<HardwareRuntimeOptions>();
                 var coordinator = provider.GetRequiredService<TerminalScanCoordinator>();
@@ -94,6 +98,7 @@ public partial class MainWindow : Window
         {
             try
             {
+                provider.GetRequiredService<BornaBackupAutoSyncHostedService>().Dispose();
                 provider.GetRequiredService<BornaRealtimeSyncHostedService>().Dispose();
                 provider.GetRequiredService<TerminalScanCoordinator>().Dispose();
                 provider.GetRequiredService<ResilientAccessTerminalListener>().Dispose();
@@ -215,6 +220,7 @@ public partial class MainWindow : Window
         services.AddSingleton<HardwareAutoConnectService>();
         services.AddSingleton<LiveBornaReadOnlyProbeService>();
         services.AddSingleton<BornaRealtimeSyncHostedService>();
+        services.AddSingleton<BornaBackupAutoSyncHostedService>();
         services.AddSingleton<IWebcamService, PlaceholderWebcamService>();
         if (useDemoInMemory)
         {

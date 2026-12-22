@@ -45,6 +45,7 @@ public sealed class ClubOsAlphaWallApiRouter
     private readonly InAppAiAssistantService _aiService;
     private readonly ClubOsMcpEngine _mcpEngine;
     private readonly HardwareRuntimeOptions _hardwareOptions;
+    private readonly BornaBackupAutoSyncHostedService _bornaAutoSync;
 
     // Runtime UI-only state not yet persisted in SQL Server tables
     private readonly ConcurrentDictionary<int, string> _lockerNotes = new();
@@ -60,12 +61,14 @@ public sealed class ClubOsAlphaWallApiRouter
         IServiceScopeFactory scopeFactory,
         InAppAiAssistantService aiService,
         ClubOsMcpEngine mcpEngine,
-        HardwareRuntimeOptions hardwareOptions)
+        HardwareRuntimeOptions hardwareOptions,
+        BornaBackupAutoSyncHostedService bornaAutoSync)
     {
         _scopeFactory = scopeFactory;
         _aiService = aiService;
         _mcpEngine = mcpEngine;
         _hardwareOptions = hardwareOptions;
+        _bornaAutoSync = bornaAutoSync;
         _mockModeOverride = !hardwareOptions.AllowNonLoopbackTargets;
     }
 
@@ -166,6 +169,27 @@ public sealed class ClubOsAlphaWallApiRouter
             }
             catch { /* never throw while logging client error */ }
             return Ok(new { ok = true });
+        }
+
+        // 1c. Borna backup auto-sync (D:\BackUp -> isolated BORNA_TEST / ClubOS_Dev)
+        if (method == "GET" && path.Equals("/api/borna/autosync/status", StringComparison.OrdinalIgnoreCase))
+        {
+            return Ok(_bornaAutoSync.GetStatus());
+        }
+
+        if (method == "POST" && path.Equals("/api/borna/autosync/run", StringComparison.OrdinalIgnoreCase))
+        {
+            var res = await _bornaAutoSync.RunNowAsync(force: true, ct).ConfigureAwait(false);
+            return Ok(res);
+        }
+
+        if (method == "PUT" && path.Equals("/api/borna/autosync/config", StringComparison.OrdinalIgnoreCase))
+        {
+            bool? en = obj is not null && obj.ContainsKey("enabled") ? GetBool(obj, "enabled", true) : null;
+            string? dir = obj is not null && obj.ContainsKey("dir") ? GetStr(obj, "dir", "") : null;
+            int? sec = obj is not null && obj.ContainsKey("intervalSec") ? (int)GetLong(obj, "intervalSec", 30) : null;
+            var status = _bornaAutoSync.Configure(en, string.IsNullOrWhiteSpace(dir) ? null : dir, sec);
+            return Ok(new { ok = true, message = "تنظیمات همگام‌سازی خودکار برنا ذخیره شد.", status });
         }
 
         // 2. POST /api/lockers/{no}/disable | enable
@@ -1046,6 +1070,7 @@ public sealed class ClubOsAlphaWallApiRouter
                 copy = true
             }).ToList(),
             mock = _mockModeOverride,
+            bornaSync = _bornaAutoSync.GetStatus(),
             lcd = _lastLcd,
             app = new { ver = ClubOsMcpEngine.ServerVersion, commit = "live", behind = 0, news = Array.Empty<object>() },
             ai = new

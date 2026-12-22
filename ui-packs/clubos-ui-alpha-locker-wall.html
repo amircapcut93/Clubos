@@ -752,6 +752,8 @@ button.fig:hover{background:var(--fill)}
       "ai.save": "PUT /api/assistant/key",
       "ai.drop": "DELETE /api/assistant/key",
       "ai.ask": "POST /api/assistant/chat",
+      "borna.sync": "POST /api/borna/autosync/run",
+      "borna.cfg": "PUT /api/borna/autosync/config",
       "undo": "POST /api/undo"
     }
   },
@@ -1003,7 +1005,7 @@ document.addEventListener('click',ev=>{const t=ev.target.closest('[data-act]');i
 document.addEventListener('submit',ev=>{ev.preventDefault();const f=ACTS[ev.target.dataset.submit];if(f)f(ev.target.dataset,ev.target,ev)});
 
 /* ---------- هسته محلی: اگر پاسخ بدهد زنده، وگرنه پیش‌نمایش با داده آزمایشی ---------- */
-const opTimeout=name=>name==='backup.make'||name==='app.update'||name==='hw.scan'?15000:name==='locker.open'||name==='hw.relay'?1500:8000;
+const opTimeout=name=>name==='borna.sync'?120000:name==='backup.make'||name==='app.update'||name==='hw.scan'?15000:name==='locker.open'||name==='hw.relay'?1500:8000;
 const Core={
   live:false,busy:false,base:store.get('base',(/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(location.origin)?location.origin:MANIFEST.api.base)),last:0,hash:'',es:null,
   async req(method,path,body,ms){
@@ -1229,7 +1231,7 @@ function seed(){
   return{
     set:{club:'آلفا فیتنس',insurance:250000,lockSec:5,lateHours:4,friClosed:new Date(T).getDay()!==5,note:'سانس بانوان ۸:۳۰ تا ۱۴:۳۰. ساعت ۱۴:۳۰ تا ۱۵ نظافت سالن.'},
     tariffs,packages,slots,members,payments,refunds,closings,visits,denies,lockers,boards,devices,queue,log,backups,
-    mock:true,lcd:null,
+    mock:true,lcd:null,bornaSync:{enabled:true,running:false,dir:'D:\\BackUp',intervalSec:30,lastFile:'',lastSyncTs:null,lastSummary:'',lastError:''},
     app:{ver:'2.6.1',commit:'a1c9f42',behind:7,news:[['e83b7d0','بستن خودکار پنجره ورود هنگام باز بودن پرونده'],['5f20c1b','کاهش زمان پاسخ برد کمد با کش وضعیت'],['97ad3e4','رفع خطای جمع بیمه در پرداخت ترکیبی'],['c04471a','نمایش یادداشت کمد خارج از سرویس'],['1be9f6d','ارسال دوباره خودکار صف بیومتریک'],['d72a058','خروجی اکسل راست‌به‌چپ'],['3c6f1e9','اصلاح تاریخ انقضا در سال کبیسه']]},
     ai:{provider:'offline',model:'',mask:''}
   };
@@ -1372,7 +1374,9 @@ const OPS={
   'backup.verify':{undo:false,run({id}){const b=db.backups.find(x=>x.id===id);b.ok=true;return{msg:`بکاپ ${dMid(b.ts)} سالم است`}}},
   'app.update':{undo:false,run(){const n=db.app.news[0];db.app={ver:'2.7.0',commit:n[0],behind:0,news:[]};return{msg:'برنامه به نسخه ۲٫۷٫۰ رسید'}}},
   'ai.save':{undo:false,run({provider,model,mask}){db.ai={provider,model,mask};return{msg:'سرویس دستیار تنظیم شد'}}},
-  'ai.drop':{undo:false,run(){db.ai={provider:'offline',model:'',mask:''};return{msg:'کلید حذف شد؛ دستیار در حالت آفلاین است'}}}
+  'ai.drop':{undo:false,run(){db.ai={provider:'offline',model:'',mask:''};return{msg:'کلید حذف شد؛ دستیار در حالت آفلاین است'}}},
+  'borna.sync':{undo:false,run(){return{msg:'در حالت پیش‌نمایش، همگام‌سازی برنا غیرفعال است'}}},
+  'borna.cfg':{undo:false,run(p){db.bornaSync=Object.assign({},db.bornaSync,p);return{msg:'تنظیمات همگام‌سازی خودکار برنا ذخیره شد'}}}
 };
 const FINGER=['شست راست','اشاره راست','اشاره چپ'];
 const undoStack=[];
@@ -2402,7 +2406,7 @@ const SET_VIEW={
   club:()=>part('set-club','sheet')+part('set-tar','sheet')+part('set-save'),
   packs:()=>part('set-pack','sheet')+part('set-week','sheet'),look:()=>part('set-look','sheet'),
   backup:()=>part('set-bak','sheet')+part('set-bakl','sheet'),update:()=>part('set-up','sheet'),
-  link:()=>part('set-link','sheet')+part('set-prop','sheet')+part('set-mod','sheet')
+  link:()=>part('set-link','sheet')+part('set-borna','sheet')+part('set-prop','sheet')+part('set-mod','sheet')
 };
 const makeDraft=()=>({set:structuredClone(db.set),tariffs:structuredClone(db.tariffs)});
 const dirty=()=>!!ui.draft&&JSON.stringify(ui.draft)!==JSON.stringify(makeDraft());
@@ -2467,6 +2471,17 @@ PARTS['set-up']=()=>{
 };
 
 /* اتصال، پیشنهادها، ماژول‌ها */
+PARTS['set-borna']=()=>{
+  const bs=db.bornaSync||{enabled:true,running:false,dir:'D:\\BackUp',intervalSec:30,lastFile:'',lastSyncTs:null,lastSummary:'',lastError:''};
+  const st=bs.running?tag('در حال همگام‌سازی','busy'):bs.enabled?tag('خودکار فعال','free'):tag('متوقف','off');
+  return`<header><h2>همگام‌سازی خودکار با برنا</h2>${st}<p>هر فایل بکاپ جدید در <span class="code">${esc(bs.dir||'D:\\BackUp')}</span> به‌صورت خودکار شناسایی و روی دیتابیس ایزوله <span class="code">ClubOS_Dev</span> همگام می‌شود.</p></header>
+  <div class="stack">${swAct('همگام‌سازی خودکار بکاپ‌های برنا','borna-toggle',!!bs.enabled,{sub:`پایش زنده پوشه و بررسی دوره‌ای هر ${fa(bs.intervalSec||30)} ثانیه`})}
+  ${bs.lastFile?`<p class="mut">آخرین فایل: <span class="code">${esc(bs.lastFile)}</span>${bs.lastSyncTs?` · ${agoD(bs.lastSyncTs)} ساعت ${tm(bs.lastSyncTs)}`:''}${bs.lastSummary?` · ${esc(bs.lastSummary)}`:''}</p>`:'<p class="mut">هنوز فایلی در این اجرا همگام نشده است.</p>'}
+  ${bs.lastError?`<p class="note c-late">${esc(bs.lastError)}</p>`:''}
+  <div class="row mid">${btn(bs.running?'در حال سینک...':'همگام‌سازی فوری با برنا','borna-now',{k:'pri',i:'refresh',off:!!bs.running})}</div></div>`;
+};
+ACTS['borna-toggle']=(d,t)=>run('borna.cfg',{enabled:t.checked});
+ACTS['borna-now']=()=>run('borna.sync',{});
 PARTS['set-link']=()=>`<header><h2>هسته محلی</h2>${tag(Core.live?'وصل':'پیش‌نمایش',Core.live?'free':'vip')}<p>مسیرهای API در بلوک <span class="code">#clubos-ui-manifest</span> همین فایل تعریف شده‌اند. اگر هسته پاسخ ندهد، برنامه با داده آزمایشی کار می‌کند.</p></header><div class="row"><div style="flex:0 1 340px;min-width:220px">${inp('نشانی هسته','base',{type:'ltr',ph:'http://127.0.0.1:43880'})}</div>${btn(Core.busy?'در حال اتصال':'ذخیره و اتصال','link-save',{k:'pri',i:'refresh',off:Core.busy})}${btn('آزمایش خطای ایزوله','crash',{k:'quiet',i:'alert',title:'دیوار کمد عمداً خطا می‌دهد تا ببینید بقیه برنامه کار می‌کند'})}</div>`;
 PARTS['set-prop']=()=>`<header><h2>امکانات پیشنهادی این نسخه</h2><p>در رابط آماده‌اند و برای ثبت دائمی به مسیر یا فیلد نوشته‌شده در هسته نیاز دارند.</p></header><div class="tw"><table class="tbl"><tbody>${MANIFEST.proposed.map(p=>`<tr><td><b>${p.title}</b></td><td style="white-space:normal;min-width:240px">${p.why}</td><td>${p.needs.length?p.needs.map(x=>`<span class="code">${esc(x)}</span>`).join('<br>'):'<span class="mut">بدون نیاز به هسته</span>'}</td></tr>`).join('')}</tbody></table></div>`;
 PARTS['set-mod']=()=>`<header><h2>ماژول‌ها و ادغام‌ها</h2></header><div class="stack"><div class="tw"><table class="tbl"><tbody>${MANIFEST.modules.map(m=>`<tr><td><b>${m.title}</b></td><td style="white-space:normal;min-width:260px">${m.covers}</td><td>${PAGES[m.id]?tag('بارگذاری شد','free'):tag('خطا','late')}</td></tr>`).join('')}</tbody></table></div><ul class="stack" style="gap:8px">${MANIFEST.merged.map(m=>`<li><b>${m.from}</b> در «${m.to}» ادغام شد. <span class="mut">${m.why}</span></li>`).join('')}</ul></div>`;
