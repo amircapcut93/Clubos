@@ -1,9 +1,18 @@
 param(
-  [switch]$SelfContained = $false
+  [switch]$SelfContained = $false,
+  [switch]$SkipTests = $false
 )
 
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
+
+if (-not $SkipTests) {
+  Write-Host "=== [0/3] Pre-build Quality Gate (UI Pack + Unit Tests) ===" -ForegroundColor Cyan
+  & (Join-Path $Root "scripts\Verify-AlphaWall.ps1")
+  if ($LASTEXITCODE -ne 0) { throw "AlphaWall static check failed." }
+  dotnet test (Join-Path $Root "ClubOS.sln") --filter "FullyQualifiedName!~IsolatedSqlServer" --nologo
+  if ($LASTEXITCODE -ne 0) { throw "Automated tests failed." }
+}
 
 Write-Host "=== [1/3] Building ClubOS.WebUI (Vite -> wwwroot-react) ===" -ForegroundColor Cyan
 Push-Location (Join-Path $Root "src\ClubOS.WebUI")

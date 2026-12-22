@@ -949,6 +949,15 @@ const empty=(t,p,b='')=>`<div class="empty"><b>${t}</b><p>${p}</p>${b}</div>`;
 const PAGES={},PARTS={};
 const broken=(id,e)=>`<div class="broken" role="alert">${ic('alert')}<div><b>این بخش باز نشد</b><p>بقیه برنامه کار می‌کند. ${esc(e.message)}</p></div>${btn('بارگذاری دوباره این بخش','retry',{i:'refresh',k:'sm',d:{id}})}</div>`;
 const sig=a=>a.id?'#'+CSS.escape(a.id):a.dataset&&a.dataset.act?`[data-act="${a.dataset.act}"]`+['p','v','no','id','k','d','m','r','slot'].filter(k=>a.dataset[k]!=null).map(k=>`[data-${k}="${CSS.escape(a.dataset[k])}"]`).join(''):null;
+const errLog={n:0,t:0};
+function reportErr(part,err){
+  if(!Core.live)return;
+  const nowMs=Date.now();if(nowMs-errLog.t>60000){errLog.t=nowMs;errLog.n=0}
+  if(errLog.n>=10)return;errLog.n++;
+  try{fetch(Core.base+'/api/ui/client-error',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({part:String(part||'ui'),route:ui.route+(ui.sub?'/'+ui.sub:''),message:String((err&&err.message)||err||'unknown'),stack:String((err&&err.stack)||'').slice(0,1500)})}).catch(()=>{})}catch{}
+}
+addEventListener('error',ev=>reportErr('window',ev.error||ev.message));
+addEventListener('unhandledrejection',ev=>reportErr('promise',ev.reason));
 function paintEl(el){
   const id=el.dataset.part,fn=PARTS[id];if(!fn)return;
   const a=document.activeElement;let keep=null;
@@ -957,7 +966,7 @@ function paintEl(el){
   try{
     if(ui.crash===id){ui.crash=null;throw Error('این خطا آزمایشی است.')}
     el.innerHTML=fn();
-  }catch(e){console.error('[ClubOS] '+id,e);el.innerHTML=broken(id,e);return}
+  }catch(e){console.error('[ClubOS] '+id,e);reportErr(id,e);el.innerHTML=broken(id,e);return}
   $$('[data-part]',el).forEach(c=>{if(c.parentElement.closest('[data-part]')===el)paintEl(c)});
   $$('.tw,[data-keep]',el).forEach((x,i)=>{if(sc[i]){x.scrollTop=sc[i][0];x.scrollLeft=sc[i][1]}});
   if(keep){const n=$(keep.q,el);if(n&&n!==document.activeElement){n.focus({preventScroll:true});if(keep.s!=null)try{n.setSelectionRange(keep.s,keep.e)}catch{}}}
@@ -994,14 +1003,19 @@ document.addEventListener('click',ev=>{const t=ev.target.closest('[data-act]');i
 document.addEventListener('submit',ev=>{ev.preventDefault();const f=ACTS[ev.target.dataset.submit];if(f)f(ev.target.dataset,ev.target,ev)});
 
 /* ---------- هسته محلی: اگر پاسخ بدهد زنده، وگرنه پیش‌نمایش با داده آزمایشی ---------- */
+const opTimeout=name=>name==='backup.make'||name==='app.update'||name==='hw.scan'?15000:name==='locker.open'||name==='hw.relay'?1500:8000;
 const Core={
   live:false,busy:false,base:store.get('base',(/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(location.origin)?location.origin:MANIFEST.api.base)),last:0,hash:'',es:null,
-  async req(method,path,body){
-    const c=new AbortController(),t=setTimeout(()=>c.abort(),MANIFEST.api.timeoutMs);
+  async req(method,path,body,ms){
+    const c=new AbortController(),t=setTimeout(()=>c.abort(),ms||8000);
     try{
       const r=await fetch(this.base+path,{method,signal:c.signal,cache:'no-store',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});
-      if(!r.ok)throw Error(`هسته محلی خطای ${fa(r.status)} برگرداند`);
-      return await r.text();
+      const tx=await r.text().catch(()=>'');
+      if(!r.ok){
+        let msg='';try{const j=JSON.parse(tx);msg=j.message||j.error||''}catch{}
+        throw Error(msg||`هسته محلی خطای ${fa(r.status)} برگرداند`);
+      }
+      return tx;
     }catch(e){throw e.name==='AbortError'?Error('هسته محلی در زمان مقرر پاسخ نداد'):e instanceof TypeError?Error('هسته محلی در دسترس نیست'):e}
     finally{clearTimeout(t)}
   },
@@ -1009,16 +1023,16 @@ const Core={
   async send(name,p={}){
     const spec=MANIFEST.api.ops[name];if(!spec)throw Error(`مسیر «${name}» در مانیفست تعریف نشده است`);
     const[method,path]=spec.split(' ');
-    return this.json(await this.req(method,path.replace(/\{(\w+)\}/g,(_,k)=>encodeURIComponent(p[k])),method==='GET'?null:p));
+    return this.json(await this.req(method,path.replace(/\{(\w+)\}/g,(_,k)=>encodeURIComponent(p[k])),method==='GET'?null:p,opTimeout(name)));
   },
   async pull(){
-    let tx;try{tx=await this.req('GET',MANIFEST.api.snapshot)}catch{tx=await this.req('GET',MANIFEST.api.fallbackSnapshot||'/api/bootstrap')}
+    let tx;try{tx=await this.req('GET',MANIFEST.api.snapshot,null,8000)}catch{tx=await this.req('GET',MANIFEST.api.fallbackSnapshot||'/api/bootstrap',null,8000)}
     this.last=Date.now();if(tx===this.hash)return false;
     const j=this.json(tx);this.hash=tx;Object.keys(db).forEach(k=>{if(k in j)db[k]=j[k]});return true;
   },
   async connect(quiet){
     if(this.busy)return;this.busy=true;paint('status');
-    try{try{await this.req('GET',MANIFEST.api.health)}catch{await this.req('GET',MANIFEST.api.fallbackHealth||'/api/v1/health')}await this.pull();this.live=true;this.listen();toast('به هسته محلی وصل شد')}
+    try{try{await this.req('GET',MANIFEST.api.health,null,1500)}catch{await this.req('GET',MANIFEST.api.fallbackHealth||'/api/v1/health',null,1500)}await this.pull();this.live=true;this.listen();toast('به هسته محلی وصل شد')}
     catch(e){this.live=false;if(!quiet)toast(e.message+'؛ پیش‌نمایش ادامه دارد','err')}
     this.busy=false;refresh();
   },
@@ -1367,7 +1381,15 @@ async function run(name,p={},o={}){
   if(Core.live){
     let res;
     try{res=await Core.send(name,p)}catch(e){toast(e.message,'err');return null}
-    if(name==='visit.in'&&res&&res.id)p=Object.assign({},p,{_srvId:res.id});
+    if(name==='locker.open'&&p.no)swing(p.no);
+    if(name==='visit.in'&&p.l)swing(p.l);
+    if(res&&res.ok===false){toast(res.message||res.error||'عملیات انجام نشد','err');return null}
+    try{await Core.pull()}catch{}
+    refresh();
+    const msg=(res&&res.message)||`عملیات انجام شد`;
+    if(msg&&!o.quiet)toast(msg,res&&res.kind||'ok',false);
+    if(name==='member.add'&&res&&res.id)return{id:res.id,pay:res.pay||1,msg};
+    return res||{ok:true,msg};
   }
   const snap=op.undo===false?null:structuredClone(db);let r;
   try{r=op.run(p)||{}}catch(e){if(snap)db=snap;console.warn('[ClubOS] '+name,e);toast(e.message,'err');refresh();return null}
@@ -1375,7 +1397,6 @@ async function run(name,p={},o={}){
   refresh();
   if(r.msg&&!o.quiet)toast(r.msg,r.kind||'ok',!!snap);
   if(r.after)r.after();
-  if(Core.live)Core.pull().then(ch=>{if(ch)refresh()}).catch(()=>{});
   return r;
 }
 async function undo(){

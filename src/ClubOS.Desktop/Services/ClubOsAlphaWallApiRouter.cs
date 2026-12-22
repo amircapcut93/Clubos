@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.IO;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -148,6 +149,25 @@ public sealed class ClubOsAlphaWallApiRouter
             return Ok(await BuildSnapshotAsync(reception, subs, bridge, backup, brand, dbFactory, ct).ConfigureAwait(false));
         }
 
+        // 1b. POST /api/ui/client-error — log WebView2 / UI errors locally
+        if (method == "POST" && path.Equals("/api/ui/client-error", StringComparison.OrdinalIgnoreCase))
+        {
+            var part = Truncate(GetStr(obj, "part", "unknown"), 64);
+            var route = Truncate(GetStr(obj, "route", ""), 128);
+            var msg = Truncate(GetStr(obj, "message", ""), 512);
+            var stack = Truncate(GetStr(obj, "stack", ""), 1500);
+            try
+            {
+                var logsDir = Path.Combine(AppContext.BaseDirectory, "logs");
+                Directory.CreateDirectory(logsDir);
+                var logFile = Path.Combine(logsDir, $"ui-{DateTime.UtcNow:yyyy-MM-dd}.log");
+                var entry = $"[{DateTime.UtcNow:O}] part={part} route={route} msg={msg}{Environment.NewLine}{stack}{Environment.NewLine}---{Environment.NewLine}";
+                await File.AppendAllTextAsync(logFile, entry, Encoding.UTF8, ct).ConfigureAwait(false);
+            }
+            catch { /* never throw while logging client error */ }
+            return Ok(new { ok = true });
+        }
+
         // 2. POST /api/lockers/{no}/disable | enable
         if (method == "POST" && path.StartsWith("/api/lockers/", StringComparison.OrdinalIgnoreCase))
         {
@@ -157,9 +177,20 @@ public sealed class ClubOsAlphaWallApiRouter
                 var act = segs[1].ToLowerInvariant();
                 if (act == "disable")
                 {
-                    var note = GetStr(obj, "note", "");
+                    var note = GetStr(obj, "note", "").Trim();
                     await reception.SetLockerEnabledAsync(lockerNo, false, ct).ConfigureAwait(false);
                     _lockerNotes[lockerNo] = note;
+                    try
+                    {
+                        await using var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+                        var locker = await db.Lockers.FirstOrDefaultAsync(l => l.LockerNumber == lockerNo, ct).ConfigureAwait(false);
+                        if (locker is not null)
+                        {
+                            locker.Notes = string.IsNullOrWhiteSpace(note) ? null : note;
+                            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+                        }
+                    }
+                    catch { }
                     AppendHwLog("warn", $"کمد {lockerNo}", string.IsNullOrWhiteSpace(note) ? "غیرفعال شد" : $"غیرفعال شد: {note}");
                     return Ok(new { ok = true, no = lockerNo, off = true, note });
                 }
@@ -167,6 +198,17 @@ public sealed class ClubOsAlphaWallApiRouter
                 {
                     await reception.SetLockerEnabledAsync(lockerNo, true, ct).ConfigureAwait(false);
                     _lockerNotes.TryRemove(lockerNo, out _);
+                    try
+                    {
+                        await using var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+                        var locker = await db.Lockers.FirstOrDefaultAsync(l => l.LockerNumber == lockerNo, ct).ConfigureAwait(false);
+                        if (locker is not null && locker.Notes is not null)
+                        {
+                            locker.Notes = null;
+                            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+                        }
+                    }
+                    catch { }
                     AppendHwLog("ok", $"کمد {lockerNo}", "دوباره فعال شد");
                     return Ok(new { ok = true, no = lockerNo, off = false });
                 }
@@ -717,13 +759,15 @@ public sealed class ClubOsAlphaWallApiRouter
         var detectedDevices = await BuildDetectedDevicesAsync(bridge, ct).ConfigureAwait(false);
 
         await using var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        var activeAssignments = await db.LockerAssignments
+        var todayStartUtc = DateTime.UtcNow.Date.AddHours(-4); // safely covers Tehran midnight
+        var relevantAssignments = await db.LockerAssignments
             .Include(a => a.Locker)
-            .Where(a => a.IsActive && a.Locker != null)
+            .Where(a => a.Locker != null && (a.IsActive || a.AssignedAtUtc >= todayStartUtc))
+            .OrderBy(a => a.AssignedAtUtc)
             .AsNoTracking()
             .ToListAsync(ct).ConfigureAwait(false);
 
-        var visits = activeAssignments.Select(a => new
+        var visits = relevantAssignments.Select(a => new
         {
             id = (int)a.Id,
             m = a.MemberId,
@@ -732,16 +776,98 @@ public sealed class ClubOsAlphaWallApiRouter
             @out = a.ReleasedAtUtc.HasValue ? ToUnixMs(a.ReleasedAtUtc.Value) : (long?)null
         }).ToList();
 
-        var visitByLocker = activeAssignments.ToDictionary(a => a.Locker!.LockerNumber, a => (int)a.Id);
+        var visitByLocker = relevantAssignments
+            .Where(a => a.IsActive)
+            .GroupBy(a => a.Locker!.LockerNumber)
+            .ToDictionary(g => g.Key, g => (int)g.First().Id);
+
+        var dbLockerNotes = await db.Lockers
+            .AsNoTracking()
+            .Where(l => l.Notes != null && l.Notes != "")
+            .ToDictionaryAsync(l => l.LockerNumber, l => l.Notes!, ct).ConfigureAwait(false);
 
         var lockers = summary.LockerTiles.OrderBy(t => t.LockerNumber).Select(t => new
         {
             no = t.LockerNumber,
             vip = t.ReservedForMemberId,
             off = !t.IsEnabled,
-            note = _lockerNotes.TryGetValue(t.LockerNumber, out var n) ? n : "",
+            note = _lockerNotes.TryGetValue(t.LockerNumber, out var n) ? n
+                : (dbLockerNotes.TryGetValue(t.LockerNumber, out var dn) ? dn : ""),
             visit = visitByLocker.TryGetValue(t.LockerNumber, out var vid) ? vid : (int?)null
         }).ToList();
+
+        var since90d = DateTime.UtcNow.AddDays(-90);
+        var txList = await db.PaymentTransactions
+            .AsNoTracking()
+            .Where(p => p.PaidAtUtc >= since90d)
+            .OrderByDescending(p => p.PaidAtUtc)
+            .Take(500)
+            .ToListAsync(ct).ConfigureAwait(false);
+
+        var subIds = txList.Where(t => t.SubscriptionId.HasValue).Select(t => t.SubscriptionId!.Value).Distinct().ToList();
+        var subMap = subIds.Count > 0
+            ? await db.MemberSubscriptions.AsNoTracking()
+                .Where(s => subIds.Contains(s.Id))
+                .ToDictionaryAsync(s => s.Id, ct).ConfigureAwait(false)
+            : new Dictionary<int, MemberSubscription>();
+
+        var defaultTariff = plans.FirstOrDefault()?.Id.ToString() ?? "daily";
+        var payments = txList.Select(t =>
+        {
+            MemberSubscription? sub = t.SubscriptionId.HasValue && subMap.TryGetValue(t.SubscriptionId.Value, out var s) ? s : null;
+            var isDeal = t.Method == PaymentMethod.Contract;
+            return new
+            {
+                id = (int)t.Id,
+                m = t.MemberId ?? 0,
+                ts = ToUnixMs(t.PaidAtUtc),
+                tariff = sub?.PlanId?.ToString() ?? defaultTariff,
+                @base = t.AmountIrr / 10,
+                ins = 0L,
+                total = (sub?.TotalAmountIrr ?? t.AmountIrr) / 10,
+                paid = isDeal ? 0L : t.AmountIrr / 10,
+                debt = (sub?.DebtAmountIrr ?? 0L) / 10,
+                disc = (sub?.DiscountIrr ?? 0L) / 10,
+                deal = isDeal ? t.AmountIrr / 10 : 0L,
+                method = MapPaymentMethodToUi(t.Method),
+                kind = MapPaymentKindToUi(t.Category, t.Description),
+                sub = t.SubscriptionId.HasValue ? $"S-{t.SubscriptionId.Value}" : (t.MemberId.HasValue ? $"S-{t.MemberId.Value}" : "")
+            };
+        }).ToList();
+
+        var refundList = await db.RefundRecords
+            .AsNoTracking()
+            .OrderByDescending(r => r.RefundedAtUtc)
+            .Take(100)
+            .ToListAsync(ct).ConfigureAwait(false);
+
+        var refunds = refundList.Select(r => new
+        {
+            id = (int)r.Id,
+            doc = $"R-{r.Id}",
+            ts = ToUnixMs(r.RefundedAtUtc),
+            m = r.MemberId,
+            sub = $"S-{r.SubscriptionId}",
+            amount = r.RefundAmountIrr / 10,
+            why = r.Reason,
+            note = r.ProcessedBy
+        }).ToList();
+
+        var multiPlans = await db.MembershipPlans
+            .Include(p => p.PlanDisciplines)
+            .ThenInclude(pd => pd.Discipline)
+            .AsNoTracking()
+            .Where(p => p.IsActive && p.WeeklyLimit.HasValue && p.WeeklyLimit > 0)
+            .ToListAsync(ct).ConfigureAwait(false);
+
+        var packages = multiPlans.Select(p => new
+        {
+            id = p.Id.ToString(),
+            title = p.Title,
+            price = p.PriceIrr / 10,
+            weekly = p.WeeklyLimit ?? 3,
+            parts = p.PlanDisciplines.Where(pd => pd.Discipline != null).Select(pd => pd.Discipline!.Name).ToArray()
+        }).ToArray();
 
         var boards = BoardLayout.Select(b => new
         {
@@ -784,8 +910,10 @@ public sealed class ClubOsAlphaWallApiRouter
         }).ToList();
 
         var existingIds = mappedMembers.Select(x => x.id).ToHashSet();
-        var missingIds = activeAssignments.Select(a => a.MemberId)
+        var missingIds = relevantAssignments.Select(a => a.MemberId)
             .Concat(summary.LockerTiles.Where(t => t.ReservedForMemberId.HasValue).Select(t => t.ReservedForMemberId!.Value))
+            .Concat(txList.Where(t => t.MemberId.HasValue).Select(t => t.MemberId!.Value))
+            .Concat(refundList.Select(r => r.MemberId))
             .Where(id => id > 0 && !existingIds.Contains(id))
             .Distinct()
             .ToList();
@@ -853,11 +981,11 @@ public sealed class ClubOsAlphaWallApiRouter
                 note = "جمعه‌ها تعطیل است"
             },
             tariffs,
-            packages = Array.Empty<object>(),
+            packages,
             slots,
             members = mappedMembers,
-            payments = Array.Empty<object>(),
-            refunds = Array.Empty<object>(),
+            payments,
+            refunds,
             closings = _cashClosings.ToArray(),
             visits,
             denies = _deniedVisits.ToArray(),
@@ -1008,6 +1136,30 @@ public sealed class ClubOsAlphaWallApiRouter
         "online" => PaymentMethod.Wallet,
         _ => PaymentMethod.CardPos
     };
+
+    private static string MapPaymentMethodToUi(PaymentMethod m) => m switch
+    {
+        PaymentMethod.Cash => "cash",
+        PaymentMethod.BankTransfer => "c2c",
+        PaymentMethod.Contract => "deal",
+        PaymentMethod.Wallet => "online",
+        _ => "pos"
+    };
+
+    private static string MapPaymentKindToUi(PaymentCategory cat, string? desc)
+    {
+        if (cat == PaymentCategory.Refund) return "settle";
+        if (!string.IsNullOrWhiteSpace(desc))
+        {
+            if (desc.Contains("تسویه")) return "settle";
+            if (desc.Contains("تمدید")) return "renew";
+            if (desc.Contains("ترکیبی")) return "mix";
+        }
+        return "new";
+    }
+
+    private static string Truncate(string s, int max) =>
+        string.IsNullOrEmpty(s) ? string.Empty : (s.Length <= max ? s : s[..max]);
 
     private static (int, string) Ok(object payload) => (200, JsonSerializer.Serialize(payload, JsonOpts));
     private static (int, string) Bad(string message) => (400, JsonSerializer.Serialize(new { ok = false, message, error = message }, JsonOpts));
