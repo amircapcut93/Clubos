@@ -187,6 +187,7 @@ public partial class MainWindow : Window
         services.AddSingleton<IMobileEventBus, MobileEventBus>();
         services.AddSingleton<ISlidingWindowRateLimiter, SlidingWindowRateLimiter>();
         services.AddSingleton<ClubOsMobileApiRouter>();
+        services.AddSingleton<ClubOsAlphaWallApiRouter>();
         services.AddSingleton<EmbeddedMcpHttpServer>();
         services.AddSingleton<AutoBackupScheduler>();
         services.AddSingleton<InAppAiAssistantService>();

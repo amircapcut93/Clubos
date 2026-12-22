@@ -35,10 +35,14 @@ public sealed class EmbeddedMcpHttpServer : IDisposable
     private readonly ClubOsWebApiRouter _apiRouter;
     private readonly ClubOsV1ApiRouter _v1Router;
     private readonly ClubOsMobileApiRouter _mobileRouter;
+    private readonly ClubOsAlphaWallApiRouter _alphaWallRouter;
     private readonly IHardwareBridgeAndBiometricsService _bridgeService;
     private readonly DateTime _startedAtUtc = DateTime.UtcNow;
     private readonly string _configPath;
     private readonly string _reactWwwRoot;
+    private readonly string _uiPacksDir;
+    private readonly string? _cliUiFile;
+    private readonly string? _cliUiDir;
     private readonly object _sync = new();
     private readonly string _uiSessionToken = "clubos_ui_" + Convert.ToHexString(RandomNumberGenerator.GetBytes(24)).ToLowerInvariant();
 
@@ -54,12 +58,14 @@ public sealed class EmbeddedMcpHttpServer : IDisposable
         ClubOsWebApiRouter apiRouter,
         ClubOsV1ApiRouter v1Router,
         ClubOsMobileApiRouter mobileRouter,
+        ClubOsAlphaWallApiRouter alphaWallRouter,
         IHardwareBridgeAndBiometricsService bridgeService)
     {
         _engine = engine;
         _apiRouter = apiRouter;
         _v1Router = v1Router;
         _mobileRouter = mobileRouter;
+        _alphaWallRouter = alphaWallRouter;
         _bridgeService = bridgeService;
         var dir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -67,6 +73,9 @@ public sealed class EmbeddedMcpHttpServer : IDisposable
         Directory.CreateDirectory(dir);
         _configPath = Path.Combine(dir, "mcp-server.json");
         _reactWwwRoot = Path.Combine(AppContext.BaseDirectory, "wwwroot-react");
+        _uiPacksDir = Path.Combine(AppContext.BaseDirectory, "ui-packs");
+        _cliUiFile = ResolveCliArg("--ui-file");
+        _cliUiDir = ResolveCliArg("--ui-dir");
         _config = LoadOrCreateConfig();
     }
 
@@ -246,6 +255,15 @@ public sealed class EmbeddedMcpHttpServer : IDisposable
             Encoding.UTF8.GetBytes(_uiSessionToken));
     }
 
+    private bool IsQueryUiTokenAuthorized(HttpListenerRequest req)
+    {
+        var token = req.QueryString["token"];
+        if (string.IsNullOrWhiteSpace(token)) return false;
+        return CryptographicOperations.FixedTimeEquals(
+            Encoding.UTF8.GetBytes(token.Trim()),
+            Encoding.UTF8.GetBytes(_uiSessionToken));
+    }
+
     private static bool IsJsonContentType(HttpListenerRequest req)
     {
         var ctHeader = req.ContentType ?? string.Empty;
@@ -286,7 +304,7 @@ public sealed class EmbeddedMcpHttpServer : IDisposable
                 res.Headers["Vary"] = "Origin";
             }
             res.Headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization, X-MCP-Token, X-ClubOS-Token";
-            res.Headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS";
+            res.Headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, DELETE, OPTIONS";
 
             if (string.Equals(req.HttpMethod, "OPTIONS", StringComparison.OrdinalIgnoreCase))
             {
@@ -300,6 +318,7 @@ public sealed class EmbeddedMcpHttpServer : IDisposable
             var clientIp = ResolveClientIp(req);
 
             if (string.Equals(path, "/health", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(path, "/api/health", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(path, "/api/v1/health", StringComparison.OrdinalIgnoreCase))
             {
                 var health = JsonSerializer.Serialize(new
@@ -371,6 +390,13 @@ public sealed class EmbeddedMcpHttpServer : IDisposable
                 return;
             }
 
+            if (string.Equals(path, "/api/v1/ui/packs", StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(req.HttpMethod, "GET", StringComparison.OrdinalIgnoreCase))
+            {
+                await WriteJsonAsync(res, 200, BuildUiPacksJson()).ConfigureAwait(false);
+                return;
+            }
+
             if (path.StartsWith("/api/v1/", StringComparison.OrdinalIgnoreCase))
             {
                 string apiBody = req.HasEntityBody
@@ -388,6 +414,18 @@ public sealed class EmbeddedMcpHttpServer : IDisposable
                 return;
             }
 
+            if (string.Equals(path, "/api/ui/events", StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(req.HttpMethod, "GET", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!IsUiSessionAuthorized(req) && !IsAuthorized(req) && !IsQueryUiTokenAuthorized(req))
+                {
+                    await WriteJsonAsync(res, 401, """{"error":"Unauthorized. Missing or invalid X-ClubOS-Token."}""").ConfigureAwait(false);
+                    return;
+                }
+                await _alphaWallRouter.HandleSseAsync(ctx, ct).ConfigureAwait(false);
+                return;
+            }
+
             if (path.StartsWith("/api/", StringComparison.OrdinalIgnoreCase))
             {
                 // Q01: Require per-launch X-ClubOS-Token (or valid MCP Bearer token) on all /api/* routes
@@ -397,7 +435,13 @@ public sealed class EmbeddedMcpHttpServer : IDisposable
                     return;
                 }
 
-                if (string.Equals(req.HttpMethod, "POST", StringComparison.OrdinalIgnoreCase) && !IsJsonContentType(req))
+                var isWriteWithBody =
+                    (string.Equals(req.HttpMethod, "POST", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(req.HttpMethod, "PUT", StringComparison.OrdinalIgnoreCase)) &&
+                    req.HasEntityBody &&
+                    req.ContentLength64 != 0;
+
+                if (isWriteWithBody && !IsJsonContentType(req))
                 {
                     await WriteJsonAsync(res, 415, """{"error":"Content-Type must be application/json."}""").ConfigureAwait(false);
                     return;
@@ -406,6 +450,19 @@ public sealed class EmbeddedMcpHttpServer : IDisposable
                 string apiBody = req.HasEntityBody
                     ? await ReadBodyWithLimitAsync(req, MaxRequestBodyBytes, ct).ConfigureAwait(false)
                     : string.Empty;
+
+                var alphaHandled = await _alphaWallRouter.TryHandleAsync(
+                    req.HttpMethod.ToUpperInvariant(),
+                    path,
+                    req.Url?.Query,
+                    apiBody,
+                    ct).ConfigureAwait(false);
+                if (alphaHandled.HasValue)
+                {
+                    await WriteJsonAsync(res, alphaHandled.Value.StatusCode, alphaHandled.Value.Json).ConfigureAwait(false);
+                    return;
+                }
+
                 var (code, json) = await _apiRouter.HandleAsync(
                     req.HttpMethod.ToUpperInvariant(),
                     path,
@@ -593,9 +650,168 @@ public sealed class EmbeddedMcpHttpServer : IDisposable
         return false;
     }
 
+    private static string? ResolveCliArg(string key)
+    {
+        var args = Environment.GetCommandLineArgs();
+        for (var i = 0; i < args.Length; i++)
+        {
+            var arg = args[i];
+            if (string.Equals(arg, key, StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
+                return args[i + 1];
+            if (arg.StartsWith(key + "=", StringComparison.OrdinalIgnoreCase))
+                return arg[(key.Length + 1)..];
+        }
+        return null;
+    }
+
+    private string? ResolvePluggableHtmlPath()
+    {
+        if (!string.IsNullOrWhiteSpace(_cliUiFile) && File.Exists(_cliUiFile))
+            return Path.GetFullPath(_cliUiFile);
+
+        var activePack = Path.Combine(_uiPacksDir, "active.html");
+        if (File.Exists(activePack))
+            return activePack;
+
+        return null;
+    }
+
+    private string BuildUiPacksJson()
+    {
+        var activeHtml = ResolvePluggableHtmlPath();
+        var activeSource = activeHtml != null
+            ? (!string.IsNullOrWhiteSpace(_cliUiFile) && File.Exists(_cliUiFile) ? "cli-ui-file" : "ui-packs-active")
+            : (!string.IsNullOrWhiteSpace(_cliUiDir) && Directory.Exists(_cliUiDir) ? "cli-ui-dir" : "wwwroot-react");
+
+        var packs = Directory.Exists(_uiPacksDir)
+            ? Directory.GetFiles(_uiPacksDir, "*.html")
+                .Select(Path.GetFileName)
+                .Where(n => !string.IsNullOrWhiteSpace(n))
+                .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
+                .ToArray()
+            : Array.Empty<string>();
+
+        return JsonSerializer.Serialize(new
+        {
+            activeSource,
+            activeFile = activeHtml != null ? Path.GetFileName(activeHtml) : null,
+            uiPacksDir = _uiPacksDir,
+            availablePacks = packs
+        });
+    }
+
+    private string InjectUiSessionToken(string html)
+    {
+        var metaTag = $"<meta name=\"clubos-session-token\" content=\"{_uiSessionToken}\">";
+        var shim = $$"""
+<script>
+(function(){
+  var t = {{JsonSerializer.Serialize(_uiSessionToken)}};
+  var origFetch = window.fetch;
+  if (typeof origFetch === 'function') {
+    window.fetch = function(input, init) {
+      var url = typeof input === 'string' ? input : (input && input.url ? input.url : '');
+      var isSameApi = url.startsWith('/api/') || url === '/mcp' || url.startsWith(location.origin + '/api/') || url.startsWith(location.origin + '/mcp');
+      if (isSameApi) {
+        init = Object.assign({}, init);
+        var h = new Headers(init.headers || {});
+        if (!h.has('X-ClubOS-Token')) h.set('X-ClubOS-Token', t);
+        init.headers = h;
+      }
+      return origFetch.call(this, input, init);
+    };
+  }
+  var OrigES = window.EventSource;
+  if (typeof OrigES === 'function') {
+    window.EventSource = function(url, cfg) {
+      if (typeof url === 'string' && url.indexOf('/api/ui/events') !== -1 && url.indexOf('token=') === -1) {
+        url += (url.indexOf('?') === -1 ? '?' : '&') + 'token=' + encodeURIComponent(t);
+      }
+      return new OrigES(url, cfg);
+    };
+    window.EventSource.prototype = OrigES.prototype;
+  }
+})();
+</script>
+""";
+        var injection = $"  {metaTag}\n{shim}";
+        return html.Contains("</head>", StringComparison.OrdinalIgnoreCase)
+            ? html.Replace("</head>", $"{injection}\n</head>", StringComparison.OrdinalIgnoreCase)
+            : injection + html;
+    }
+
     private async Task ServeStaticReactAsync(HttpListenerResponse res, string path)
     {
+        // 1. Direct preview of any standalone HTML UI pack via /ui-packs/<name>.html
+        if (path.StartsWith("/ui-packs/", StringComparison.OrdinalIgnoreCase))
+        {
+            var packName = path["/ui-packs/".Length..].Trim('/');
+            if (string.IsNullOrWhiteSpace(packName) ||
+                packName.Contains("..", StringComparison.Ordinal) ||
+                packName.Contains('/') ||
+                packName.Contains('\\') ||
+                packName.Contains(':', StringComparison.Ordinal) ||
+                packName.Contains('\0', StringComparison.Ordinal) ||
+                !packName.EndsWith(".html", StringComparison.OrdinalIgnoreCase))
+            {
+                res.StatusCode = 403;
+                res.Close();
+                return;
+            }
+
+            var canonicalPacksRoot = Path.GetFullPath(_uiPacksDir);
+            var packsRootWithSep = canonicalPacksRoot.EndsWith(Path.DirectorySeparatorChar)
+                ? canonicalPacksRoot
+                : canonicalPacksRoot + Path.DirectorySeparatorChar;
+            var packFull = Path.GetFullPath(Path.Combine(canonicalPacksRoot, packName));
+
+            if (!packFull.StartsWith(packsRootWithSep, StringComparison.OrdinalIgnoreCase))
+            {
+                res.StatusCode = 403;
+                res.Close();
+                return;
+            }
+
+            if (!File.Exists(packFull))
+            {
+                await WriteJsonAsync(res, 404, """{"error":"ui pack not found"}""").ConfigureAwait(false);
+                return;
+            }
+
+            res.Headers["Cache-Control"] = "no-store";
+            var packHtml = await File.ReadAllTextAsync(packFull, Encoding.UTF8).ConfigureAwait(false);
+            var packBytes = Encoding.UTF8.GetBytes(InjectUiSessionToken(packHtml));
+            res.ContentType = "text/html; charset=utf-8";
+            res.StatusCode = 200;
+            res.ContentLength64 = packBytes.Length;
+            await res.OutputStream.WriteAsync(packBytes).ConfigureAwait(false);
+            res.Close();
+            return;
+        }
+
         var cleanRel = path.TrimStart('/').Replace('/', Path.DirectorySeparatorChar);
+        var isSpaRoot = string.IsNullOrWhiteSpace(cleanRel) ||
+                        string.Equals(cleanRel, "index.html", StringComparison.OrdinalIgnoreCase) ||
+                        !cleanRel.Contains('.');
+
+        // 2. Pluggable single-file HTML UI override (--ui-file <path> or ui-packs/active.html)
+        if (isSpaRoot)
+        {
+            var pluggableHtml = ResolvePluggableHtmlPath();
+            if (pluggableHtml != null)
+            {
+                res.Headers["Cache-Control"] = "no-store";
+                var html = await File.ReadAllTextAsync(pluggableHtml, Encoding.UTF8).ConfigureAwait(false);
+                var htmlBytes = Encoding.UTF8.GetBytes(InjectUiSessionToken(html));
+                res.ContentType = "text/html; charset=utf-8";
+                res.StatusCode = 200;
+                res.ContentLength64 = htmlBytes.Length;
+                await res.OutputStream.WriteAsync(htmlBytes).ConfigureAwait(false);
+                res.Close();
+                return;
+            }
+        }
+
         if (string.IsNullOrWhiteSpace(cleanRel) || !cleanRel.Contains('.'))
         {
             cleanRel = "index.html";
@@ -612,7 +828,11 @@ public sealed class EmbeddedMcpHttpServer : IDisposable
             return;
         }
 
-        var canonicalRoot = Path.GetFullPath(_reactWwwRoot);
+        var staticRoot = !string.IsNullOrWhiteSpace(_cliUiDir) && Directory.Exists(_cliUiDir)
+            ? _cliUiDir
+            : _reactWwwRoot;
+
+        var canonicalRoot = Path.GetFullPath(staticRoot);
         var rootWithSep = canonicalRoot.EndsWith(Path.DirectorySeparatorChar)
             ? canonicalRoot
             : canonicalRoot + Path.DirectorySeparatorChar;
@@ -632,7 +852,7 @@ public sealed class EmbeddedMcpHttpServer : IDisposable
 
         if (!File.Exists(fullPath))
         {
-            await WriteJsonAsync(res, 404, """{"error":"wwwroot-react not built"}""").ConfigureAwait(false);
+            await WriteJsonAsync(res, 404, """{"error":"No UI found. Build wwwroot-react or place an HTML UI in ui-packs/active.html"}""").ConfigureAwait(false);
             return;
         }
 
@@ -642,11 +862,7 @@ public sealed class EmbeddedMcpHttpServer : IDisposable
         {
             // Q01: Inject per-launch UI session token into served HTML for WebView2 SPA
             var html = await File.ReadAllTextAsync(fullPath, Encoding.UTF8).ConfigureAwait(false);
-            var metaTag = $"<meta name=\"clubos-session-token\" content=\"{_uiSessionToken}\">";
-            html = html.Contains("</head>", StringComparison.OrdinalIgnoreCase)
-                ? html.Replace("</head>", $"  {metaTag}\n</head>", StringComparison.OrdinalIgnoreCase)
-                : metaTag + html;
-            bytes = Encoding.UTF8.GetBytes(html);
+            bytes = Encoding.UTF8.GetBytes(InjectUiSessionToken(html));
         }
         else
         {
