@@ -631,6 +631,7 @@ public sealed class ClubOsAlphaWallApiRouter
                 id = m.Id,
                 first = parts.Length > 0 ? parts[0] : m.FullName,
                 last = parts.Length > 1 ? parts[1] : "",
+                g = "m",
                 phone = m.PhoneNumber ?? "",
                 nid = "",
                 tariff = plans.FirstOrDefault()?.Id.ToString() ?? "daily",

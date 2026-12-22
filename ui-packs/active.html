@@ -1214,7 +1214,7 @@ function seed(){
 let db=seed();
 
 /* ---------- پرس‌وجوها ---------- */
-const M=id=>db.members[id-1001],V=id=>db.visits[id-1],lk=no=>db.lockers[no-1];
+const M=id=>db.members.find(x=>x.id===id)||db.members[id-1001],V=id=>db.visits.find(x=>x.id===id)||db.visits[id-1],lk=no=>db.lockers.find(x=>x.no===no)||db.lockers[no-1];
 const BOARD_LAYOUT=[
   {id:1,ip:'192.168.1.201',start:1,end:16,count:16,vip:false},
   {id:2,ip:'192.168.1.202',start:17,end:32,count:16,vip:false},
@@ -1234,8 +1234,8 @@ const MST={active:['فعال','free'],near:['نزدیک انقضا','vip'],expir
 const PAY={pos:['کارت‌خوان','card'],cash:['نقد','cash'],c2c:['کارت‌به‌کارت','transfer'],online:['آنلاین','wifi'],deal:['توافقی','deal'],mix:['ترکیبی','card']};
 const KIND={new:'ثبت‌نام',renew:'تمدید',settle:'تسویه بدهی',mix:'پرداخت ترکیبی'};
 const mst=m=>m.cancelled?'cancelled':m.end<now()||left(m)<=0?'expired':dleft(m)<=5||left(m)<=2?'near':'active';
-const isLate=v=>!v.out&&now()-v.in>db.set.lateHours*HOUR;
-const lstate=L=>L.visit?(isLate(V(L.visit))?'late':'busy'):L.off?'off':L.vip?'vip':'free';
+const isLate=v=>!!v&&!v.out&&now()-v.in>db.set.lateHours*HOUR;
+const lstate=L=>{const v=L&&L.visit?V(L.visit):null;return v?(isLate(v)?'late':'busy'):L&&L.off?'off':L&&L.vip?'vip':'free'};
 const inside=()=>db.visits.filter(v=>!v.out),openVisit=id=>db.visits.find(v=>v.m===id&&!v.out);
 const plans=()=>[...db.tariffs,...db.packages.map(p=>({id:p.id,name:p.title,sessions:p.weekly*4,days:30,price:p.price,pack:true}))];
 const plan=id=>plans().find(p=>p.id===id)||{id,name:'تعرفه حذف‌شده',sessions:12,days:30,price:0};
@@ -2412,7 +2412,7 @@ async function makeBackup(){
   if(!Core.live)await wait(700);
   ui.bakBusy=false;await run('backup.make',{sum:s,mb:+(db.backups[0].mb+.1).toFixed(1),path:ui.backup2.trim()});
 }
-PARTS['set-bak']=()=>{const b=db.backups[0];return`<header><h2>پشتیبان دیتابیس</h2><p>هر بکاپ با امضای یکپارچگی ذخیره و هم‌زمان در مسیر دوم کپی می‌شود.</p></header><div class="stack"><p>آخرین بکاپ: <b>${agoD(b.ts)} ساعت ${tm(b.ts)}</b>، ${dec(b.mb)} مگابایت، ${b.ok?'امضا تایید شده':'امضا بررسی نشده'}.</p>
+PARTS['set-bak']=()=>{const b=db.backups[0]||{ts:now(),mb:0,sum:'—',ok:false,copy:false};return`<header><h2>پشتیبان دیتابیس</h2><p>هر بکاپ با امضای یکپارچگی ذخیره و هم‌زمان در مسیر دوم کپی می‌شود.</p></header><div class="stack"><p>آخرین بکاپ: <b>${agoD(b.ts)} ساعت ${tm(b.ts)}</b>، ${dec(b.mb)} مگابایت، ${b.ok?'امضا تایید شده':'امضا بررسی نشده'}.</p>
   <div class="row"><div style="flex:0 1 380px;min-width:220px">${inp('مسیر دوم','backup2',{type:'ltr',ph:'D:\\ClubOS-Backup'})}</div>${btn(ui.bakBusy?'در حال تهیه بکاپ':'تهیه بکاپ فوری','backup-now',{k:'pri',i:'db',off:ui.bakBusy})}</div></div>`};
 PARTS['set-bakl']=()=>`<header><h2>تاریخچه بکاپ‌ها</h2></header><div class="tw"><table class="tbl"><thead><tr><th scope="col">فایل</th><th scope="col">تاریخ و ساعت</th><th scope="col">حجم</th><th scope="col">مسیر دوم</th><th scope="col">امضا</th><th scope="col">سلامت</th><th scope="col"><span class="sr">عملیات</span></th></tr></thead><tbody>${db.backups.slice(0,14).map(b=>`<tr><td><span class="code">${bakName(b)}</span></td><td>${dLong(b.ts)}، ${tm(b.ts)}</td><td>${dec(b.mb)} مگابایت</td><td>${b.copy?'کپی شد':'<span class="neg">کپی نشد</span>'}</td><td><span class="code" title="${b.sum}">${b.sum.slice(0,10)}</span></td><td>${ui.testing===b.id?tag('در حال آزمون','busy'):b.ok?tag('سالم','free'):tag('آزمون نشده','vip')}</td><td><div class="acts">${btn('تست سلامت','backup-test',{k:'sm',d:{id:b.id},off:!!ui.testing})}</div></td></tr>`).join('')}</tbody></table></div>`;
 
