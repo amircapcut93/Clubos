@@ -767,6 +767,13 @@ public sealed class ClubOsAlphaWallApiRouter
             .AsNoTracking()
             .ToListAsync(ct).ConfigureAwait(false);
 
+        var todayAttendances = await db.AttendanceRecords
+            .AsNoTracking()
+            .Where(a => a.EnteredAtUtc >= todayStartUtc && !a.IsBlocked)
+            .OrderBy(a => a.EnteredAtUtc)
+            .Take(400)
+            .ToListAsync(ct).ConfigureAwait(false);
+
         var visits = relevantAssignments.Select(a => new
         {
             id = (int)a.Id,
@@ -775,6 +782,24 @@ public sealed class ClubOsAlphaWallApiRouter
             @in = ToUnixMs(a.AssignedAtUtc),
             @out = a.ReleasedAtUtc.HasValue ? ToUnixMs(a.ReleasedAtUtc.Value) : (long?)null
         }).ToList();
+
+        foreach (var att in todayAttendances)
+        {
+            var attLocker = att.LockerNumber ?? 0;
+            var dup = relevantAssignments.Any(a =>
+                a.MemberId == att.MemberId &&
+                (a.Locker!.LockerNumber == attLocker || attLocker == 0) &&
+                Math.Abs((a.AssignedAtUtc - att.EnteredAtUtc).TotalMinutes) < 5);
+            if (dup) continue;
+            visits.Add(new
+            {
+                id = -(int)(att.Id % 1_000_000_000L),
+                m = att.MemberId,
+                l = attLocker,
+                @in = ToUnixMs(att.EnteredAtUtc),
+                @out = att.ExitedAtUtc.HasValue ? ToUnixMs(att.ExitedAtUtc.Value) : (long?)null
+            });
+        }
 
         var visitByLocker = relevantAssignments
             .Where(a => a.IsActive)
@@ -911,6 +936,7 @@ public sealed class ClubOsAlphaWallApiRouter
 
         var existingIds = mappedMembers.Select(x => x.id).ToHashSet();
         var missingIds = relevantAssignments.Select(a => a.MemberId)
+            .Concat(todayAttendances.Select(a => a.MemberId))
             .Concat(summary.LockerTiles.Where(t => t.ReservedForMemberId.HasValue).Select(t => t.ReservedForMemberId!.Value))
             .Concat(txList.Where(t => t.MemberId.HasValue).Select(t => t.MemberId!.Value))
             .Concat(refundList.Select(r => r.MemberId))

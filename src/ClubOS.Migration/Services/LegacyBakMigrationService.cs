@@ -93,7 +93,7 @@ public sealed class LegacyBakMigrationService : ILegacyBakMigrator
         try
         {
             await RestoreToTempStagingAsync(backupFilePath, tempStageDb, inspection.LogicalDataName!, inspection.LogicalLogName, cancellationToken).ConfigureAwait(false);
-            return await ImportFromStagingDatabaseAsync(tempStageDb, dryRun, cancellationToken).ConfigureAwait(false);
+            return await ImportFromStagingDatabaseAsync(tempStageDb, dryRun, syncActiveLockers: true, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -504,10 +504,13 @@ public sealed class LegacyBakMigrationService : ILegacyBakMigrator
                 }
             }
 
-            var activeLockerIds = syncActiveLockers
-                ? new HashSet<int>(await db.LockerAssignments.Where(a => a.IsActive).Select(a => a.LockerId).ToListAsync(cancellationToken).ConfigureAwait(false))
-                : new HashSet<int>();
+            var activeAssignmentsByLockerId = syncActiveLockers
+                ? (await db.LockerAssignments.Where(a => a.IsActive).ToListAsync(cancellationToken).ConfigureAwait(false))
+                    .GroupBy(a => a.LockerId)
+                    .ToDictionary(g => g.Key, g => g.OrderByDescending(a => a.AssignedAtUtc).ToList())
+                : new Dictionary<int, List<LockerAssignment>>();
 
+            var closedStale = 0;
             foreach (var lk in lockerRows)
             {
                 if (!targetLockers.TryGetValue(lk.LockerNumber, out var target)) continue;
@@ -517,30 +520,71 @@ public sealed class LegacyBakMigrationService : ILegacyBakMigrator
                 {
                     target.ReservedForMemberId = resMember.Id;
                 }
-
-                if (syncActiveLockers &&
-                    lk.IsActive &&
-                    lk.OccupiedLegacyMemberId.HasValue &&
-                    string.IsNullOrWhiteSpace(lk.ReleaseTime) &&
-                    !activeLockerIds.Contains(target.Id) &&
-                    memberByLegacyId.TryGetValue(lk.OccupiedLegacyMemberId.Value, out var occMember))
+                else
                 {
-                    var assignedUtc = CombineTehranDateAndTimeToUtc(lk.AllocateDate?.Date ?? PersianDateHelper.TehranToday, lk.AllocateTime);
-                    db.LockerAssignments.Add(new LockerAssignment
+                    target.ReservedForMemberId = null;
+                }
+
+                if (syncActiveLockers)
+                {
+                    Member? occMember = null;
+                    var isOccupiedInBorna =
+                        lk.IsActive &&
+                        lk.OccupiedLegacyMemberId.HasValue &&
+                        string.IsNullOrWhiteSpace(lk.ReleaseTime) &&
+                        memberByLegacyId.TryGetValue(lk.OccupiedLegacyMemberId.Value, out occMember);
+
+                    activeAssignmentsByLockerId.TryGetValue(target.Id, out var openList);
+                    var releaseUtc = !string.IsNullOrWhiteSpace(lk.ReleaseTime)
+                        ? CombineTehranDateAndTimeToUtc(lk.AllocateDate?.Date ?? PersianDateHelper.TehranToday, lk.ReleaseTime)
+                        : DateTime.UtcNow;
+
+                    if (!isOccupiedInBorna)
                     {
-                        LockerId = target.Id,
-                        MemberId = occMember.Id,
-                        AssignedAtUtc = assignedUtc,
-                        IsActive = true
-                    });
-                    activeLockerIds.Add(target.Id);
-                    activeSynced++;
+                        if (openList is { Count: > 0 })
+                        {
+                            foreach (var a in openList)
+                            {
+                                a.IsActive = false;
+                                a.ReleasedAtUtc = releaseUtc;
+                                a.ReleaseReason = "آزادسازی همگام از بکاپ برنا";
+                                closedStale++;
+                            }
+                        }
+                    }
+                    else
+                    {
+                        var assignedUtc = CombineTehranDateAndTimeToUtc(lk.AllocateDate?.Date ?? PersianDateHelper.TehranToday, lk.AllocateTime);
+                        var keep = openList?.FirstOrDefault(a => a.MemberId == occMember!.Id);
+                        if (openList is { Count: > 0 })
+                        {
+                            foreach (var a in openList)
+                            {
+                                if (keep is not null && a.Id == keep.Id) continue;
+                                a.IsActive = false;
+                                a.ReleasedAtUtc = DateTime.UtcNow;
+                                a.ReleaseReason = "آزادسازی/جابه‌جایی همگام از بکاپ برنا";
+                                closedStale++;
+                            }
+                        }
+                        if (keep is null)
+                        {
+                            db.LockerAssignments.Add(new LockerAssignment
+                            {
+                                LockerId = target.Id,
+                                MemberId = occMember!.Id,
+                                AssignedAtUtc = assignedUtc,
+                                IsActive = true
+                            });
+                            activeSynced++;
+                        }
+                    }
                 }
 
                 lockersUpdated++;
             }
 
-            var syncNote = syncActiveLockers ? $" ({activeSynced} کمد اشغال همگام شد)" : "";
+            var syncNote = syncActiveLockers ? $" ({activeSynced} کمد اشغال همگام و {closedStale} کمد آزاد/بسته شد)" : "";
             db.AuditLogs.Add(new AuditLog
             {
                 Category = "Migration",
@@ -890,6 +934,13 @@ public sealed class LegacyBakMigrationService : ILegacyBakMigrator
         HashSet<long> existingEntranceIds,
         CancellationToken ct)
     {
+        var openLegacyIds = new HashSet<long>(
+            await db.AttendanceRecords.AsNoTracking()
+                .Where(a => a.LegacyEntranceId.HasValue && a.ExitedAtUtc == null)
+                .Select(a => a.LegacyEntranceId!.Value)
+                .ToListAsync(ct).ConfigureAwait(false));
+        var exitUpdates = new Dictionary<long, DateTime>();
+
         await using var cmd = src.CreateCommand();
         cmd.CommandTimeout = 180;
         cmd.CommandText = "SELECT EnterID, MemberID_Int, EnterDate, EnterTime, ExitTime, LockerNumber, feesID, EnterType FROM dbo.tbl_Entrance ORDER BY EnterID";
@@ -905,7 +956,24 @@ public sealed class LegacyBakMigrationService : ILegacyBakMigrator
             while (await r.ReadAsync(ct).ConfigureAwait(false))
             {
                 var enterId = Convert.ToInt64(r.GetValue(0));
-                if (existingEntranceIds.Contains(enterId)) continue;
+                if (existingEntranceIds.Contains(enterId))
+                {
+                    if (openLegacyIds.Contains(enterId))
+                    {
+                        var exStr = r.IsDBNull(4) ? null : r.GetString(4);
+                        if (!string.IsNullOrWhiteSpace(exStr))
+                        {
+                            var edStr = r.IsDBNull(2) ? null : r.GetString(2);
+                            var etStr = r.IsDBNull(3) ? null : r.GetString(3);
+                            var dLocal = PersianDateHelper.TryParsePersianDate(edStr, out var dd) ? dd : PersianDateHelper.TehranToday;
+                            var inUtc = CombineTehranDateAndTimeToUtc(dLocal, etStr);
+                            var outUtc = CombineTehranDateAndTimeToUtc(dLocal, exStr);
+                            if (outUtc < inUtc) outUtc = outUtc.AddDays(1);
+                            exitUpdates[enterId] = outUtc;
+                        }
+                    }
+                    continue;
+                }
 
                 var legMemId = r.IsDBNull(1) ? 0 : r.GetInt32(1);
                 if (!memberByLegacyId.TryGetValue(legMemId, out var mem)) continue;
@@ -956,6 +1024,31 @@ public sealed class LegacyBakMigrationService : ILegacyBakMigrator
             {
                 await db.SaveChangesAsync(ct).ConfigureAwait(false);
                 db.ChangeTracker.Clear();
+            }
+
+            if (exitUpdates.Count > 0)
+            {
+                db.ChangeTracker.AutoDetectChangesEnabled = true;
+                var keys = exitUpdates.Keys.ToList();
+                for (var i = 0; i < keys.Count; i += 500)
+                {
+                    var chunk = keys.Skip(i).Take(500).ToList();
+                    var rowsToUpdate = await db.AttendanceRecords
+                        .Where(a => a.LegacyEntranceId.HasValue && chunk.Contains(a.LegacyEntranceId.Value) && a.ExitedAtUtc == null)
+                        .ToListAsync(ct).ConfigureAwait(false);
+                    foreach (var row in rowsToUpdate)
+                    {
+                        if (row.LegacyEntranceId.HasValue && exitUpdates.TryGetValue(row.LegacyEntranceId.Value, out var outUtc))
+                        {
+                            row.ExitedAtUtc = outUtc;
+                        }
+                    }
+                    if (rowsToUpdate.Count > 0)
+                    {
+                        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+                        db.ChangeTracker.Clear();
+                    }
+                }
             }
         }
         finally

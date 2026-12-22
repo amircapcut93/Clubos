@@ -1627,12 +1627,14 @@ public sealed class BornaRealtimeSyncEngine : IDisposable
                 var bornaReportedRelease =
                     _bornaManagedLockerNumbers.Contains(lk.LockerNumber) ||
                     (prevSigFound && prevSig.OccupiedMemberId != 0) ||
-                    (!prevSigFound && !string.IsNullOrWhiteSpace(lk.ReleaseTime) && lk.OccupiedLegacyMemberId is null);
+                    !string.IsNullOrWhiteSpace(lk.ReleaseTime);
 
                 if (bornaReportedRelease)
                 {
                     currentAssignment.IsActive = false;
-                    currentAssignment.ReleasedAtUtc = DateTime.UtcNow;
+                    currentAssignment.ReleasedAtUtc = !string.IsNullOrWhiteSpace(lk.ReleaseTime)
+                        ? CombineTehranDateAndTimeToUtc(lk.AllocateDate?.Date ?? PersianDateHelper.TehranToday, lk.ReleaseTime)
+                        : DateTime.UtcNow;
                     currentAssignment.ReleaseReason = "آزادسازی همگام از برنا";
                     _bornaManagedLockerNumbers.Remove(lk.LockerNumber);
                     releasedAny = true;
