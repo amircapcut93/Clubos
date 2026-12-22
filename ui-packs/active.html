@@ -1228,7 +1228,7 @@ const bno=no=>(BOARD_LAYOUT.find(x=>no>=x.start&&no<=x.end)||BOARD_LAYOUT[0]).id
 const bd=no=>db.boards[bno(no)-1];
 const port=no=>no-bmeta(bno(no)).start+1;
 window.ClubOSAdapter={version:MANIFEST.ui.version,manifest:MANIFEST,boardLayout:BOARD_LAYOUT,get live(){return Core.live},get base(){return Core.base},connect:q=>Core.connect(q),send:(op,p)=>Core.send(op,p),getSnapshot:()=>db};
-const full=m=>m.first+' '+m.last,left=m=>Math.max(0,m.total-m.used),dleft=m=>Math.ceil((m.end-now())/DAY);
+const full=m=>m?((m.first||'')+(m.last?' '+m.last:'')).trim()||('عضو #'+m.id):'عضو ناشناس',left=m=>m?Math.max(0,(m.total||0)-(m.used||0)):0,dleft=m=>m&&m.end?Math.ceil((m.end-now())/DAY):0;
 const STT={free:'آزاد',busy:'پر',vip:'رزرو VIP',off:'غیرفعال',late:'معوق'};
 const MST={active:['فعال','free'],near:['نزدیک انقضا','vip'],expired:['منقضی','late'],cancelled:['لغوشده','off']};
 const PAY={pos:['کارت‌خوان','card'],cash:['نقد','cash'],c2c:['کارت‌به‌کارت','transfer'],online:['آنلاین','wifi'],deal:['توافقی','deal'],mix:['ترکیبی','card']};

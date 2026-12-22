@@ -648,6 +648,41 @@ public sealed class ClubOsAlphaWallApiRouter
             };
         }).ToList();
 
+        var existingIds = mappedMembers.Select(x => x.id).ToHashSet();
+        var missingIds = activeAssignments.Select(a => a.MemberId)
+            .Concat(summary.LockerTiles.Where(t => t.ReservedForMemberId.HasValue).Select(t => t.ReservedForMemberId!.Value))
+            .Where(id => id > 0 && !existingIds.Contains(id))
+            .Distinct()
+            .ToList();
+        if (missingIds.Count > 0)
+        {
+            var extraMembers = await db.Members.AsNoTracking()
+                .Where(m => missingIds.Contains(m.Id))
+                .ToListAsync(ct).ConfigureAwait(false);
+            foreach (var m in extraMembers)
+            {
+                var parts = (m.FullName ?? string.Empty).Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
+                mappedMembers.Add(new
+                {
+                    id = m.Id,
+                    first = parts.Length > 0 ? parts[0] : m.FullName,
+                    last = parts.Length > 1 ? parts[1] : "",
+                    g = "m",
+                    phone = m.PhoneNumber ?? "",
+                    nid = "",
+                    tariff = plans.FirstOrDefault()?.Id.ToString() ?? "daily",
+                    total = 12,
+                    used = 0,
+                    end = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                    debt = 0L,
+                    ins = (long?)null,
+                    vip = (int?)null,
+                    fingers = new[] { false, false, false },
+                    cancelled = m.Status == MemberStatus.Archived
+                });
+            }
+        }
+
         var tariffs = plans.Select(p => new
         {
             id = p.Id.ToString(),
