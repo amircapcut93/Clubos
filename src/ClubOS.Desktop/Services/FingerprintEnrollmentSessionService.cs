@@ -406,7 +406,7 @@ public sealed class FingerprintEnrollmentSessionService
                         state.SlotIndex,
                         state.FingerLabel,
                         state.TerminalFingerprintId,
-                        state.FinalTemplateBytes),
+                        state.IsSimulated ? null : state.FinalTemplateBytes), // قالب شبیه‌سازی‌شده در پرونده عضو ذخیره نمی‌شود
                     ct).ConfigureAwait(false);
 
                 state.TerminalFingerprintId = savedDto.TerminalFingerprintId;
@@ -471,7 +471,7 @@ public sealed class FingerprintEnrollmentSessionService
                     state.SlotIndex,
                     state.FingerLabel,
                     state.TerminalFingerprintId,
-                    state.FinalTemplateBytes),
+                    state.IsSimulated ? null : state.FinalTemplateBytes),
                 ct).ConfigureAwait(false);
 
             state.MemberId = request.MemberId;

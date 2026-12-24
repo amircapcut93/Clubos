@@ -104,10 +104,20 @@ public sealed class ResilientWifiLockerController : ILockerController, IDisposab
         var gate = _boardGates.GetOrAdd(boardIp, _ => new SemaphoreSlim(1, 1));
         var gateAcquired = false;
 
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _shutdown.Token);
         try
         {
-            await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            await gate.WaitAsync(linked.Token).ConfigureAwait(false);
             gateAcquired = true;
+
+            // مدار ممکن است هنگام انتظار در صف باز شده باشد؛ بدون این، هر فرمان صف‌شده ۱.۵ ثانیه دیگر به برد مرده می‌کوبد.
+            if (_boardCircuitOpenUntilUtc.TryGetValue(boardIp, out circuitUntil) && DateTime.UtcNow < circuitUntil)
+            {
+                return new LockerCommandResult(
+                    false, lockerNumber, boardIp, boardPortZeroBased, 0, sw.ElapsedMilliseconds, false,
+                    $"مدار حفاظتی برد {boardIp} باز است؛ فرمان ارسال نشد.",
+                    "CircuitOpen");
+            }
 
             if (_lockerDebounceUntilUtc.TryGetValue(lockerNumber, out debounceUntil) && DateTime.UtcNow < debounceUntil)
             {
@@ -211,19 +221,38 @@ public sealed class ResilientWifiLockerController : ILockerController, IDisposab
                 DateTime.UtcNow);
         }
 
+        // ESP8266 تک‌سوکت است: پروب سلامت هم باید از همان صف برد رد شود، نه موازی با فرمان باز کردن.
+        var gate = _boardGates.GetOrAdd(boardIp, _ => new SemaphoreSlim(1, 1));
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _shutdown.Token);
+        await gate.WaitAsync(linked.Token).ConfigureAwait(false);
+        try
+        {
+            await EnforcePerBoardPacingAsync(boardIp, linked.Token).ConfigureAwait(false);
+            return await ProbeBoardAsync(boardIp, targetAddress!, tcpPort, linked.Token).ConfigureAwait(false);
+        }
+        finally
+        {
+            _boardLastCommandUtc[boardIp] = DateTime.UtcNow;
+            gate.Release();
+        }
+    }
+
+    private async Task<BoardHealthSnapshot> ProbeBoardAsync(string boardIp, IPAddress targetAddress, int tcpPort, CancellationToken cancellationToken)
+    {
         var sw = Stopwatch.StartNew();
         using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
         socket.LingerState = new LingerOption(true, 0);
-        TryBindLocalNic(socket, targetAddress!);
+        TryBindLocalNic(socket, targetAddress);
 
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         cts.CancelAfter(_options.ConnectTimeoutMs);
 
         try
         {
-            await socket.ConnectAsync(new IPEndPoint(targetAddress!, tcpPort), cts.Token).ConfigureAwait(false);
+            await socket.ConnectAsync(new IPEndPoint(targetAddress, tcpPort), cts.Token).ConfigureAwait(false);
             sw.Stop();
             _consecutiveFailures[boardIp] = 0;
+            _boardCircuitOpenUntilUtc.TryRemove(boardIp, out _);
             return new BoardHealthSnapshot(boardIp, true, (int)sw.ElapsedMilliseconds, 0.0, 0, DateTime.UtcNow);
         }
         catch
@@ -368,13 +397,22 @@ public sealed class ResilientWifiLockerController : ILockerController, IDisposab
         }
     }
 
+    private readonly CancellationTokenSource _shutdown = new();
+
     public void Dispose()
     {
+        try { _shutdown.Cancel(); } catch { /* already disposed */ }
+
         foreach (var gate in _boardGates.Values)
         {
-            gate.Dispose();
+            try
+            {
+                if (gate.CurrentCount == 1) gate.Dispose();
+            }
+            catch { /* semaphore may already be released by a finishing command */ }
         }
 
         _boardGates.Clear();
+        _shutdown.Dispose();
     }
 }

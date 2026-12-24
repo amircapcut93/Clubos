@@ -1,0 +1,286 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg: #eceae4;
+  --surface: #f7f5f0;
+  --surface-2: #e6e3db;
+  --ink: #17191f;
+  --ink-2: #525866;
+  --ink-3: #838a99;
+  --line: #d4d0c7;
+  --line-2: #bdb8ac;
+  --primary: #ea580c;
+  --primary-2: #f97316;
+  --chassis-top: #2f343d;
+  --chassis-bot: #1d2026;
+  --chassis-bdr: #121418;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bot: env(safe-area-inset-bottom, 0px);
+}
+
+:root[data-mode='dark'] {
+  --bg: #14161b;
+  --surface: #1d2027;
+  --surface-2: #252932;
+  --ink: #f3f5f8;
+  --ink-2: #a0a8b8;
+  --ink-3: #6e7687;
+  --line: #2d323d;
+  --line-2: #3b4252;
+  --primary: #f97316;
+  --primary-2: #fb923c;
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: 'Vazirmatn', Tahoma, system-ui, sans-serif;
+  font-feature-settings: 'tnum' 1;
+  overscroll-behavior-y: contain;
+}
+
+.ltr {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Tactile Hardware Chassis */
+.tac-chassis {
+  background: linear-gradient(180deg, var(--chassis-top) 0%, var(--chassis-bot) 100%);
+  border: 1px solid var(--chassis-bdr);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.12), 0 8px 20px rgb(0 0 0 / 0.28);
+  color: #f8fafc;
+}
+
+/* Tactile Card Surface */
+.tac-card {
+  background: linear-gradient(180deg, var(--surface) 0%, var(--surface-2) 100%);
+  border: 1px solid var(--line);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.45), 0 3px 8px rgb(0 0 0 / 0.08);
+}
+
+:root[data-mode='dark'] .tac-card {
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.06), 0 6px 14px rgb(0 0 0 / 0.32);
+}
+
+/* Tactile 3D Button */
+.tac-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border-radius: 12px;
+  font-weight: 700;
+  font-size: 13.5px;
+  padding: 10px 14px;
+  border: 1px solid var(--line-2);
+  background: linear-gradient(180deg, var(--surface) 0%, var(--surface-2) 100%);
+  color: var(--ink);
+  box-shadow: 0 2px 0 var(--line-2), inset 0 1px 0 rgb(255 255 255 / 0.5);
+  transition: transform 0.1s ease, box-shadow 0.1s ease, filter 0.12s ease;
+  cursor: pointer;
+}
+
+:root[data-mode='dark'] .tac-btn {
+  box-shadow: 0 2px 0 #0c0e12, inset 0 1px 0 rgb(255 255 255 / 0.09);
+}
+
+.tac-btn:active:not(:disabled) {
+  transform: translateY(1.5px);
+  box-shadow: 0 0 0 var(--line-2);
+}
+
+.tac-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.tac-btn-pri {
+  background: linear-gradient(180deg, #fb923c 0%, #ea580c 100%);
+  border-color: #c2410c;
+  color: #ffffff;
+  box-shadow: 0 3px 0 #9a3412, 0 6px 16px rgb(234 88 12 / 0.34), inset 0 1px 0 rgb(255 255 255 / 0.35);
+}
+
+.tac-btn-pri:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 #9a3412;
+}
+
+.tac-btn-danger {
+  background: linear-gradient(180deg, #ef4444 0%, #b91c1c 100%);
+  border-color: #991b1b;
+  color: #ffffff;
+  box-shadow: 0 3px 0 #7f1d1d, inset 0 1px 0 rgb(255 255 255 / 0.28);
+}
+
+.tac-btn-ok {
+  background: linear-gradient(180deg, #22c55e 0%, #15803d 100%);
+  border-color: #166534;
+  color: #ffffff;
+  box-shadow: 0 3px 0 #14532d, inset 0 1px 0 rgb(255 255 255 / 0.28);
+}
+
+/* Status LEDs */
+.led {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  display: inline-block;
+  flex-shrink: 0;
+}
+.led-green { background: #22c55e; box-shadow: 0 0 8px rgb(34 197 94 / 0.9); }
+.led-orange { background: #f97316; box-shadow: 0 0 8px rgb(249 115 22 / 0.9); }
+.led-red { background: #ef4444; box-shadow: 0 0 8px rgb(239 68 68 / 0.9); }
+.led-amber { background: #f59e0b; box-shadow: 0 0 8px rgb(245 158 11 / 0.9); }
+.led-blue { background: #38bdf8; box-shadow: 0 0 8px rgb(56 189 248 / 0.9); }
+.led-off { background: #64748b; }
+
+/* 3D Hardware Locker Door Card */
+.locker-3d {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 76px;
+  padding: 8px 9px 7px;
+  border-radius: 12px;
+  text-align: right;
+  overflow: hidden;
+  border: 1.5px solid var(--line-2);
+  background: linear-gradient(180deg, #faf9f5 0%, #ebe8df 100%);
+  box-shadow: 0 3px 0 #c9c4b8, inset 0 1px 0 rgb(255 255 255 / 0.8);
+  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.14s ease, border-color 0.14s ease;
+}
+
+:root[data-mode='dark'] .locker-3d.st-free,
+:root[data-mode='dark'] .locker-3d.st-off {
+  background: linear-gradient(180deg, #272b34 0%, #1d2027 100%);
+  border-color: #363c49;
+  box-shadow: 0 3px 0 #0e1014, inset 0 1px 0 rgb(255 255 255 / 0.08);
+}
+:root[data-mode='dark'] .locker-3d.st-free {
+  border-color: rgb(34 197 94 / 0.45);
+}
+
+.locker-3d:active {
+  transform: translateY(2px) scale(0.98);
+}
+
+/* Metallic Door Handle Grip on Left Edge */
+.locker-3d::before {
+  content: '';
+  position: absolute;
+  inset-inline-end: 5px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 3px;
+  height: 22px;
+  border-radius: 99px;
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.45), rgb(0 0 0 / 0.25));
+  opacity: 0.65;
+}
+
+.locker-3d.st-free {
+  border-color: rgb(34 197 94 / 0.45);
+}
+
+.locker-3d.st-busy {
+  background: linear-gradient(180deg, #dc2626 0%, #991b1b 100%);
+  border-color: #7f1d1d;
+  color: #ffffff;
+  box-shadow: 0 3px 0 #5c1212, inset 0 1px 0 rgb(255 255 255 / 0.26);
+}
+
+.locker-3d.st-late {
+  background: linear-gradient(180deg, #b91c1c 0%, #7f1d1d 100%);
+  border-color: #fbbf24;
+  color: #ffffff;
+  box-shadow: 0 3px 0 #450a0a, 0 0 0 1.5px rgb(251 191 36 / 0.55), inset 0 1px 0 rgb(255 255 255 / 0.28);
+}
+
+.locker-3d.st-vip {
+  background: linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%);
+  border-color: #1e40af;
+  color: #ffffff;
+  box-shadow: 0 3px 0 #172554, inset 0 1px 0 rgb(255 255 255 / 0.28);
+}
+
+.locker-3d.st-off {
+  opacity: 0.62;
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--surface-2),
+    var(--surface-2) 6px,
+    var(--surface) 6px,
+    var(--surface) 12px
+  );
+  border-style: dashed;
+}
+
+.locker-3d.is-opening {
+  animation: doorPulse 0.65s ease;
+  border-color: #4ade80 !important;
+  box-shadow: 0 0 0 2px rgb(74 222 128 / 0.5), 0 8px 18px rgb(34 197 94 / 0.35) !important;
+}
+
+@keyframes doorPulse {
+  0% { transform: scale(1); }
+  35% { transform: perspective(280px) rotateY(-14deg) scale(1.03); }
+  100% { transform: scale(1); }
+}
+
+/* Input styling */
+.tac-inp {
+  width: 100%;
+  border-radius: 11px;
+  border: 1.5px solid var(--line-2);
+  background: var(--surface);
+  color: var(--ink);
+  padding: 10px 12px;
+  font-size: 13.5px;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.tac-inp-search {
+  padding-inline-start: 38px !important;
+}
+
+.tac-inp:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgb(249 115 22 / 0.2);
+}
+
+/* Bottom Sheet Animation */
+@keyframes sheetUp {
+  from { transform: translateY(100%); opacity: 0.5; }
+  to { transform: translateY(0); opacity: 1; }
+}
+.sheet-up {
+  animation: sheetUp 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes toastSlide {
+  from { transform: translateY(-20px) scale(0.96); opacity: 0; }
+  to { transform: translateY(0) scale(1); opacity: 1; }
+}
+.toast-in {
+  animation: toastSlide 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}

@@ -229,7 +229,7 @@ public sealed class ProductionReadinessTests
 
         var fp1 = await reception.EnrollMemberFingerprintAsync(m1.Id, new FingerprintEnrollmentInput(1, "شست راست", 1201, null));
         Assert.Equal(1201, fp1.TerminalFingerprintId);
-        Assert.True(fp1.HasTemplate);
+        Assert.False(fp1.HasTemplate); // بدون قالب واقعی، قالب ساختگی ذخیره نمی‌شود
 
         var fp2 = await reception.EnrollMemberFingerprintAsync(m1.Id, new FingerprintEnrollmentInput(2, "اشاره راست", null, null));
         Assert.True(fp2.TerminalFingerprintId > 1201);

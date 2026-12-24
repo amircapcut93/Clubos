@@ -93,7 +93,7 @@ public sealed class LegacyBakMigrationService : ILegacyBakMigrator
         try
         {
             await RestoreToTempStagingAsync(backupFilePath, tempStageDb, inspection.LogicalDataName!, inspection.LogicalLogName, cancellationToken).ConfigureAwait(false);
-            return await ImportFromStagingDatabaseAsync(tempStageDb, dryRun, syncActiveLockers: true, cancellationToken).ConfigureAwait(false);
+            return await ImportFromStagingDatabaseAsync(tempStageDb, dryRun, syncActiveLockers: !ClubOsOwnsLockers, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -104,6 +104,9 @@ public sealed class LegacyBakMigrationService : ILegacyBakMigrator
             await DropDatabaseQuietlyAsync(tempStageDb).ConfigureAwait(false);
         }
     }
+
+    /// <summary>وقتی ClubOS کمدهای واقعی را کنترل می‌کند، بکاپ برنا حق آزاد/رزرو/فعال کردن کمد را ندارد.</summary>
+    public bool ClubOsOwnsLockers { get; set; }
 
     public Task<MigrationSummaryReport> ImportFromStagingDatabaseAsync(
         string stagingDbName,
@@ -385,15 +388,11 @@ public sealed class LegacyBakMigrationService : ILegacyBakMigrator
             await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
             // 4. Import Subscriptions & Payments (tbl_Fees)
-            var existingFeeIds = new HashSet<int>(
-                await db.MemberSubscriptions
-                    .Where(s => s.LegacyFeeId.HasValue)
-                    .Select(s => s.LegacyFeeId!.Value)
-                    .ToListAsync(cancellationToken).ConfigureAwait(false));
-
-            var subByLegacyFeeId = await db.MemberSubscriptions
+            var knownSubsByFee = await db.MemberSubscriptions
                 .Where(s => s.LegacyFeeId.HasValue)
-                .ToDictionaryAsync(s => s.LegacyFeeId!.Value, s => s.Id, cancellationToken).ConfigureAwait(false);
+                .ToDictionaryAsync(s => s.LegacyFeeId!.Value, cancellationToken).ConfigureAwait(false);
+
+            var subByLegacyFeeId = knownSubsByFee.ToDictionary(kv => kv.Key, kv => kv.Value.Id);
 
             var subsImported = 0;
             var paymentsImported = 0;
@@ -401,7 +400,6 @@ public sealed class LegacyBakMigrationService : ILegacyBakMigrator
 
             foreach (var f in feeRows)
             {
-                if (existingFeeIds.Contains(f.FeeId)) continue;
                 if (!memberByLegacyId.TryGetValue(f.LegacyMemberId, out var mem)) continue;
 
                 var startDate = ParseLegacyDate(f.FeesApplyDate, f.ReceiptDateShamsi, f.ReceiptDateEn);
@@ -420,6 +418,23 @@ public sealed class LegacyBakMigrationService : ILegacyBakMigrator
                 var status = SubscriptionStatus.Active;
                 if (used >= totalSessions) status = SubscriptionStatus.Completed;
                 else if (endDate.Date < PersianDateHelper.TehranToday) status = SubscriptionStatus.Expired;
+
+                if (knownSubsByFee.TryGetValue(f.FeeId, out var known))
+                {
+                    // قبلاً ردیف موجود رد می‌شد و جلسه/بدهی بعد از اولین ورود داده هرگز تازه نمی‌شد.
+                    // فقط رو به جلو، تا جلسه یا پرداختی که در ClubOS ثبت شده گم نشود.
+                    known.UsedSessions = Math.Max(known.UsedSessions, used);
+                    known.PaidAmountIrr = Math.Max(known.PaidAmountIrr, paidIrr);
+                    known.DiscountIrr = Math.Max(known.DiscountIrr, discountIrr);
+                    if (endDate > known.EndDate) known.EndDate = endDate;
+                    if (known.Status is SubscriptionStatus.Active or SubscriptionStatus.Completed or SubscriptionStatus.Expired)
+                    {
+                        known.Status = known.RemainingSessions <= 0 ? SubscriptionStatus.Completed
+                            : known.EndDate.Date < PersianDateHelper.TehranToday ? SubscriptionStatus.Expired
+                            : SubscriptionStatus.Active;
+                    }
+                    continue;
+                }
 
                 var sub = new MemberSubscription
                 {
@@ -511,7 +526,7 @@ public sealed class LegacyBakMigrationService : ILegacyBakMigrator
                 : new Dictionary<int, List<LockerAssignment>>();
 
             var closedStale = 0;
-            foreach (var lk in lockerRows)
+            foreach (var lk in lockerRows.Where(_ => !ClubOsOwnsLockers))
             {
                 if (!targetLockers.TryGetValue(lk.LockerNumber, out var target)) continue;
                 target.IsEnabled = lk.IsActive;

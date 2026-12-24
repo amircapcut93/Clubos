@@ -256,19 +256,24 @@ public sealed class ClubOsMcpEngine
 
             object? result = toolName switch
             {
-                "clubos_dashboard_summary" => await ExecuteDashboardAsync(reception, ct).ConfigureAwait(false),
-                "clubos_search_members" => await ExecuteSearchMembersAsync(reception, args, ct).ConfigureAwait(false),
-                "clubos_get_member_file" => await ExecuteMemberFileAsync(reception, args, ct).ConfigureAwait(false),
-                "clubos_list_lockers" => await ExecuteListLockersAsync(reception, args, ct).ConfigureAwait(false),
+                "clubos_dashboard_summary" or "get_today_summary" => await ExecuteDashboardAsync(reception, ct).ConfigureAwait(false),
+                "clubos_search_members" or "search_members" => await ExecuteSearchMembersAsync(reception, args, ct).ConfigureAwait(false),
+                "clubos_get_member_file" or "get_member" => await ExecuteMemberFileOrLatestAsync(reception, args, ct).ConfigureAwait(false),
+                "clubos_list_lockers" or "list_lockers" => await ExecuteListLockersAsync(reception, args, ct).ConfigureAwait(false),
+                "get_locker" => await ExecuteGetSingleLockerAsync(reception, args, ct).ConfigureAwait(false),
+                "open_locker" => await ExecuteOpenLockerShortAsync(reception, args, ct).ConfigureAwait(false),
+                "release_locker" => await ExecuteReleaseLockerDryRunAsync(reception, args, ct).ConfigureAwait(false),
+                "list_debtors" => await ExecuteListDebtorsAsync(reception, ct).ConfigureAwait(false),
+                "list_expired" => await ExecuteListExpiredAsync(reception, ct).ConfigureAwait(false),
                 "clubos_locker_control" => await ExecuteLockerControlAsync(reception, args, ct).ConfigureAwait(false),
                 "clubos_grant_grace_days" => await ExecuteGrantGraceAsync(reception, args, ct).ConfigureAwait(false),
                 "clubos_settle_debt" => await ExecuteSettleDebtAsync(reception, args, ct).ConfigureAwait(false),
-                "clubos_club_report" => await ExecuteClubReportAsync(reports, args, ct).ConfigureAwait(false),
+                "clubos_club_report" or "revenue_report" => await ExecuteClubReportAsync(reports, args, ct).ConfigureAwait(false),
                 "clubos_member_report" => await ExecuteMemberReportAsync(reports, args, ct).ConfigureAwait(false),
-                "clubos_list_backups" => await ExecuteListBackupsAsync(backup, ct).ConfigureAwait(false),
+                "clubos_list_backups" or "backup_status" => await ExecuteListBackupsAsync(backup, ct).ConfigureAwait(false),
                 "clubos_create_backup" => await ExecuteCreateBackupAsync(backup, ct).ConfigureAwait(false),
                 "clubos_ui_layout" => await ExecuteUiLayoutAsync(brand, args, ct).ConfigureAwait(false),
-                "clubos_hardware_diagnostics" => await ExecuteHardwareDiagnosticsAsync(scope.ServiceProvider, args, ct).ConfigureAwait(false),
+                "clubos_hardware_diagnostics" or "hardware_status" => await ExecuteHardwareDiagnosticsAsync(scope.ServiceProvider, args, ct).ConfigureAwait(false),
                 "clubos_run_self_tests" => await ExecuteRunSelfTestsAsync(scope.ServiceProvider, reception, backup, ct).ConfigureAwait(false),
                 "clubos_auto_repair_and_report" => await ExecuteAutoRepairAndReportAsync(scope.ServiceProvider, reception, reports, backup, args, ct).ConfigureAwait(false),
                 _ => throw new InvalidOperationException($"Unknown MCP tool: {toolName}")
@@ -331,6 +336,94 @@ public sealed class ClubOsMcpEngine
                 m.ReservedLockerNumber,
                 m.HasInsurance,
                 insuranceValid = PersianDateHelper.IsInsuranceValid(m.HasInsurance, m.InsuranceStartDate)
+            })
+        };
+    }
+
+    private static async Task<object> ExecuteMemberFileOrLatestAsync(IReceptionService reception, JsonObject? args, CancellationToken ct)
+    {
+        var memberId = GetInt(args, "memberId", GetInt(args, "id", 0));
+        if (memberId <= 0)
+        {
+            var latest = await reception.SearchMembersAsync(null, 1, ct).ConfigureAwait(false);
+            if (latest.Count == 0) return new { found = false, message = "هیچ عضوی ثبت نشده است." };
+            memberId = latest[0].Id;
+        }
+        return await ExecuteMemberFileAsync(reception, new JsonObject { ["memberId"] = memberId }, ct).ConfigureAwait(false);
+    }
+
+    private static async Task<object> ExecuteGetSingleLockerAsync(IReceptionService reception, JsonObject? args, CancellationToken ct)
+    {
+        var no = Math.Clamp(GetInt(args, "no", GetInt(args, "lockerNumber", 1)), 1, 84);
+        var tiles = await reception.GetAllLockerTilesAsync(ct).ConfigureAwait(false);
+        var t = tiles.FirstOrDefault(x => x.LockerNumber == no);
+        if (t is null) return new { found = false, lockerNumber = no };
+        return new
+        {
+            t.LockerNumber,
+            state = t.State.ToString(),
+            t.BoardIp,
+            t.IsEnabled,
+            t.AssignedMemberName,
+            t.ReservedForMemberName,
+            enteredTehran = t.EnteredAtUtc.HasValue ? PersianDateHelper.ToPersianDateTime(PersianDateHelper.ToTehranTime(t.EnteredAtUtc.Value)) : null
+        };
+    }
+
+    private static async Task<object> ExecuteOpenLockerShortAsync(IReceptionService reception, JsonObject? args, CancellationToken ct)
+    {
+        var no = Math.Clamp(GetInt(args, "no", GetInt(args, "lockerNumber", 1)), 1, 84);
+        return await reception.OpenLockerByNumberAsync(no, allowDisabledOverride: false, ct).ConfigureAwait(false);
+    }
+
+    private static async Task<object> ExecuteReleaseLockerDryRunAsync(IReceptionService reception, JsonObject? args, CancellationToken ct)
+    {
+        var no = Math.Clamp(GetInt(args, "no", GetInt(args, "lockerNumber", 1)), 1, 84);
+        var tiles = await reception.GetAllLockerTilesAsync(ct).ConfigureAwait(false);
+        var t = tiles.FirstOrDefault(x => x.LockerNumber == no);
+        return new
+        {
+            dryRun = true,
+            lockerNumber = no,
+            state = t?.State.ToString() ?? "Unknown",
+            canRelease = t?.State is LockerState.Occupied or LockerState.Overdue,
+            assignedMember = t?.AssignedMemberName
+        };
+    }
+
+    private static async Task<object> ExecuteListDebtorsAsync(IReceptionService reception, CancellationToken ct)
+    {
+        var all = await reception.SearchMembersAsync(null, 2500, ct).ConfigureAwait(false);
+        var debtors = all.Where(m => m.DebtAmountIrr > 0).OrderByDescending(m => m.DebtAmountIrr).ToList();
+        return new
+        {
+            count = debtors.Count,
+            totalDebtToman = debtors.Sum(m => m.DebtAmountIrr) / 10,
+            items = debtors.Take(15).Select(m => new
+            {
+                m.Id,
+                m.FullName,
+                m.PhoneNumber,
+                debtToman = m.DebtAmountIrr / 10,
+                m.RemainingSessions
+            })
+        };
+    }
+
+    private static async Task<object> ExecuteListExpiredAsync(IReceptionService reception, CancellationToken ct)
+    {
+        var all = await reception.SearchMembersAsync(null, 2500, ct).ConfigureAwait(false);
+        var expired = all.Where(m => m.IsSubscriptionExpired).ToList();
+        return new
+        {
+            count = expired.Count,
+            items = expired.Take(15).Select(m => new
+            {
+                m.Id,
+                m.FullName,
+                m.PhoneNumber,
+                subscriptionEndJalali = m.SubscriptionEndDate.HasValue ? PersianDateHelper.ToPersianDate(m.SubscriptionEndDate.Value) : null,
+                m.RemainingSessions
             })
         };
     }

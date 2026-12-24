@@ -47,6 +47,10 @@
     <None Include="wwwroot-react\**">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
+    <Content Remove="wwwroot-mobile\**" />
+    <None Include="wwwroot-mobile\**" Condition="Exists('wwwroot-mobile')">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
     <None Include="..\..\ui-packs\**" Link="ui-packs\%(RecursiveDir)%(Filename)%(Extension)">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>

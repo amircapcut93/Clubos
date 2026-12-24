@@ -47,6 +47,9 @@ public sealed class BornaBackupAutoSyncHostedService : IDisposable
     private Timer? _pollTimer;
     private Timer? _debounceTimer;
     private CancellationTokenSource? _cts;
+    private string _failedFileKey = string.Empty;
+    private int _failedAttempts;
+    private DateTime _retryAfterUtc = DateTime.MinValue;
     private volatile bool _running;
     private volatile bool _started;
 
@@ -268,6 +271,13 @@ public sealed class BornaBackupAutoSyncHostedService : IDisposable
                 return new { ok = true, skipped = true, message = "آخرین بکاپ برنا قبلاً همگام شده است.", status = GetStatus() };
             }
 
+            // بکاپ خراب هر ۳۰ ثانیه یک RESTORE کامل راه می‌انداخت؛ برای همان فایل، فاصله تلاش‌ها تا ۳۰ دقیقه بیشتر می‌شود.
+            var fileKey = $"{latest.Name}|{latest.Length}|{latest.LastWriteTimeUtc.Ticks}";
+            if (!force && fileKey == _failedFileKey && DateTime.UtcNow < _retryAfterUtc)
+            {
+                return new { ok = false, skipped = true, message = "این بکاپ قبلاً خطا داده؛ تلاش بعدی با فاصله انجام می‌شود.", status = GetStatus() };
+            }
+
             _running = true;
 
             var stable = await WaitForStableFileAsync(latest.FullName, ct).ConfigureAwait(false);
@@ -282,6 +292,8 @@ public sealed class BornaBackupAutoSyncHostedService : IDisposable
             var report = await _migrator.ImportFromBackupAsync(latest.FullName, dryRun: false, ct).ConfigureAwait(false);
             if (report.Succeeded)
             {
+                _failedFileKey = string.Empty;
+                _failedAttempts = 0;
                 var summary = $"{report.MembersProcessed} عضو، {report.SubscriptionsProcessed} اشتراک، {report.AttendancesProcessed} تردد، {report.LockersProcessed} کمد";
                 lock (_gate)
                 {
@@ -300,6 +312,9 @@ public sealed class BornaBackupAutoSyncHostedService : IDisposable
             else
             {
                 var err = report.ErrorMessage ?? "خطا در بازیابی و انتقال بکاپ برنا.";
+                _failedAttempts = fileKey == _failedFileKey ? _failedAttempts + 1 : 1;
+                _failedFileKey = fileKey;
+                _retryAfterUtc = DateTime.UtcNow.AddSeconds(Math.Min(1800, 30 * Math.Pow(2, _failedAttempts)));
                 SetError(err);
                 return new { ok = false, file = latest.Name, message = err, status = GetStatus() };
             }

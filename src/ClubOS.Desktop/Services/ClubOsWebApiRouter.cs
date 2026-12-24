@@ -235,7 +235,7 @@ public sealed class ClubOsWebApiRouter
                         var slot = (int)Math.Clamp(GetLong(fObj, "slotIndex", 1), 1, 3);
                         var lbl = GetStr(fObj, "fingerLabel", fpLabels[slot - 1]);
                         var tid = (int)GetLong(fObj, "terminalFingerprintId", 0);
-                        byte[] tpl;
+                        byte[]? tpl;
                         var tplB64 = GetStr(fObj, "templateBase64", string.Empty).Trim();
                         if (!string.IsNullOrWhiteSpace(tplB64))
                         {
@@ -252,8 +252,7 @@ public sealed class ClubOsWebApiRouter
                         }
                         else
                         {
-                            tpl = new byte[FingerprintEnrollmentSessionService.BornaTemplateLengthBytes];
-                            Random.Shared.NextBytes(tpl);
+                            tpl = null; // بدون قالب واقعی، قالب ساختگی نساز
                         }
                         fps.Add(new FingerprintEnrollmentInput(slot, lbl, tid > 0 ? tid : null, tpl));
                     }
@@ -262,9 +261,7 @@ public sealed class ClubOsWebApiRouter
                 {
                     for (var i = 0; i < fpCount; i++)
                     {
-                        var tpl = new byte[FingerprintEnrollmentSessionService.BornaTemplateLengthBytes];
-                        Random.Shared.NextBytes(tpl);
-                        fps.Add(new FingerprintEnrollmentInput(i + 1, fpLabels[i], null, tpl));
+                        fps.Add(new FingerprintEnrollmentInput(i + 1, fpLabels[i], null, null));
                     }
                 }
 

@@ -2,6 +2,7 @@ using ClubOS.Core.Entities;
 using ClubOS.Core.Enums;
 using ClubOS.Core.Interfaces;
 using ClubOS.Core.Services;
+using ClubOS.Core.Utilities;
 using ClubOS.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using System.Text.Json;
@@ -93,7 +94,15 @@ public sealed class UndoService
 
         // Mark as reverted
         latest.IsReverted = true;
-        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        db.AuditLogs.Add(new AuditLog { Category = "Undo", Action = latest.ActionType, Details = $"برگرداندن: {latest.Description}" });
+        try
+        {
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        }
+        catch (DbUpdateException)
+        {
+            return (false, $"«{latest.Description}» به ثبت‌های بعدی وابسته است و دیگر قابل برگرداندن نیست.", null);
+        }
 
         var undoneItem = new UndoStackItem(latest.Id, latest.ActionType, latest.Description, latest.EntityType, latest.EntityId, latest.CreatedAtUtc);
         return (true, $"عملیات «{latest.Description}» بازگردانده شد.", undoneItem);
@@ -128,7 +137,15 @@ public sealed class UndoService
         }
 
         latest.IsReverted = true;
-        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        db.AuditLogs.Add(new AuditLog { Category = "Undo", Action = latest.ActionType, Details = $"برگرداندن: {latest.Description}" });
+        try
+        {
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        }
+        catch (DbUpdateException)
+        {
+            return (false, $"«{latest.Description}» به ثبت‌های بعدی وابسته است و دیگر قابل برگرداندن نیست.", null);
+        }
 
         var undoneItem = new UndoStackItem(latest.Id, latest.ActionType, latest.Description, latest.EntityType, latest.EntityId, latest.CreatedAtUtc);
         return (true, $"عملیات «{latest.Description}» با موفقیت بازگردانده شد.", undoneItem);
@@ -162,8 +179,9 @@ public sealed class UndoService
                 _ => false
             };
         }
-        catch
+        catch (DbUpdateException)
         {
+            // فقط تداخل دیتابیس؛ خطای برنامه‌نویسی نباید پشت «پشتیبانی نشده» پنهان شود (ریشه undone:false همین بود).
             return false;
         }
     }
@@ -241,6 +259,11 @@ public sealed class UndoService
         var sub = await db.MemberSubscriptions.FindAsync(new object[] { op.EntityId }, ct).ConfigureAwait(false);
         if (sub is not null)
         {
+            // پرداخت همان اشتراک هم برمی‌گردد، وگرنه درآمد روز بدون اشتراک باقی می‌ماند.
+            var payments = await db.PaymentTransactions
+                .Where(p => p.SubscriptionId == sub.Id && p.LegacyTransactionId == null)
+                .ToListAsync(ct).ConfigureAwait(false);
+            db.PaymentTransactions.RemoveRange(payments);
             db.MemberSubscriptions.Remove(sub);
             return true;
         }
@@ -274,24 +297,44 @@ public sealed class UndoService
 
     private async Task<bool> RevertDebtSettledAsync(ClubOsDbContext db, UndoOperation op, CancellationToken ct)
     {
-        var payment = await db.PaymentTransactions
-            .FirstOrDefaultAsync(p => p.MemberId == op.EntityId && p.Category == PaymentCategory.MembershipFee && p.PaidAtUtc <= op.CreatedAtUtc, ct).ConfigureAwait(false);
-        if (payment is not null)
+        using var doc = JsonDocument.Parse(op.SnapshotJson);
+        if (!doc.RootElement.TryGetProperty("PaymentId", out var paymentId) ||
+            !doc.RootElement.TryGetProperty("Allocations", out var allocations))
         {
-            payment.Category = PaymentCategory.Refund;
-            payment.Description = $"بازگشت تسویه بدهی: {payment.Description}";
-            return true;
+            return false; // رکورد قدیمی: معلوم نیست پول روی کدام اشتراک نشسته؛ حدس زدن سند مالی ممنوع.
         }
-        return false;
+
+        var payment = await db.PaymentTransactions.FindAsync(new object[] { paymentId.GetInt64() }, ct).ConfigureAwait(false);
+        if (payment is null) return false;
+
+        foreach (var item in allocations.EnumerateArray())
+        {
+            var sub = await db.MemberSubscriptions.FindAsync(new object[] { item.GetProperty("SubscriptionId").GetInt32() }, ct).ConfigureAwait(false);
+            if (sub is null) return false;
+            sub.PaidAmountIrr = Math.Max(0, sub.PaidAmountIrr - item.GetProperty("AmountIrr").GetInt64());
+        }
+
+        db.PaymentTransactions.Remove(payment);
+        return true;
     }
 
     private async Task<bool> RevertGraceGrantedAsync(ClubOsDbContext db, UndoOperation op, CancellationToken ct)
     {
-        var grace = await db.GraceExtensionRecords.FindAsync(new object[] { op.EntityId }, ct).ConfigureAwait(false);
+        var grace = await db.GraceExtensionRecords.FindAsync(new object[] { (long)op.EntityId }, ct).ConfigureAwait(false);
         if (grace is not null)
         {
             if (!grace.IsSettled)
             {
+                var sub = grace.SubscriptionId.HasValue
+                    ? await db.MemberSubscriptions.FindAsync(new object[] { grace.SubscriptionId.Value }, ct).ConfigureAwait(false)
+                    : null;
+                if (sub is not null)
+                {
+                    sub.EndDate = grace.PreviousEndDate;
+                    sub.TotalSessions = Math.Max(sub.UsedSessions, sub.TotalSessions - grace.SessionsAdded);
+                    if (sub.EndDate.Date < PersianDateHelper.TehranToday) sub.Status = SubscriptionStatus.Expired;
+                    else if (sub.RemainingSessions <= 0) sub.Status = SubscriptionStatus.Completed;
+                }
                 db.GraceExtensionRecords.Remove(grace);
             }
             else
@@ -306,7 +349,7 @@ public sealed class UndoService
 
     private async Task<bool> RevertGraceSettledAsync(ClubOsDbContext db, UndoOperation op, CancellationToken ct)
     {
-        var grace = await db.GraceExtensionRecords.FindAsync(new object[] { op.EntityId }, ct).ConfigureAwait(false);
+        var grace = await db.GraceExtensionRecords.FindAsync(new object[] { (long)op.EntityId }, ct).ConfigureAwait(false);
         if (grace is not null && grace.IsSettled)
         {
             grace.IsSettled = false;
@@ -362,19 +405,29 @@ public sealed class UndoService
 
     private async Task<bool> RevertLockerCheckInAsync(ClubOsDbContext db, UndoOperation op, CancellationToken ct)
     {
-        var attendance = await db.AttendanceRecords.FindAsync(new object[] { op.EntityId }, ct).ConfigureAwait(false);
+        var attendance = await db.AttendanceRecords.FindAsync(new object[] { (long)op.EntityId }, ct).ConfigureAwait(false);
         if (attendance is not null)
         {
+            // جلسه کسرشده برمی‌گردد و تردد از آمار روز بیرون می‌رود (ردش در AuditLogs می‌ماند).
+            var consumed = true;
+            using (var doc = JsonDocument.Parse(op.SnapshotJson))
+            {
+                if (doc.RootElement.TryGetProperty("SessionConsumed", out var flag)) consumed = flag.GetBoolean();
+            }
+            if (consumed && attendance.SubscriptionId.HasValue)
+            {
+                var sub = await db.MemberSubscriptions.FindAsync(new object[] { attendance.SubscriptionId.Value }, ct).ConfigureAwait(false);
+                if (sub is not null && sub.UsedSessions > 0) sub.UsedSessions--;
+            }
+
             attendance.ExitedAtUtc = DateTime.UtcNow;
-            // Remove locker assignment
+            attendance.IsBlocked = true;
+            attendance.BlockReason = "برگردانده‌شده از پذیرش";
+            attendance.SubscriptionId = null;
+
             var assignment = await db.LockerAssignments
                 .FirstOrDefaultAsync(a => a.AttendanceId == attendance.Id && a.IsActive, ct).ConfigureAwait(false);
-            if (assignment is not null)
-            {
-                assignment.IsActive = false;
-                assignment.ReleasedAtUtc = DateTime.UtcNow;
-                assignment.ReleaseReason = "UndoCheckIn";
-            }
+            if (assignment is not null) db.LockerAssignments.Remove(assignment);
             return true;
         }
         return false;
@@ -382,7 +435,7 @@ public sealed class UndoService
 
     private async Task<bool> RevertLockerCheckOutAsync(ClubOsDbContext db, UndoOperation op, CancellationToken ct)
     {
-        var attendance = await db.AttendanceRecords.FindAsync(new object[] { op.EntityId }, ct).ConfigureAwait(false);
+        var attendance = await db.AttendanceRecords.FindAsync(new object[] { (long)op.EntityId }, ct).ConfigureAwait(false);
         if (attendance is not null)
         {
             attendance.ExitedAtUtc = null;
@@ -395,17 +448,15 @@ public sealed class UndoService
                     // Check if already has active assignment
                     var existing = await db.LockerAssignments
                         .FirstOrDefaultAsync(a => a.LockerId == locker.Id && a.IsActive, ct).ConfigureAwait(false);
-                    if (existing is null)
+                    if (existing is not null) return false; // کمد به نفر دیگری داده شده؛ «موفق» گزارش نده.
+                    db.LockerAssignments.Add(new LockerAssignment
                     {
-                        db.LockerAssignments.Add(new LockerAssignment
-                        {
-                            LockerId = locker.Id,
-                            MemberId = attendance.MemberId,
-                            AttendanceId = attendance.Id,
-                            AssignedAtUtc = attendance.EnteredAtUtc,
-                            IsActive = true
-                        });
-                    }
+                        LockerId = locker.Id,
+                        MemberId = attendance.MemberId,
+                        AttendanceId = attendance.Id,
+                        AssignedAtUtc = attendance.EnteredAtUtc,
+                        IsActive = true
+                    });
                 }
             }
             return true;
@@ -441,7 +492,7 @@ public sealed class UndoService
 
     private async Task<bool> RevertLockerReleasedAsync(ClubOsDbContext db, UndoOperation op, CancellationToken ct)
     {
-        var attendance = await db.AttendanceRecords.FindAsync(new object[] { op.EntityId }, ct).ConfigureAwait(false);
+        var attendance = await db.AttendanceRecords.FindAsync(new object[] { (long)op.EntityId }, ct).ConfigureAwait(false);
         if (attendance is not null && attendance.ExitedAtUtc.HasValue)
         {
             attendance.ExitedAtUtc = null;
@@ -452,17 +503,15 @@ public sealed class UndoService
                 {
                     var existing = await db.LockerAssignments
                         .FirstOrDefaultAsync(a => a.LockerId == locker.Id && a.IsActive, ct).ConfigureAwait(false);
-                    if (existing is null)
+                    if (existing is not null) return false; // کمد به نفر دیگری داده شده؛ «موفق» گزارش نده.
+                    db.LockerAssignments.Add(new LockerAssignment
                     {
-                        db.LockerAssignments.Add(new LockerAssignment
-                        {
-                            LockerId = locker.Id,
-                            MemberId = attendance.MemberId,
-                            AttendanceId = attendance.Id,
-                            AssignedAtUtc = attendance.EnteredAtUtc,
-                            IsActive = true
-                        });
-                    }
+                        LockerId = locker.Id,
+                        MemberId = attendance.MemberId,
+                        AttendanceId = attendance.Id,
+                        AssignedAtUtc = attendance.EnteredAtUtc,
+                        IsActive = true
+                    });
                 }
             }
             return true;

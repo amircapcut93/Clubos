@@ -362,7 +362,8 @@ public sealed class ResilientAccessTerminalListener : IAccessReader, IDisposable
                 try
                 {
                     var listener = new TcpListener(bindIp, port);
-                    listener.Server.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+                    // در ویندوز SO_REUSEADDR پورتِ در حال استفاده برنا را بی‌خطا می‌رباید و اسکن‌ها تصادفی پخش می‌شوند.
+                    listener.ExclusiveAddressUse = true;
                     listener.Start();
                     _listeners.Add(listener);
                     startedPorts.Add(port);
@@ -370,7 +371,8 @@ public sealed class ResilientAccessTerminalListener : IAccessReader, IDisposable
                 }
                 catch (Exception ex)
                 {
-                    LastError = $"پورت {port}: {ex.Message}";
+                    var portErr = $"پورت {port}: {ex.Message}";
+                    LastError = string.IsNullOrEmpty(LastError) ? portErr : $"{LastError} | {portErr}";
                 }
             }
 
@@ -489,9 +491,13 @@ public sealed class ResilientAccessTerminalListener : IAccessReader, IDisposable
             {
                 client = await listener.AcceptTcpClientAsync(ct).ConfigureAwait(false);
             }
-            catch
+            catch (Exception ex)
             {
-                break;
+                if (ct.IsCancellationRequested || ex is ObjectDisposedException) break;
+                // یک اتصال ناقص (مثلاً WSAECONNRESET) نباید لیسنر .101/.102 را تا راه‌اندازی بعدی از کار بیندازد.
+                LastError = $"پورت {listenPort}: {ex.Message}";
+                await Task.Delay(200).ConfigureAwait(false);
+                continue;
             }
 
             _ = Task.Run(() => HandleClientAsync(client, deviceName, listenPort, ct), ct);
@@ -530,11 +536,14 @@ public sealed class ResilientAccessTerminalListener : IAccessReader, IDisposable
                 {
                     var decision = await handler(scan).ConfigureAwait(false);
                     allowed = decision.Allowed;
+                    // مهلت پاسخ مستقل از مهلت خواندن است؛ readCts هنگام کند بودن برد/SQL دیگر لغو شده است.
+                    using var writeCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    writeCts.CancelAfter(_options.SendTimeoutMs);
                     summary = decision.Allowed
                         ? $"مجاز • عضو #{decision.MemberNumber} • کمد {decision.LockerNumber}"
                         : $"مسدود • باقیمانده {decision.RemainingSessions}";
 
-                    // ارسال بایک'accompagnement فریم بوق/رله بر اساس تصمیم
+                    // ارسال فریم بوق/رله بر اساس تصمیم ترمینال (فقط در حالت UseCustomBuzzerFrames=true)
                     var buzzerFrame = TerminalProtocolFrames.BuildCombinedFrame(
                         decision.BuzzerPattern,
                         decision.GateRelayNumber > 0 ? decision.GateRelayNumber : null,
@@ -545,13 +554,13 @@ public sealed class ResilientAccessTerminalListener : IAccessReader, IDisposable
                     if (_options.UseCustomBuzzerFrames && buzzerFrame.Length > 0)
                     {
                         // ترمینال فریم بوق/رله سفارشی پشتیبانی می‌کند و پرچم ایمنی فعال است
-                        await stream.WriteAsync(buzzerFrame, readCts.Token).ConfigureAwait(false);
+                        await stream.WriteAsync(buzzerFrame, writeCts.Token).ConfigureAwait(false);
                     }
                     else
                     {
                         // فالت‌بک پیش‌فرض: فقط بایت مجاز/مسدود قدیمی (1/0) برای سازگاری عقب
                         var legacyReply = allowed ? new byte[] { (byte)'1' } : new byte[] { (byte)'0' };
-                        await stream.WriteAsync(legacyReply, readCts.Token).ConfigureAwait(false);
+                        await stream.WriteAsync(legacyReply, writeCts.Token).ConfigureAwait(false);
                     }
                 }
                 else
@@ -610,9 +619,10 @@ public sealed class ResilientAccessTerminalListener : IAccessReader, IDisposable
     {
         if (frame == null || frame.Length == 0) return false;
         
-        if (!_options.AllowNonLoopbackTargets)
+        // فریم‌های 55 AA هنوز با لاگ ترمینال واقعی تأیید نشده‌اند؛ هر دو قفل باید هم‌زمان باز باشند.
+        if (!_options.AllowNonLoopbackTargets || !_options.UseCustomBuzzerFrames)
         {
-            return true;
+            return false;
         }
 
         try

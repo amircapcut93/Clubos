@@ -15,6 +15,7 @@ using ClubOS.Migration.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Web.WebView2.Core;
 using MudBlazor.Services;
 
 namespace ClubOS.Desktop;
@@ -50,10 +51,40 @@ public partial class MainWindow : Window
         {
             try
             {
-                await InitializeDatabaseSafelyAsync(provider, useDemoInMemory);
                 var server = provider.GetRequiredService<EmbeddedMcpHttpServer>();
-                server.TryStart();
-                provider.GetRequiredService<AutoBackupScheduler>().Start();
+                if (!server.TryStart())
+                {
+                    throw new InvalidOperationException($"سرور محلی روی پورت {server.Config.Port} بالا نیامد: {server.LastError}");
+                }
+
+                var dbInitTask = InitializeDatabaseSafelyAsync(provider, useDemoInMemory);
+                Task webViewInitTask = !useLegacyBlazor
+                    ? ReactWebView.EnsureCoreWebView2Async().WaitAsync(TimeSpan.FromSeconds(20))
+                    : Task.CompletedTask;
+
+                try
+                {
+                    await Task.WhenAll(dbInitTask, webViewInitTask);
+                }
+                catch (TimeoutException)
+                {
+                    TryWriteStartupCrashLog(new TimeoutException("EnsureCoreWebView2Async timed out after 20s"));
+                    MessageBox.Show(
+                        "رابط کاربری در زمان مقرر بارگذاری نشد.\n\n" +
+                        "Microsoft Edge WebView2 Runtime را نصب کنید:\n" +
+                        "https://developer.microsoft.com/microsoft-edge/webview2/\n\n" +
+                        "پس از نصب، برنامه را دوباره اجرا کنید.",
+                        "خطای رابط کاربری ClubOS",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Warning);
+                    return;
+                }
+                if (!useLegacyBlazor) GuardWebView(ReactWebView.CoreWebView2, server.Config.Port);
+
+                var backupScheduler = provider.GetRequiredService<AutoBackupScheduler>();
+                backupScheduler.BackupFailed += message => provider.GetRequiredService<ClubOsAlphaWallApiRouter>()
+                    .AppendHwLog("err", "پشتیبان خودکار", $"بکاپ گرفته نشد: {message}");
+                backupScheduler.Start();
                 provider.GetRequiredService<BornaRealtimeSyncHostedService>().StartIfEnabled();
                 if (!useDemoInMemory)
                 {
@@ -67,6 +98,11 @@ public partial class MainWindow : Window
                 {
                     var reader = provider.GetRequiredService<ResilientAccessTerminalListener>();
                     await reader.StartListeningAsync();
+                    if (!string.IsNullOrWhiteSpace(reader.LastError))
+                    {
+                        provider.GetRequiredService<ClubOsAlphaWallApiRouter>().AppendHwLog(
+                            "err", "ترمینال‌ها", $"پورت ترمینال باز نشد (برنا هنوز باز است؟): {reader.LastError}");
+                    }
                 }
 
                 if (!useLegacyBlazor)
@@ -80,7 +116,6 @@ public partial class MainWindow : Window
                         _ => routeArg
                     };
                     var targetUrl = $"http://127.0.0.1:{server.Config.Port}/?route={Uri.EscapeDataString(mappedRoute)}";
-                    await ReactWebView.EnsureCoreWebView2Async();
                     ReactWebView.Source = new Uri(targetUrl);
                 }
             }
@@ -104,6 +139,9 @@ public partial class MainWindow : Window
                 provider.GetRequiredService<ResilientAccessTerminalListener>().Dispose();
                 provider.GetRequiredService<AutoBackupScheduler>().Dispose();
                 provider.GetRequiredService<EmbeddedMcpHttpServer>().Dispose();
+                (provider.GetService<ILockerController>() as IDisposable)?.Dispose();
+                provider.GetService<FingerprintEnrollmentCoordinator>()?.Dispose();
+                provider.Dispose();
             }
             catch (Exception ex)
             {
@@ -114,6 +152,34 @@ public partial class MainWindow : Window
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
+    /// <summary>برای کار شبانه‌روزی پذیرش: احیای رندرر کرش‌کرده و آزاد کردن رم هنگام Minimize.</summary>
+    private void GuardWebView(CoreWebView2 core, int port)
+    {
+        var origin = $"http://127.0.0.1:{port}/";
+        core.NavigationStarting += (_, e) => e.Cancel =
+            !e.Uri.StartsWith(origin, StringComparison.OrdinalIgnoreCase) &&
+            !e.Uri.StartsWith("blob:" + origin, StringComparison.OrdinalIgnoreCase); // خروجی اکسل
+        core.NewWindowRequested += (_, e) => e.Handled = true;
+        core.ProcessFailed += (_, e) =>
+        {
+            TryWriteStartupCrashLog(new InvalidOperationException($"WebView2 {e.ProcessFailedKind} / {e.Reason}"));
+            if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited)
+            {
+                _ = Dispatcher.BeginInvoke(core.Reload); // قبلاً صفحه تا بستن برنامه سفید می‌ماند
+            }
+        };
+        StateChanged += (_, _) =>
+        {
+            try
+            {
+                core.MemoryUsageTargetLevel = WindowState == WindowState.Minimized
+                    ? CoreWebView2MemoryUsageTargetLevel.Low
+                    : CoreWebView2MemoryUsageTargetLevel.Normal;
+            }
+            catch (NotImplementedException) { /* Runtime قدیمی WebView2 این قابلیت را ندارد */ }
+        };
+    }
 
     private void EnableWindows11DarkTitleBar()
     {
@@ -204,12 +270,14 @@ public partial class MainWindow : Window
         if (useDemoInMemory)
         {
             services.AddDbContextFactory<ClubOsDbContext>(opt =>
-                opt.UseInMemoryDatabase("ClubOS_Hybrid_Preview"));
+                opt.UseInMemoryDatabase("ClubOS_Hybrid_Preview").AddInterceptors(UiRevisionInterceptor.Instance));
         }
         else
         {
             services.AddDbContextFactory<ClubOsDbContext>(opt =>
-                opt.UseSqlServer(connectionString, sql => sql.EnableRetryOnFailure(2)));
+                // عمداً بدون EnableRetryOnFailure: این استراتژی با BeginTransactionAsync دستی
+                // (ثبت ورود، پرداخت ترکیبی، استرداد) ناسازگار است و هر سه را روی SQL واقعی می‌شکند.
+                opt.UseSqlServer(connectionString).AddInterceptors(UiRevisionInterceptor.Instance));
         }
 
         services.AddSingleton<ILockerController, ResilientWifiLockerController>();
@@ -237,7 +305,10 @@ public partial class MainWindow : Window
         services.AddSingleton<LegacyBakMigrationService>(sp =>
             new LegacyBakMigrationService(
                 isolatedMaster,
-                sp.GetRequiredService<IDbContextFactory<ClubOsDbContext>>()));
+                sp.GetRequiredService<IDbContextFactory<ClubOsDbContext>>())
+            {
+                ClubOsOwnsLockers = hardwareOptions.AllowNonLoopbackTargets
+            });
         services.AddSingleton<ILegacyBakMigrator>(sp => sp.GetRequiredService<LegacyBakMigrationService>());
 
         services.AddScoped<IReceptionService, ReceptionService>();
@@ -286,6 +357,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
+            TryWriteStartupCrashLog(ex);
             MessageBox.Show(
                 $"خطا در راه‌اندازی دیتابیس ایزوله:\n{ex.Message}",
                 "هشدار ایمنی ClubOS",

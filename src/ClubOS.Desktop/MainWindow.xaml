@@ -6,10 +6,11 @@
         xmlns:components="clr-namespace:ClubOS.Desktop.Components"
         Title="ALPHA FITNESS GYM | باشگاه بدنسازی آلفا"
         Icon="Assets/alpha-icon.ico"
-        Height="860"
-        Width="1440"
+        Height="790"
+        Width="1480"
         MinHeight="680"
         MinWidth="1024"
+        WindowState="Maximized"
         WindowStartupLocation="CenterScreen"
         Background="#0B0F17">
     <Grid>

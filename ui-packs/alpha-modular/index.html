@@ -1,0 +1,327 @@
+﻿<!DOCTYPE html>
+<html lang="fa" dir="rtl" data-mode="light" data-skin="green">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>پذیرش | آلفا فیتنس</title>
+<meta name="description" content="ClubOS، نرم‌افزار پذیرش باشگاه آلفا فیتنس: دیوار زنده ۸۴ کمد هوشمند، ترددها، اعضا، صندوق و دستگاه‌ها.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23204b3f'/%3E%3Ccircle cx='16' cy='16' r='8' fill='none' stroke='%23e9f2ee' stroke-width='5'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<script>
+(function(){
+  var r=document.documentElement,g=function(k,d){try{var v=localStorage.getItem('clubos.'+k);return v===null?d:JSON.parse(v)}catch(e){return d}};
+  r.dataset.mode=g('mode',matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');
+  r.dataset.skin=g('skin','green');
+})();
+</script>
+<link rel="stylesheet" href="./styles/00-tokens.css">
+<link rel="stylesheet" href="./styles/01-base-layout.css">
+<link rel="stylesheet" href="./styles/02-desk-wall.css">
+<link rel="stylesheet" href="./styles/03-join-layers.css">
+<link rel="stylesheet" href="./styles/04-finance-hw-settings.css">
+<link rel="stylesheet" href="./styles/05-laptop-1080p-125.css">
+<link rel="stylesheet" href="./styles/06-theme-tactile.css">
+<link rel="stylesheet" href="./plugins/00-plugins.css">
+</head>
+<body>
+<a class="skip" href="#view">رفتن به محتوای صفحه</a>
+
+<div id="app">
+  <nav id="rail" class="paint" aria-label="بخش‌های برنامه" data-part="rail"></nav>
+  <div class="frame">
+    <header id="bar">
+      <div class="cmd" id="cmdbox" role="search">
+        <div class="cmd-box">
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.200-4.200"/></svg>
+          <button type="button" id="cmd-chip" data-act="cmd-unassign" hidden></button>
+          <input id="cmd" type="text" role="combobox" aria-expanded="false" aria-controls="cmd-list" aria-autocomplete="list" aria-label="جست‌وجو و فرمان سریع" placeholder="شماره کمد، نام، موبایل یا شماره عضویت" autocomplete="off" spellcheck="false">
+        </div>
+        <div id="cmd-list" class="cmd-list" role="listbox" aria-label="نتیجه جست‌وجو" hidden></div>
+      </div>
+      <a class="btn pri" id="joinbtn" href="#/join" aria-label="ثبت عضو جدید"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="8" r="3.500"/><path d="M3.500 20c.5-3.800 3.200-6 6.500-6 1.800 0 3.400.7 4.600 1.800M18 14v6M15 17h6"/></svg><span>ثبت عضو جدید</span></a>
+      <div class="bar-end" data-part="status"></div>
+    </header>
+    <main id="view" tabindex="-1"><noscript>برای اجرای ClubOS باید جاوااسکریپت مرورگر روشن باشد.</noscript></main>
+  </div>
+</div>
+
+<div id="scrim" data-act="scrim" hidden></div>
+<aside id="drawer" role="dialog" aria-modal="true" aria-label="پرونده عضو" hidden><div data-part="file"></div></aside>
+<div id="dialog" hidden></div>
+<div id="pop" hidden></div>
+<section id="gate" role="alert" hidden></section>
+<div id="toasts" role="status" aria-live="polite"></div>
+<div id="print" aria-hidden="true"></div>
+
+<script type="application/json" id="clubos-ui-manifest">
+{
+    "schema":  "clubos-ui-manifest/1",
+    "app":  "ClubOS",
+    "ui":  {
+               "id":  "alpha-locker-wall",
+               "version":  "3.1.0",
+               "locale":  "fa-IR",
+               "dir":  "rtl",
+               "calendar":  "jalali",
+               "currency":  "toman",
+               "singleFile":  true
+           },
+    "api":  {
+                "base":  "http://127.0.0.1:43880",
+                "health":  "/api/health",
+                "fallbackHealth":  "/api/v1/health",
+                "snapshot":  "/api/ui/snapshot",
+                "fallbackSnapshot":  "/api/bootstrap",
+                "events":  "/api/ui/events",
+                "mcp":  "/mcp",
+                "pollMs":  2000,
+                "timeoutMs":  1500,
+                "boardLayout":  [
+                                    16,
+                                    16,
+                                    12,
+                                    16,
+                                    16,
+                                    8
+                                ],
+                "ops":  {
+                            "locker.open":  "POST /api/lockers/{no}/open",
+                            "locker.off":  "POST /api/lockers/{no}/disable",
+                            "locker.on":  "POST /api/lockers/{no}/enable",
+                            "visit.in":  "POST /api/visits",
+                            "visit.out":  "POST /api/visits/{v}/checkout",
+                            "visit.outMany":  "POST /api/visits/checkout-many",
+                            "visit.deny":  "POST /api/visits/denied",
+                            "member.add":  "POST /api/members",
+                            "member.renew":  "POST /api/members/{m}/renew",
+                            "member.settle":  "POST /api/members/{m}/settle",
+                            "member.grace":  "POST /api/members/{m}/grace",
+                            "member.ins":  "POST /api/members/{m}/insurance",
+                            "member.vip":  "POST /api/members/{m}/vip-locker",
+                            "member.finger":  "POST /api/members/{m}/fingers/{slot}",
+                            "finger.touch":  "POST /api/fingerprint/touch",
+                            "pay.mix":  "POST /api/payments/split",
+                            "pay.refund":  "POST /api/refunds",
+                            "cash.close":  "POST /api/cash/close",
+                            "hw.scan":  "POST /api/hardware/scan",
+                            "hw.mock":  "POST /api/hardware/mock",
+                            "hw.board":  "POST /api/boards/{b}/state",
+                            "hw.relay":  "POST /api/boards/{b}/relay-test",
+                            "hw.gate":  "POST /api/hardware/gate-open",
+                            "bio.job":  "POST /api/bridge/jobs",
+                            "bio.retry":  "POST /api/bridge/jobs/{id}/retry",
+                            "lcd.send":  "POST /api/bridge/lcd",
+                            "set.save":  "PUT /api/settings",
+                            "pkg.add":  "POST /api/packages",
+                            "pkg.del":  "DELETE /api/packages/{id}",
+                            "slot.add":  "POST /api/slots",
+                            "slot.del":  "DELETE /api/slots/{id}",
+                            "backup.make":  "POST /api/backups",
+                            "backup.verify":  "POST /api/backups/{id}/verify",
+                            "app.update":  "POST /api/update",
+                            "ai.save":  "PUT /api/assistant/key",
+                            "ai.drop":  "DELETE /api/assistant/key",
+                            "ai.ask":  "POST /api/assistant/chat",
+                            "borna.sync":  "POST /api/borna/autosync/run",
+                            "borna.cfg":  "PUT /api/borna/autosync/config",
+                            "undo":  "POST /api/undo",
+                            "member.freeze":  "POST /api/members/{m}/freeze",
+                            "member.unfreeze":  "POST /api/members/{m}/unfreeze"
+                        }
+            },
+    "modules":  [
+                    {
+                        "id":  "desk",
+                        "title":  "پذیرش",
+                        "covers":  "آمار زنده، دیوار ۸۴ کمد، بازرس کمد، خروج گروهی، تردد زنده، آزمایش پنجره ورود"
+                    },
+                    {
+                        "id":  "traffic",
+                        "title":  "ترددها",
+                        "covers":  "جدول ورود و خروج امروز، جست‌وجو، فیلتر، مرتب‌سازی"
+                    },
+                    {
+                        "id":  "join",
+                        "title":  "ثبت عضو جدید",
+                        "covers":  "مشخصات، رشته و پکیج، بیمه، پرداخت، اثر انگشت، رسید"
+                    },
+                    {
+                        "id":  "members",
+                        "title":  "اعضا و پرونده",
+                        "covers":  "فهرست اعضا، پرونده کشویی، تمدید، مهلت، بیمه، کمد VIP، اثر انگشت، رفتار"
+                    },
+                    {
+                        "id":  "finance",
+                        "title":  "مالی",
+                        "covers":  "گزارش بازه‌ای، نمودارها، شهریه‌ها، توافقی‌ها، صندوق روز، پرداخت ترکیبی، استرداد"
+                    },
+                    {
+                        "id":  "hardware",
+                        "title":  "دستگاه‌ها",
+                        "covers":  "تشخیص USB و COM و LAN، بردهای کمد، پل بیومتریک، نمایشگر ترمینال، لاگ"
+                    },
+                    {
+                        "id":  "assistant",
+                        "title":  "دستیار",
+                        "covers":  "گفت‌وگو با داده‌ها، کلید API، سرور MCP"
+                    },
+                    {
+                        "id":  "settings",
+                        "title":  "تنظیمات",
+                        "covers":  "باشگاه و تعرفه، پکیج و سانس، پوسته، پشتیبان، بروزرسانی، اتصال"
+                    }
+                ],
+    "merged":  [
+                   {
+                       "from":  "جست‌وجوی سراسری + فرمان سریع کمد",
+                       "to":  "یک نوار فرمان",
+                       "why":  "پذیرش همیشه یک جا تایپ می‌کند و لازم نیست بین دو کادر انتخاب کند."
+                   },
+                   {
+                       "from":  "داشبورد + شبکه کمدها",
+                       "to":  "صفحه پذیرش",
+                       "why":  "ارقام بالای همان دیواری می‌آیند که از روی آن حساب شده‌اند."
+                   },
+                   {
+                       "from":  "پشتیبان‌گیری",
+                       "to":  "تنظیمات",
+                       "why":  "کار روزانه پذیرش نیست؛ از نوار فرمان هم در دسترس است."
+                   }
+               ],
+    "proposed":  [
+                     {
+                         "id":  "current-slot",
+                         "title":  "سانس جاری در نوار بالا",
+                         "why":  "پذیرش همیشه می‌بیند الان سانس آقایان است یا بانوان و تا چه ساعتی.",
+                         "status":  "ui-ready",
+                         "needs":  [
+                                       "snapshot.slots"
+                                   ]
+                     },
+                     {
+                         "id":  "assign-from-bar",
+                         "title":  "ورود روی کمد دلخواه",
+                         "why":  "شماره کمد آزاد، Enter، نام عضو، Enter. بدون باز کردن هیچ پنجره‌ای.",
+                         "status":  "ui-ready",
+                         "needs":  [
+                                       "visit.in.l"
+                                   ]
+                     },
+                     {
+                         "id":  "locker-note",
+                         "title":  "علت خرابی کمد",
+                         "why":  "هنگام غیرفعال کردن کمد دلیل ثبت می‌شود تا شیفت بعد بداند.",
+                         "status":  "ui-ready",
+                         "needs":  [
+                                       "locker.off.note"
+                                   ]
+                     },
+                     {
+                         "id":  "deny-feed",
+                         "title":  "ورودهای ردشده در تردد زنده",
+                         "why":  "اگر پنجره ورود از دست برود، دلیل رد شدن هنوز در فهرست هست.",
+                         "status":  "ui-ready",
+                         "needs":  [
+                                       "visit.deny"
+                                   ]
+                     },
+                     {
+                         "id":  "debt-settle",
+                         "title":  "تسویه بدهی از پرونده",
+                         "why":  "بدهی بدون ثبت شهریه تازه گرفته و در صندوق روز ثبت می‌شود.",
+                         "status":  "ui-ready",
+                         "needs":  [
+                                       "member.settle"
+                                   ]
+                     },
+                     {
+                         "id":  "reminder-text",
+                         "title":  "متن پیامک یادآوری",
+                         "why":  "متن آماده تمدید یا بدهی با یک کلیک کپی می‌شود.",
+                         "status":  "ui-ready",
+                         "needs":  [
+
+                                   ]
+                     },
+                     {
+                         "id":  "attendance-grid",
+                         "title":  "تقویم حضور ده هفته‌ای",
+                         "why":  "افت حضور عضو قبل از تمدید نشدن دیده می‌شود.",
+                         "status":  "ui-ready",
+                         "needs":  [
+                                       "GET /api/members/{m}/visits"
+                                   ]
+                     },
+                     {
+                         "id":  "cash-count",
+                         "title":  "شمارش نقدی و مغایرت",
+                         "why":  "هنگام بستن صندوق، پول شمرده‌شده با رقم سیستم مقایسه می‌شود.",
+                         "status":  "ui-ready",
+                         "needs":  [
+                                       "cash.close.counted"
+                                   ]
+                     },
+                     {
+                         "id":  "receipt-print",
+                         "title":  "چاپ رسید ۸۰ میلی‌متری",
+                         "why":  "رسید ثبت‌نام و تمدید روی چاپگر حرارتی.",
+                         "status":  "ui-ready",
+                         "needs":  [
+
+                                   ]
+                     }
+                 ],
+    "plugins":  {
+                    "schema":  "clubos-plugins/1",
+                    "autoDiscover":  true,
+                    "disabled":  [
+
+                                 ],
+                    "order":  [
+                                  "00-plugins",
+                                  "01-retention-radar",
+                                  "02-freeze-membership",
+                                  "03-esp-watchdog",
+                                  "04-export-reports",
+                                  "05-assistant-actions"
+                              ],
+                    "plugins":  {
+                                    "01-retention-radar":  {
+                                                               "enabled":  true
+                                                           },
+                                    "02-freeze-membership":  {
+                                                                 "enabled":  true
+                                                             },
+                                    "03-esp-watchdog":  {
+                                                            "enabled":  true
+                                                        },
+                                    "04-export-reports":  {
+                                                              "enabled":  true
+                                                          },
+                                    "05-assistant-actions":  {
+                                                                 "enabled":  true
+                                                             }
+                                }
+                }
+}
+</script>
+<script src="./modules/01-core.js" defer></script>
+<script src="./modules/02-data.js" defer></script>
+<script src="./modules/03-shell.js" defer></script>
+<script src="./modules/04-desk.js" defer></script>
+<script src="./modules/05-traffic.js" defer></script>
+<script src="./modules/06-members.js" defer></script>
+<script src="./modules/07-join.js" defer></script>
+<script src="./modules/08-finance.js" defer></script>
+<script src="./modules/09-hardware.js" defer></script>
+<script src="./modules/10-assistant.js" defer></script>
+<script src="./modules/11-settings.js" defer></script>
+<script src="./modules/11b-plugin-api.js" defer></script>
+<script src="./plugins/01-retention-radar.js" defer></script>
+<script src="./plugins/02-freeze-membership.js" defer></script>
+<script src="./plugins/03-esp-watchdog.js" defer></script>
+<script src="./plugins/04-export-reports.js" defer></script>
+<script src="./plugins/05-assistant-actions.js" defer></script>
+<script src="./modules/12-boot.js" defer></script>
+</body>
+</html>

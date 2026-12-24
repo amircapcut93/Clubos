@@ -32,6 +32,9 @@ if (-not $RunLive) { exit 0 }
 
 Write-Host "==> [2] Live API & Browser QA against $AppExe --demo-inmemory" -ForegroundColor Cyan
 if (-not (Test-Path $AppExe)) { throw "Missing app exe: $AppExe" }
+if (Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue) {
+  throw "ClubOS is already running on port $Port. Close it first; otherwise this QA writes test members into the real ClubOS_Dev database."
+}
 $proc = Start-Process -FilePath $AppExe -ArgumentList "--demo-inmemory" -PassThru
 try {
   $ready = $false

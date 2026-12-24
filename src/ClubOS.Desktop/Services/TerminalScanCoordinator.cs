@@ -1,5 +1,6 @@
 using ClubOS.Application.DTOs;
 using ClubOS.Application.Services;
+using ClubOS.Core.Enums;
 using ClubOS.Core.Interfaces;
 using ClubOS.Core.Utilities;
 using ClubOS.Hardware.Drivers;
@@ -20,6 +21,7 @@ public sealed class TerminalScanCoordinator : IDisposable
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly HardwareRuntimeOptions _hwOptions;
     private readonly LiveCheckInState _liveCheckInState;
+    private readonly ClubOsAlphaWallApiRouter _alphaWallRouter;
     private readonly object _sync = new();
     private bool _attached;
     private TaskCompletionSource<AccessScanEvent>? _pendingEnrollmentTcs;
@@ -44,13 +46,15 @@ public sealed class TerminalScanCoordinator : IDisposable
         IServiceScopeFactory scopeFactory,
         HardwareRuntimeOptions hwOptions,
         LiveCheckInState liveCheckInState,
-        FingerprintEnrollmentCoordinator enrollmentCoordinator)
+        FingerprintEnrollmentCoordinator enrollmentCoordinator,
+        ClubOsAlphaWallApiRouter alphaWallRouter)
     {
         _listener = listener;
         _scopeFactory = scopeFactory;
         _hwOptions = hwOptions;
         _liveCheckInState = liveCheckInState;
         _enrollmentCoordinator = enrollmentCoordinator;
+        _alphaWallRouter = alphaWallRouter;
     }
 
     public void Attach()
@@ -129,6 +133,39 @@ public sealed class TerminalScanCoordinator : IDisposable
             StatusHeadline: outcome.StatusHeadline,
             AutoDismissSeconds: 6));
 
+        // نوع رویداد از کد تصمیم می‌آید، نه از متن فارسی تیتر (اسکن تکراری قبلاً «ورود تازه» نشان داده می‌شد).
+        var actionType = !outcome.Decision.Allowed
+            ? "denied"
+            : outcome.Decision.BuzzerPattern switch
+            {
+                BuzzerPattern.SuccessExit => "checkout",
+                BuzzerPattern.LockerReopen or BuzzerPattern.DoubleScanCooldown => "reopen",
+                _ => "checkin"
+            };
+
+        var assignedLocker = outcome.Decision.LockerNumber > 0 ? outcome.Decision.LockerNumber : (int?)null;
+        _alphaWallRouter.PublishCheckInEvent(
+            ok: outcome.Decision.Allowed,
+            memberId: outcome.MemberId,
+            lockerNumber: assignedLocker,
+            why: outcome.Decision.Allowed ? null : outcome.StatusHeadline,
+            source: "terminal",
+            actionType: actionType,
+            headline: outcome.StatusHeadline,
+            memberName: outcome.FullName,
+            phone: outcome.PhoneNumber,
+            remainingSessions: outcome.RemainingSessions,
+            totalSessions: outcome.TotalSessions,
+            debtToman: outcome.DebtAmountIrr / 10,
+            isGrace: outcome.IsGraceActive);
+
+        _alphaWallRouter.AppendHwLog(
+            outcome.Decision.Allowed ? "ok" : "warn",
+            outcome.TerminalName,
+            string.IsNullOrWhiteSpace(outcome.StatusHeadline)
+                ? $"اسکن عضو #{outcome.MemberId}"
+                : outcome.StatusHeadline);
+
         return outcome;
     }
 
@@ -140,8 +177,9 @@ public sealed class TerminalScanCoordinator : IDisposable
             var stepResult = await _enrollmentCoordinator.ProcessEnrollmentScanAsync(scan).ConfigureAwait(false);
             if (stepResult is not null)
             {
-                // اسکن مربوط به ثبت‌نام بود، پردازش شده - پاسخ پیش‌فرض بفرست
-                return new AccessDecisionResponse(true, 0, 0, 0, 0);
+                // اسکن مربوط به ثبت‌نام بود؛ تردد ثبت نمی‌شود و گیت باز نمی‌شود.
+                _alphaWallRouter.AppendHwLog("warn", scan.DeviceName, "اسکن در حالت ثبت‌نام اثرانگشت (بدون تردد)");
+                return new AccessDecisionResponse(false, 0, 0, 0, 0);
             }
         }
 
@@ -158,7 +196,8 @@ public sealed class TerminalScanCoordinator : IDisposable
 
         if (enrollmentTcs is not null && enrollmentTcs.TrySetResult(scan))
         {
-            return new AccessDecisionResponse(true, 0, 0, 0, 0);
+            _alphaWallRouter.AppendHwLog("warn", scan.DeviceName, "اسکن در حالت ثبت‌نام اثرانگشت (بدون تردد)");
+            return new AccessDecisionResponse(false, 0, 0, 0, 0);
         }
 
         // ۳. پردازش معمولی ورود/خروج/کمد
@@ -167,8 +206,14 @@ public sealed class TerminalScanCoordinator : IDisposable
             var outcome = await HandleScanManualOrSimulatedAsync(scan, CancellationToken.None).ConfigureAwait(false);
             return outcome.Decision;
         }
-        catch
+        catch (Exception ex)
         {
+            // قبلاً بی‌صدا بلعیده می‌شد: عضو پشت گیت می‌ماند و پذیرش هیچ دلیلی نمی‌دید.
+            _alphaWallRouter.AppendHwLog("err", scan.DeviceName, $"اسکن پردازش نشد: {ex.Message}");
+            _alphaWallRouter.PublishCheckInEvent(
+                ok: false, memberId: null, lockerNumber: null,
+                why: "خطای داخلی؛ اتصال دیتابیس را بررسی و ورود را دستی ثبت کنید",
+                source: "terminal", actionType: "denied", headline: "اسکن پردازش نشد", memberName: scan.DeviceName);
             return new AccessDecisionResponse(false, 0, 0, 0, 0);
         }
     }

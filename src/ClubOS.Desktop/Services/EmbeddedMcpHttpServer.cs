@@ -40,6 +40,7 @@ public sealed class EmbeddedMcpHttpServer : IDisposable
     private readonly DateTime _startedAtUtc = DateTime.UtcNow;
     private readonly string _configPath;
     private readonly string _reactWwwRoot;
+    private readonly string _mobileWwwRoot;
     private readonly string _uiPacksDir;
     private readonly string? _cliUiFile;
     private readonly string? _cliUiDir;
@@ -73,6 +74,7 @@ public sealed class EmbeddedMcpHttpServer : IDisposable
         Directory.CreateDirectory(dir);
         _configPath = Path.Combine(dir, "mcp-server.json");
         _reactWwwRoot = Path.Combine(AppContext.BaseDirectory, "wwwroot-react");
+        _mobileWwwRoot = Path.Combine(AppContext.BaseDirectory, "wwwroot-mobile");
         _uiPacksDir = Path.Combine(AppContext.BaseDirectory, "ui-packs");
         _cliUiFile = ResolveCliArg("--ui-file");
         _cliUiDir = ResolveCliArg("--ui-dir");
@@ -80,6 +82,7 @@ public sealed class EmbeddedMcpHttpServer : IDisposable
     }
 
     public bool IsRunning => _listener?.IsListening == true;
+    public bool IsLanListening { get; private set; }
     public string? LastError { get; private set; }
     public McpServerConfig Config => new()
     {
@@ -108,12 +111,33 @@ public sealed class EmbeddedMcpHttpServer : IDisposable
             LastError = null;
             try
             {
-                var listener = new HttpListener();
-                listener.Prefixes.Add($"http://127.0.0.1:{_config.Port}/");
-                listener.Start();
+                HttpListener? listener = null;
+                var lanBound = false;
+
+                // اول تلاش برای گوش دادن روی شبکه (وای‌فای داخلی + Tailscale) در صورت وجود URLACL
+                HttpListener? lanListener = null;
+                try
+                {
+                    lanListener = new HttpListener();
+                    lanListener.Prefixes.Add($"http://+:{_config.Port}/");
+                    lanListener.Start();
+                    listener = lanListener;
+                    lanBound = true;
+                }
+                catch
+                {
+                    try { lanListener?.Close(); } catch { }
+                    // نبود URLACL نباید اجرای دسکتاپ را متوقف کند؛ بازگشت ایمن به loopback
+                    var localListener = new HttpListener();
+                    localListener.Prefixes.Add($"http://127.0.0.1:{_config.Port}/");
+                    localListener.Start();
+                    listener = localListener;
+                    lanBound = false;
+                }
 
                 var cts = new CancellationTokenSource();
                 _listener = listener;
+                IsLanListening = lanBound;
                 _cts = cts;
 
                 _ = Task.Run(() => AcceptLoopAsync(listener, cts.Token));
@@ -221,9 +245,13 @@ public sealed class EmbeddedMcpHttpServer : IDisposable
             {
                 ctx = await listener.GetContextAsync().ConfigureAwait(false);
             }
-            catch
+            catch (Exception ex)
             {
-                break;
+                if (ct.IsCancellationRequested || !listener.IsListening) break;
+                // قطع ناگهانی یک کلاینت نباید کل سرور محلی (و در نتیجه UI) را تا راه‌اندازی بعدی از کار بیندازد.
+                LastError = ex.Message;
+                await Task.Delay(100).ConfigureAwait(false);
+                continue;
             }
 
             _ = Task.Run(() => HandleRequestAsync(ctx, ct), ct);
@@ -232,18 +260,73 @@ public sealed class EmbeddedMcpHttpServer : IDisposable
 
     private const int MaxRequestBodyBytes = 1_048_576; // 1 MB safety cap
 
-    private bool IsAllowedHost(string? host)
+    private static bool IsMobilePublicPath(string path) =>
+        (path.StartsWith("/api/mobile/", StringComparison.OrdinalIgnoreCase) &&
+         !path.StartsWith("/api/mobile/admin/", StringComparison.OrdinalIgnoreCase)) ||
+        string.Equals(path, "/mobile", StringComparison.OrdinalIgnoreCase) ||
+        path.StartsWith("/mobile/", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(path, "/health", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(path, "/api/health", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(path, "/api/v1/health", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsPrivateOrTailscaleHost(string hostname)
     {
-        if (string.IsNullOrWhiteSpace(host)) return false;
-        return string.Equals(host, $"127.0.0.1:{_config.Port}", StringComparison.OrdinalIgnoreCase) ||
-               string.Equals(host, $"localhost:{_config.Port}", StringComparison.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(hostname)) return false;
+        if (hostname.Equals("127.0.0.1", StringComparison.OrdinalIgnoreCase) ||
+            hostname.Equals("localhost", StringComparison.OrdinalIgnoreCase) ||
+            hostname.EndsWith(".ts.net", StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        if (!IPAddress.TryParse(hostname, out var ip)) return false;
+        if (IPAddress.IsLoopback(ip)) return true;
+        var b = ip.GetAddressBytes();
+        if (b.Length != 4) return false;
+        return b[0] == 10 ||
+               (b[0] == 192 && b[1] == 168) ||
+               (b[0] == 172 && b[1] >= 16 && b[1] <= 31) ||
+               (b[0] == 100 && b[1] >= 64 && b[1] <= 127); // Tailscale CGNAT 100.64.0.0/10
     }
 
-    private bool IsAllowedOrigin(string? origin)
+    private bool IsAllowedHost(string? host, string path)
+    {
+        if (string.IsNullOrWhiteSpace(host)) return false;
+        if (string.Equals(host, $"127.0.0.1:{_config.Port}", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(host, $"localhost:{_config.Port}", StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        if (!IsMobilePublicPath(path)) return false;
+
+        var hostOnly = host;
+        var colon = host.LastIndexOf(':');
+        if (colon > 0 && !host.Contains(']')) hostOnly = host[..colon];
+        return IsPrivateOrTailscaleHost(hostOnly);
+    }
+
+    private bool IsAllowedOrigin(string? origin, string path)
     {
         if (string.IsNullOrWhiteSpace(origin)) return true;
-        return string.Equals(origin, $"http://127.0.0.1:{_config.Port}", StringComparison.OrdinalIgnoreCase) ||
-               string.Equals(origin, $"http://localhost:{_config.Port}", StringComparison.OrdinalIgnoreCase);
+        if (string.Equals(origin, $"http://127.0.0.1:{_config.Port}", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(origin, $"http://localhost:{_config.Port}", StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        if (!IsMobilePublicPath(path)) return false;
+
+        if (string.Equals(origin, "capacitor://localhost", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(origin, "ionic://localhost", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(origin, "http://localhost", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(origin, "https://localhost", StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        if (Uri.TryCreate(origin, UriKind.Absolute, out var uri))
+            return IsPrivateOrTailscaleHost(uri.Host);
+
+        return false;
+    }
+
+    private static bool IsLoopbackClient(HttpListenerRequest req)
+    {
+        var addr = req.RemoteEndPoint?.Address;
+        return addr is not null && IPAddress.IsLoopback(addr);
     }
 
     private bool IsUiSessionAuthorized(HttpListenerRequest req)
@@ -283,16 +366,18 @@ public sealed class EmbeddedMcpHttpServer : IDisposable
 
         try
         {
-            // Q01: Strict Host header validation (blocks DNS rebinding)
-            if (!IsAllowedHost(req.UserHostName))
+            var path = req.Url?.AbsolutePath?.TrimEnd('/') ?? string.Empty;
+
+            // Q01: Strict Host header validation (loopback for desktop; LAN/Tailscale for mobile paths only)
+            if (!IsAllowedHost(req.UserHostName, path))
             {
                 await WriteJsonAsync(res, 403, """{"error":"Forbidden host header."}""").ConfigureAwait(false);
                 return;
             }
 
-            // Q01: Strict Origin validation (exact scheme + loopback + port)
+            // Q01: Strict Origin validation
             var origin = req.Headers["Origin"];
-            if (!IsAllowedOrigin(origin))
+            if (!IsAllowedOrigin(origin, path))
             {
                 await WriteJsonAsync(res, 403, """{"error":"Forbidden cross-origin request."}""").ConfigureAwait(false);
                 return;
@@ -303,8 +388,6 @@ public sealed class EmbeddedMcpHttpServer : IDisposable
                 res.Headers["Access-Control-Allow-Origin"] = origin;
                 res.Headers["Vary"] = "Origin";
             }
-            res.Headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization, X-MCP-Token, X-ClubOS-Token";
-            res.Headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, DELETE, OPTIONS";
 
             if (string.Equals(req.HttpMethod, "OPTIONS", StringComparison.OrdinalIgnoreCase))
             {
@@ -313,8 +396,7 @@ public sealed class EmbeddedMcpHttpServer : IDisposable
                 return;
             }
 
-            var path = req.Url?.AbsolutePath?.TrimEnd('/') ?? string.Empty;
-            var isExternalTunnel = IsExternalTunnelRequest(req);
+            var isExternalTunnel = IsExternalTunnelRequest(req) || !IsLoopbackClient(req);
             var clientIp = ResolveClientIp(req);
 
             if (string.Equals(path, "/health", StringComparison.OrdinalIgnoreCase) ||
@@ -337,19 +419,35 @@ public sealed class EmbeddedMcpHttpServer : IDisposable
                 return;
             }
 
-            // Tunnel security guard: external tunnel traffic may ONLY access /api/mobile/* (except admin tokens) and /api/v1/health
-            if (isExternalTunnel &&
-                (!path.StartsWith("/api/mobile/", StringComparison.OrdinalIgnoreCase) ||
-                 path.StartsWith("/api/mobile/admin/", StringComparison.OrdinalIgnoreCase)))
+            // Tunnel & LAN security guard: remote clients may ONLY access /api/mobile/* (except admin), /mobile/*, and health
+            if (isExternalTunnel && !IsMobilePublicPath(path))
             {
                 var blocked = JsonSerializer.Serialize(new
                 {
                     ok = false,
                     code = "TUNNEL_FORBIDDEN",
-                    message = "دسترسی از طریق تونل بیرونی فقط برای مسیرهای مجاز اپلیکیشن موبایل باز است.",
+                    message = "دسترسی شبکه‌ای فقط برای مسیرهای مجاز اپلیکیشن موبایل باز است.",
                     requestId
                 });
                 await WriteJsonAsync(res, 403, blocked).ConfigureAwait(false);
+                return;
+            }
+
+            if (string.Equals(path, "/mobile", StringComparison.OrdinalIgnoreCase) ||
+                path.StartsWith("/mobile/", StringComparison.OrdinalIgnoreCase))
+            {
+                await ServeStaticMobileAsync(res, path).ConfigureAwait(false);
+                return;
+            }
+
+            if (string.Equals(path, "/api/mobile/admin/network-info", StringComparison.OrdinalIgnoreCase))
+            {
+                if (isExternalTunnel || (!IsUiSessionAuthorized(req) && !IsAuthorized(req)))
+                {
+                    await WriteJsonAsync(res, 403, """{"ok":false,"code":"FORBIDDEN","message":"این مسیر فقط از روی سیستم پذیرش باشگاه مجاز است."}""").ConfigureAwait(false);
+                    return;
+                }
+                await WriteJsonAsync(res, 200, _mobileRouter.BuildNetworkInfoJson(_config.Port, IsLanListening)).ConfigureAwait(false);
                 return;
             }
 
@@ -367,6 +465,12 @@ public sealed class EmbeddedMcpHttpServer : IDisposable
 
             if (path.StartsWith("/api/mobile/", StringComparison.OrdinalIgnoreCase))
             {
+                if (path.StartsWith("/api/mobile/admin/", StringComparison.OrdinalIgnoreCase) &&
+                    (isExternalTunnel || (!IsUiSessionAuthorized(req) && !IsAuthorized(req))))
+                {
+                    await WriteJsonAsync(res, 403, """{"ok":false,"code":"FORBIDDEN","message":"مدیریت توکن‌های موبایل فقط از روی سیستم پذیرش باشگاه مجاز است."}""").ConfigureAwait(false);
+                    return;
+                }
                 string mobileBody = req.HasEntityBody
                     ? await ReadBodyWithLimitAsync(req, MaxRequestBodyBytes, ct).ConfigureAwait(false)
                     : string.Empty;
@@ -559,26 +663,32 @@ public sealed class EmbeddedMcpHttpServer : IDisposable
 
     private static string ResolveClientIp(HttpListenerRequest req)
     {
-        var cf = req.Headers["CF-Connecting-IP"];
-        if (!string.IsNullOrWhiteSpace(cf)) return cf.Trim();
-        var xff = req.Headers["X-Forwarded-For"];
-        if (!string.IsNullOrWhiteSpace(xff)) return xff.Split(',')[0].Trim();
-        return req.RemoteEndPoint?.Address?.ToString() ?? "127.0.0.1";
+        var remote = req.RemoteEndPoint?.Address;
+        // فقط در صورتی به هدرهای پروکسی اعتماد کن که اتصال مستقیم از لوپ‌بک (مثل cloudflared/tailscale محلی) آمده باشد
+        if (remote is not null && IPAddress.IsLoopback(remote))
+        {
+            var cf = req.Headers["CF-Connecting-IP"];
+            if (!string.IsNullOrWhiteSpace(cf)) return cf.Trim();
+            var xff = req.Headers["X-Forwarded-For"];
+            if (!string.IsNullOrWhiteSpace(xff)) return xff.Split(',')[0].Trim();
+        }
+        return remote?.ToString() ?? "unknown";
     }
 
-    private static void ApplyCorsHeaders(HttpListenerRequest req, HttpListenerResponse res)
+    private void ApplyCorsHeaders(HttpListenerRequest req, HttpListenerResponse res)
     {
         var origin = req.Headers["Origin"];
+        var path = req.Url?.AbsolutePath ?? "/";
         var allowedOrigin = "http://127.0.0.1";
 
-        if (!string.IsNullOrWhiteSpace(origin) && IsAllowedCorsOrigin(origin))
+        if (!string.IsNullOrWhiteSpace(origin) && (IsAllowedCorsOrigin(origin) || (IsMobilePublicPath(path) && IsAllowedOrigin(origin, path))))
         {
             allowedOrigin = origin;
         }
 
         res.Headers["Access-Control-Allow-Origin"] = allowedOrigin;
         res.Headers["Vary"] = "Origin";
-        res.Headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization, X-MCP-Token, X-Bridge-Token, X-Request-Id";
+        res.Headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization, X-MCP-Token, X-ClubOS-Token, X-Bridge-Token, X-Request-Id";
         res.Headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, PATCH, DELETE, OPTIONS";
     }
 
@@ -740,19 +850,85 @@ public sealed class EmbeddedMcpHttpServer : IDisposable
             : injection + html;
     }
 
+    private async Task ServeStaticMobileAsync(HttpListenerResponse res, string path)
+    {
+        var rel = path.Length <= "/mobile".Length
+            ? "index.html"
+            : path["/mobile/".Length..].TrimStart('/');
+        if (string.IsNullOrWhiteSpace(rel) || !rel.Contains('.'))
+            rel = "index.html";
+
+        if (rel.Contains("..", StringComparison.Ordinal) ||
+            rel.Contains('\\') ||
+            rel.Contains(':', StringComparison.Ordinal) ||
+            rel.Contains('\0', StringComparison.Ordinal))
+        {
+            res.StatusCode = 403;
+            res.Close();
+            return;
+        }
+
+        if (!Directory.Exists(_mobileWwwRoot))
+        {
+            await WriteJsonAsync(res, 404, """{"ok":false,"error":"نسخه وب موبایل (wwwroot-mobile) هنوز بیلد نشده است."}""").ConfigureAwait(false);
+            return;
+        }
+
+        var canonicalRoot = Path.GetFullPath(_mobileWwwRoot);
+        var rootWithSep = canonicalRoot.EndsWith(Path.DirectorySeparatorChar)
+            ? canonicalRoot
+            : canonicalRoot + Path.DirectorySeparatorChar;
+        var fullPath = Path.GetFullPath(Path.Combine(canonicalRoot, rel.Replace('/', Path.DirectorySeparatorChar)));
+
+        if (!fullPath.StartsWith(rootWithSep, StringComparison.OrdinalIgnoreCase))
+        {
+            res.StatusCode = 403;
+            res.Close();
+            return;
+        }
+
+        if (!File.Exists(fullPath))
+            fullPath = Path.Combine(canonicalRoot, "index.html");
+
+        if (!File.Exists(fullPath))
+        {
+            await WriteJsonAsync(res, 404, """{"ok":false,"error":"mobile index.html not found"}""").ConfigureAwait(false);
+            return;
+        }
+
+        // نکته امنیتی: هرگز X-ClubOS-Token دسکتاپ به HTML موبایل تزریق نمی‌شود.
+        var ext = Path.GetExtension(fullPath).ToLowerInvariant();
+        var bytes = await File.ReadAllBytesAsync(fullPath).ConfigureAwait(false);
+        res.Headers["Cache-Control"] = ext == ".html" ? "no-store" : "public, max-age=3600";
+        res.ContentType = ext switch
+        {
+            ".html" => "text/html; charset=utf-8",
+            ".css" => "text/css; charset=utf-8",
+            ".js" => "application/javascript; charset=utf-8",
+            ".json" or ".webmanifest" => "application/manifest+json; charset=utf-8",
+            ".svg" => "image/svg+xml",
+            ".png" => "image/png",
+            ".ico" => "image/x-icon",
+            ".woff2" => "font/woff2",
+            _ => "application/octet-stream"
+        };
+        res.StatusCode = 200;
+        res.ContentLength64 = bytes.Length;
+        await res.OutputStream.WriteAsync(bytes).ConfigureAwait(false);
+        res.Close();
+    }
+
     private async Task ServeStaticReactAsync(HttpListenerResponse res, string path)
     {
-        // 1. Direct preview of any standalone HTML UI pack via /ui-packs/<name>.html
+        // 1. Direct preview of any standalone HTML UI pack or modular UI asset via /ui-packs/...
         if (path.StartsWith("/ui-packs/", StringComparison.OrdinalIgnoreCase))
         {
-            var packName = path["/ui-packs/".Length..].Trim('/');
-            if (string.IsNullOrWhiteSpace(packName) ||
-                packName.Contains("..", StringComparison.Ordinal) ||
-                packName.Contains('/') ||
-                packName.Contains('\\') ||
-                packName.Contains(':', StringComparison.Ordinal) ||
-                packName.Contains('\0', StringComparison.Ordinal) ||
-                !packName.EndsWith(".html", StringComparison.OrdinalIgnoreCase))
+            var packRel = path["/ui-packs/".Length..].TrimStart('/');
+            if (string.IsNullOrWhiteSpace(packRel) ||
+                packRel.Contains("..", StringComparison.Ordinal) ||
+                packRel.Contains('\\') ||
+                packRel.Contains(':', StringComparison.Ordinal) ||
+                packRel.Contains('\0', StringComparison.Ordinal))
             {
                 res.StatusCode = 403;
                 res.Close();
@@ -763,7 +939,7 @@ public sealed class EmbeddedMcpHttpServer : IDisposable
             var packsRootWithSep = canonicalPacksRoot.EndsWith(Path.DirectorySeparatorChar)
                 ? canonicalPacksRoot
                 : canonicalPacksRoot + Path.DirectorySeparatorChar;
-            var packFull = Path.GetFullPath(Path.Combine(canonicalPacksRoot, packName));
+            var packFull = Path.GetFullPath(Path.Combine(canonicalPacksRoot, packRel.Replace('/', Path.DirectorySeparatorChar)));
 
             if (!packFull.StartsWith(packsRootWithSep, StringComparison.OrdinalIgnoreCase))
             {
@@ -774,17 +950,39 @@ public sealed class EmbeddedMcpHttpServer : IDisposable
 
             if (!File.Exists(packFull))
             {
-                await WriteJsonAsync(res, 404, """{"error":"ui pack not found"}""").ConfigureAwait(false);
+                await WriteJsonAsync(res, 404, """{"error":"ui pack asset not found"}""").ConfigureAwait(false);
                 return;
             }
 
             res.Headers["Cache-Control"] = "no-store";
-            var packHtml = await File.ReadAllTextAsync(packFull, Encoding.UTF8).ConfigureAwait(false);
-            var packBytes = Encoding.UTF8.GetBytes(InjectUiSessionToken(packHtml));
-            res.ContentType = "text/html; charset=utf-8";
+            var packExt = Path.GetExtension(packFull).ToLowerInvariant();
+            if (packExt == ".html")
+            {
+                var packHtml = await File.ReadAllTextAsync(packFull, Encoding.UTF8).ConfigureAwait(false);
+                var packBytes = Encoding.UTF8.GetBytes(InjectUiSessionToken(packHtml));
+                res.ContentType = "text/html; charset=utf-8";
+                res.StatusCode = 200;
+                res.ContentLength64 = packBytes.Length;
+                await res.OutputStream.WriteAsync(packBytes).ConfigureAwait(false);
+                res.Close();
+                return;
+            }
+
+            var contentType = packExt switch
+            {
+                ".css" => "text/css; charset=utf-8",
+                ".js" => "application/javascript; charset=utf-8",
+                ".json" => "application/json; charset=utf-8",
+                ".svg" => "image/svg+xml",
+                ".png" => "image/png",
+                ".woff2" => "font/woff2",
+                _ => "application/octet-stream"
+            };
+            var assetBytes = await File.ReadAllBytesAsync(packFull).ConfigureAwait(false);
+            res.ContentType = contentType;
             res.StatusCode = 200;
-            res.ContentLength64 = packBytes.Length;
-            await res.OutputStream.WriteAsync(packBytes).ConfigureAwait(false);
+            res.ContentLength64 = assetBytes.Length;
+            await res.OutputStream.WriteAsync(assetBytes).ConfigureAwait(false);
             res.Close();
             return;
         }

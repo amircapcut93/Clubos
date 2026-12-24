@@ -173,7 +173,7 @@ public sealed class SqlBackupService : IBackupService
                 await EncryptBackupFileAsync(fullPath, copiedMirrorPath, cancellationToken).ConfigureAwait(false);
                 var encSha = await ComputeSha256Async(copiedMirrorPath, cancellationToken).ConfigureAwait(false);
                 await File.WriteAllTextAsync(copiedMirrorPath + ".sha256", $"{encSha}  {fileName}.enc{Environment.NewLine}", cancellationToken).ConfigureAwait(false);
-                PruneOldBackups(mirrorDir, dbName, keepCount);
+                PruneOldBackups(mirrorDir, dbName, keepCount, ".bak.enc"); // آینه رمزشده پسوند .bak.enc دارد و هرگز هرس نمی‌شد
             }
 
             var pruned = PruneOldBackups(primaryDir, dbName, keepCount);
@@ -281,9 +281,9 @@ public sealed class SqlBackupService : IBackupService
         return Convert.ToHexString(hash).ToLowerInvariant();
     }
 
-    private static int PruneOldBackups(string directory, string dbPrefix, int keepCount)
+    public static int PruneOldBackups(string directory, string dbPrefix, int keepCount, string extension = ".bak")
     {
-        var candidates = Directory.GetFiles(directory, $"{dbPrefix}_*.bak")
+        var candidates = Directory.GetFiles(directory, $"{dbPrefix}_*{extension}")
             .Select(p => new FileInfo(p))
             .OrderByDescending(f => f.CreationTimeUtc)
             .Skip(keepCount)
@@ -358,6 +358,9 @@ public sealed class AutoBackupScheduler : IDisposable
     private CancellationTokenSource? _cts;
     private Task? _loopTask;
 
+    /// <summary>شکست بکاپ خودکار قبلاً بی‌صدا بود.</summary>
+    public event Action<string>? BackupFailed;
+
     public AutoBackupScheduler(IBackupService backupService)
     {
         _backupService = backupService;
@@ -383,21 +386,24 @@ public sealed class AutoBackupScheduler : IDisposable
                     if (!policy.AutoBackupEnabled) continue;
 
                     var tehranNow = ClubOS.Core.Utilities.PersianDateHelper.TehranNow;
-                    if (tehranNow.Hour < policy.AutoBackupHour) continue;
+                    DateTime? lastRunDate = policy.LastAutoBackupUtc.HasValue
+                        ? ClubOS.Core.Utilities.PersianDateHelper.ToTehranTime(policy.LastAutoBackupUtc.Value).Date
+                        : null;
+                    if (lastRunDate == tehranNow.Date) continue;
+                    // اگر لپ‌تاپ دیشب ساعت بکاپ خاموش بوده، منتظر امشب نمان.
+                    var missedYesterday = lastRunDate is null || lastRunDate < tehranNow.Date.AddDays(-1);
+                    if (tehranNow.Hour < policy.AutoBackupHour && !missedYesterday) continue;
 
-                    var alreadyRanToday = policy.LastAutoBackupUtc.HasValue &&
-                        ClubOS.Core.Utilities.PersianDateHelper.ToTehranTime(policy.LastAutoBackupUtc.Value).Date == tehranNow.Date;
-                    if (alreadyRanToday) continue;
-
-                    await _backupService.CreateVerifiedBackupAsync(
+                    var result = await _backupService.CreateVerifiedBackupAsync(
                         policy.PrimaryDirectory,
                         policy.SecondaryMirrorDirectory,
                         policy.RetentionCount,
                         ct).ConfigureAwait(false);
+                    if (!result.Succeeded) BackupFailed?.Invoke(result.ErrorMessage ?? "علت نامشخص");
                 }
-                catch
+                catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    // Never crash background loop on transient I/O errors; next tick retries.
+                    BackupFailed?.Invoke(ex.Message); // next tick retries
                 }
             }
         }

@@ -267,6 +267,13 @@ public sealed class FingerprintEnrollmentCoordinator : IDisposable
         // فعلاً: شبیه‌سازی بر اساس مرحله فعلی
         // در تولید: باید از scan.RawPayload یا رویداد جداگانه ترمینال استفاده شود
         
+        if (_hwOptions.AllowNonLoopbackTargets)
+        {
+            // روی سخت‌افزار زنده، قالب ساختگی یعنی اثر انگشتی که هرگز تطبیق نمی‌خورد.
+            return new EnrollmentStepResult(EnrollmentStep.Cancelled, false, null,
+                "پروتکل دریافت قالب از ترمینال هنوز با لاگ واقعی تأیید نشده؛ قالبی ذخیره نشد.", null);
+        }
+
         return state.CurrentStep switch
         {
             EnrollmentStep.Step1_FirstScan => new EnrollmentStepResult(

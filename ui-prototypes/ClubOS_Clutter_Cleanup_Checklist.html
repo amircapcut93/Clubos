@@ -1,0 +1,591 @@
+<!doctype html>
+<html lang="fa" dir="rtl" data-mode="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>ClubOS — چک‌لیست پاک‌سازی موارد اضافی رابط کاربری</title>
+<style>
+  :root,
+  [data-mode="dark"] {
+    --bg: #0b0f16;
+    --surface: #121824;
+    --surface-2: #182132;
+    --recessed: #080b11;
+    --border: rgba(148, 163, 184, 0.16);
+    --border-strong: rgba(148, 163, 184, 0.34);
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --primary: #10b981;
+    --primary-bg: rgba(16, 185, 129, 0.14);
+    --del: #f43f5e;
+    --del-bg: rgba(244, 63, 94, 0.14);
+    --move: #38bdf8;
+    --move-bg: rgba(56, 189, 248, 0.14);
+    --short: #f59e0b;
+    --short-bg: rgba(245, 158, 11, 0.14);
+    --keep: #10b981;
+    --keep-bg: rgba(16, 185, 129, 0.14);
+    --shadow: 0 12px 30px -16px rgba(0, 0, 0, 0.72);
+  }
+  [data-mode="light"] {
+    --bg: #f1f4f8;
+    --surface: #ffffff;
+    --surface-2: #f8fafc;
+    --recessed: #eef2f6;
+    --border: rgba(15, 23, 42, 0.12);
+    --border-strong: rgba(15, 23, 42, 0.28);
+    --text: #0f172a;
+    --muted: #475569;
+    --primary: #047857;
+    --primary-bg: rgba(4, 120, 87, 0.1);
+    --del: #be123c;
+    --del-bg: rgba(190, 18, 60, 0.09);
+    --move: #0369a1;
+    --move-bg: rgba(3, 105, 161, 0.1);
+    --short: #b45309;
+    --short-bg: rgba(180, 83, 9, 0.1);
+    --keep: #047857;
+    --keep-bg: rgba(4, 120, 87, 0.1);
+    --shadow: 0 8px 22px -12px rgba(15, 23, 42, 0.14);
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Vazirmatn', 'Segoe UI', Tahoma, sans-serif;
+    line-height: 1.6;
+  }
+  button, input { font-family: inherit; color: inherit; }
+
+  .wrap {
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: 22px 18px 118px;
+  }
+
+  .hero {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 20px 22px;
+    box-shadow: var(--shadow);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 14px;
+    margin-bottom: 16px;
+  }
+  .hero h1 { margin: 0; font-size: 21px; font-weight: 900; }
+  .hero p { margin: 6px 0 0; color: var(--muted); font-size: 13.5px; max-width: 720px; }
+  .hero-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+  .btn {
+    border: 1px solid var(--border-strong);
+    background: var(--surface-2);
+    border-radius: 10px;
+    padding: 8px 13px;
+    font-size: 12.5px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: border-color .15s, background .15s;
+    white-space: nowrap;
+  }
+  .btn:hover { border-color: var(--primary); }
+  .btn.pri {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: #fff;
+  }
+  [data-mode="dark"] .btn.pri { color: #052e22; }
+
+  .filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 16px;
+  }
+  .pill {
+    border: 1px solid var(--border);
+    background: var(--surface);
+    border-radius: 999px;
+    padding: 5px 12px;
+    font-size: 12.5px;
+    font-weight: 700;
+    cursor: pointer;
+    color: var(--muted);
+  }
+  .pill:hover { color: var(--text); border-color: var(--border-strong); }
+  .pill[aria-pressed="true"] {
+    background: var(--primary-bg);
+    border-color: var(--primary);
+    color: var(--primary);
+  }
+
+  .group-title {
+    margin: 22px 0 10px;
+    font-size: 15.5px;
+    font-weight: 800;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .group-title small {
+    font-size: 12px;
+    color: var(--muted);
+    font-weight: 600;
+  }
+
+  .list { display: grid; gap: 10px; }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 13px;
+    padding: 14px 16px;
+    display: grid;
+    gap: 8px;
+  }
+  .card-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 7px 10px;
+  }
+  .cid {
+    font-size: 11.5px;
+    font-weight: 800;
+    padding: 2px 8px;
+    border-radius: 6px;
+    background: var(--recessed);
+    border: 1px solid var(--border);
+    direction: ltr;
+  }
+  .loc {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+  }
+  .rec {
+    margin-inline-start: auto;
+    font-size: 11.5px;
+    font-weight: 700;
+    padding: 2px 9px;
+    border-radius: 999px;
+  }
+  .rec.delete { background: var(--del-bg); color: var(--del); }
+  .rec.move { background: var(--move-bg); color: var(--move); }
+  .rec.shorten { background: var(--short-bg); color: var(--short); }
+  .rec.keep { background: var(--keep-bg); color: var(--keep); }
+
+  .card h3 { margin: 0; font-size: 14.5px; font-weight: 800; }
+  .quote {
+    margin: 0;
+    font-size: 12.5px;
+    padding: 7px 10px;
+    border-radius: 8px;
+    background: var(--recessed);
+    border: 1px solid var(--border);
+    color: var(--text);
+  }
+  .why { margin: 0; font-size: 12.5px; color: var(--muted); }
+
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 2px;
+  }
+  .choices {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .ch {
+    border: 1px solid var(--border-strong);
+    background: var(--surface-2);
+    border-radius: 8px;
+    padding: 5px 10px;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    color: var(--muted);
+  }
+  .ch[aria-pressed="true"][data-act="delete"] { background: var(--del-bg); border-color: var(--del); color: var(--del); }
+  .ch[aria-pressed="true"][data-act="move"] { background: var(--move-bg); border-color: var(--move); color: var(--move); }
+  .ch[aria-pressed="true"][data-act="shorten"] { background: var(--short-bg); border-color: var(--short); color: var(--short); }
+  .ch[aria-pressed="true"][data-act="keep"] { background: var(--keep-bg); border-color: var(--keep); color: var(--keep); }
+
+  .note-inp {
+    flex: 1 1 240px;
+    min-width: 180px;
+    height: 32px;
+    padding: 0 10px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--recessed);
+    font-size: 12.5px;
+    outline: none;
+  }
+  .note-inp:focus { border-color: var(--primary); }
+
+  .dock {
+    position: fixed;
+    inset-inline: 0;
+    bottom: 0;
+    z-index: 50;
+    background: var(--surface);
+    border-top: 1px solid var(--border-strong);
+    box-shadow: 0 -10px 30px -16px rgba(0, 0, 0, 0.55);
+  }
+  .dock-in {
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: 12px 18px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .counts { display: flex; flex-wrap: wrap; gap: 10px; font-size: 12.5px; font-weight: 700; }
+  .cnt-del { color: var(--del); }
+  .cnt-move { color: var(--move); }
+  .cnt-short { color: var(--short); }
+  .cnt-keep { color: var(--keep); }
+  .cnt-none { color: var(--muted); }
+
+  #toast {
+    position: fixed;
+    top: 18px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: var(--text);
+    color: var(--bg);
+    padding: 8px 16px;
+    border-radius: 999px;
+    font-size: 12.5px;
+    font-weight: 800;
+    box-shadow: var(--shadow);
+    z-index: 99;
+    display: none;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div>
+      <h1>چک‌لیست پاک‌سازی موارد اضافی رابط کاربری ClubOS</h1>
+      <p>تمام نوشته‌ها، دکمه‌های آزمایشی و بخش‌های تکراری در ۸ بخش برنامه اینجا لیست شده‌اند. پیشنهاد هوشمند روی هر مورد انتخاب شده است؛ هر موردی را خواستید تغییر دهید و در پایان دکمه «کپی متن تصمیم‌ها برای ارسال در چت» را بزنید.</p>
+    </div>
+    <div class="hero-actions">
+      <button type="button" class="btn" id="btnMode">تم روشن/تیره</button>
+      <button type="button" class="btn" id="btnApplyRec">اعمال پیشنهادهای هوشمند</button>
+      <button type="button" class="btn" id="btnClearAll">پاک کردن همه</button>
+    </div>
+  </header>
+
+  <nav class="filters" id="filters" aria-label="فیلتر بخش‌ها"></nav>
+  <main id="content"></main>
+</div>
+
+<footer class="dock">
+  <div class="dock-in">
+    <div class="counts" id="counts"></div>
+    <div class="hero-actions">
+      <button type="button" class="btn" id="btnJson">💾 دانلود JSON</button>
+      <button type="button" class="btn pri" id="btnCopy">📋 کپی متن تصمیم‌ها برای ارسال در چت</button>
+    </div>
+  </div>
+</footer>
+
+<div id="toast" role="status"></div>
+
+<script>
+'use strict';
+
+const GROUPS = [
+  { id: 'bar', title: '۱. نوار بالا و کلیات' },
+  { id: 'desk', title: '۲. پذیرش و دیوار ۸۴ کمد' },
+  { id: 'members', title: '۳. ترددها، اعضا و پرونده کشویی' },
+  { id: 'join', title: '۴. ثبت عضو جدید' },
+  { id: 'finance', title: '۵. مالی و صندوق' },
+  { id: 'hardware', title: '۶. دستگاه‌ها و سخت‌افزار' },
+  { id: 'assistant', title: '۷. دستیار هوشمند' },
+  { id: 'settings', title: '۸. تنظیمات' }
+];
+
+const ITEMS = [
+  // Group 1 — نوار بالا و کلیات
+  { id: 'C01', group: 'bar', location: 'نوار بالا', title: 'دکمه وضعیت «هسته محلی وصل» + پاپ‌آپ آدرس localhost', quote: 'هسته محلی وصل / http://127.0.0.1:43880', why: 'اطلاعات فنی است و فضای نوار بالا را می‌گیرد.', rec: 'move', moveTarget: 'تبدیل به نقطه رنگی کوچک یا انتقال به تنظیمات → اتصال' },
+  { id: 'C02', group: 'bar', location: 'نوار بالا', title: 'نشانگر «بدون سانس فعال / سانس آقایان»', quote: 'بدون سانس فعال', why: 'وقتی برنامه سانس‌ها پر نشده، همیشه متن «بدون سانس فعال» نمایش داده می‌شود.', rec: 'move', moveTarget: 'فقط وقتی سانس تعریف شده نشان داده شود یا حذف شود' },
+  { id: 'C03', group: 'bar', location: 'نوار بالا', title: 'برچسب‌های کلید میانبر (Ctrl K و F2)', quote: 'Ctrl K / F2', why: 'داخل کادر جست‌وجو و دکمه ثبت عضو ظاهر نوار بالا را شلوغ می‌کند.', rec: 'delete', moveTarget: '' },
+
+  // Group 2 — پذیرش و دیوار ۸۴ کمد
+  { id: 'C04', group: 'desk', location: 'پذیرش · زیر تازه‌ترین ترددها', title: 'بخش «آزمایش پنجره ورود: مجاز / منقضی»', quote: 'آزمایش پنجره ورود [مجاز] [منقضی]', why: 'دکمه آزمایشی توسعه‌دهنده است و وسط صفحه پذیرش جا گرفته.', rec: 'move', moveTarget: 'انتقال به تنظیمات → اتصال یا حذف کامل' },
+  { id: 'C05', group: 'desk', location: 'پذیرش · آمار بالای دیوار', title: 'تکرار «نفر در سالن» کنار «کمد اشغال از ۸۴»', quote: 'نفر در سالن  |  کمد اشغال از ۸۴', why: 'هر دو عملاً یک عدد را نشان می‌دهند و ردیف آمار را ۵تایی و شلوغ کرده‌اند.', rec: 'shorten', moveTarget: 'ادغام در یک کارت: «۳۸ نفر در سالن از ۸۴»' },
+  { id: 'C06', group: 'desk', location: 'پذیرش · نوار ابزار دیوار', title: 'سوییچ «استاندارد / فشرده» روی دیوار کمدها', quote: 'استاندارد | فشرده', why: 'همین گزینه در تنظیمات → ظاهر هم هست و نوار فیلتر کمدها را شلوغ کرده.', rec: 'move', moveTarget: 'نگهداری فقط در تنظیمات → ظاهر' },
+  { id: 'C07', group: 'desk', location: 'پذیرش · بازرس کمد', title: 'زیرنویس فنی «برد ۱، پورت ۱۳»', quote: 'برد ۱، پورت ۱۳', why: 'پذیرش روزمره نیازی به شماره برد و پورت ندارد.', rec: 'move', moveTarget: 'فقط در صفحه دستگاه‌ها باشد' },
+  { id: 'C08', group: 'desk', location: 'پذیرش · بازرس کمد', title: 'توضیح حالت خالی بازرس', quote: 'روی یک در بزنید یا شماره‌اش را در نوار بالا بنویسید.', why: 'جمله اضافه راهنمایی.', rec: 'delete', moveTarget: '' },
+  { id: 'C09', group: 'desk', location: 'پذیرش · پنجره غیرفعال کردن کمد', title: 'توضیح ۲ جمله‌ای غیرفعال کردن کمد', quote: 'تا وقتی دوباره فعالش نکنید به کسی تحویل داده نمی‌شود. علت را بنویسید تا شیفت بعد بداند.', why: 'طولانی و بدیهی.', rec: 'shorten', moveTarget: 'کوتاه‌سازی به یک خط' },
+
+  // Group 3 — ترددها، اعضا و پرونده کشویی
+  { id: 'C10', group: 'members', location: 'ترددها', title: 'جمله خلاصه بالای جدول ترددها', quote: 'X ورود، Y خروج و Z نفر هنوز در سالن.', why: 'دقیقاً تکرار اعداد داخل فیلترهای «همه / در سالن / خارج‌شده» زیرش است.', rec: 'delete', moveTarget: '' },
+  { id: 'C11', group: 'members', location: 'اعضا', title: 'جمله خلاصه بالای جدول اعضا', quote: 'X پرونده، Y عضو فعال و Z بدهی باز از N نفر.', why: 'تکرار اعداد داخل فیلترها.', rec: 'shorten', moveTarget: 'فقط نمایش جمع بدهی باز یا حذف' },
+  { id: 'C12', group: 'members', location: 'پرونده عضو · وضعیت', title: 'توضیح بلند زیر کلید بیمه ورزشی', quote: 'روشن کردن کلید، بیمه را از امروز ۳۶۵ روز فعال می‌کند. مبلغش در صندوق ثبت نمی‌شود؛ برای ثبت مبلغ از زبانه شهریه استفاده کنید.', why: 'دو جمله بلند و شلوغ.', rec: 'shorten', moveTarget: 'عبارت کوتاه: «فعال‌سازی بدون ثبت در صندوق»' },
+  { id: 'C13', group: 'members', location: 'پرونده عضو · وضعیت', title: 'ردیف «شناسه اشتراک» (S-123)', quote: 'شناسه اشتراک: S-123', why: 'کد داخلی دیتابیس است و برای پذیرش کاربرد روزمره ندارد.', rec: 'delete', moveTarget: '' },
+  { id: 'C14', group: 'members', location: 'پرونده عضو · وضعیت', title: 'باکس کامل «پیام یادآوری» + متن آماده پیامک', quote: 'پیام یادآوری + متن آماده + دکمه کپی متن پیامک', why: 'بخش بزرگی از تب وضعیت را اشغال کرده.', rec: 'move', moveTarget: 'تبدیل به یک دکمه کوچک «کپی متن پیامک» بدون باکس بزرگ' },
+  { id: 'C15', group: 'members', location: 'پرونده عضو · کمد و اثر انگشت', title: 'جمله‌های توضیحی VIP و اثر انگشت', quote: 'کمد اختصاصی ندارد. شماره‌ای بنویسید یا یکی از کمدهای آزاد را بزنید. / هر انگشت با سه لمس و بوق تایید ثبت می‌شود.', why: 'تکراری و طولانی.', rec: 'delete', moveTarget: '' },
+  { id: 'C16', group: 'members', location: 'پرونده عضو · رفتار و تردد', title: 'تقویم حرارتی ۱۰ هفته‌ای (۷۰ خانه)', quote: 'ده هفته گذشته (گرید ۷۰ خانه)', why: 'فعلاً شلوغ و عمدتاً با الگوی شبیه‌سازی‌شده ساخته می‌شود.', rec: 'move', moveTarget: 'یا حذف تا زمان اتصال کامل تاریخچه بلندمدت' },
+
+  // Group 4 — ثبت عضو جدید
+  { id: 'C17', group: 'join', location: 'ثبت عضو جدید · ستون چپ', title: 'پیش‌نمایش کارت عضویت گرافیکی بزرگ (mcard)', quote: 'پیش‌نمایش کارت عضویت بالای رسید', why: 'دکوری است و دکمه «ثبت‌نام و فعال‌سازی اشتراک» را به پایین صفحه هل می‌دهد.', rec: 'delete', moveTarget: '' },
+  { id: 'C18', group: 'join', location: 'ثبت عضو جدید · رشته و اشتراک', title: 'توضیح قفل بودن مبلغ پایه', quote: 'مبلغ پایه از تعرفه تنظیمات خوانده می‌شود و اینجا قابل تغییر نیست.', why: 'متن اضافی.', rec: 'delete', moveTarget: '' },
+  { id: 'C19', group: 'join', location: 'ثبت عضو جدید · پرداخت', title: 'توضیح‌های زیر فیلد مبلغ و توافقی', quote: 'خالی یعنی کل مبلغ دریافت شده است. / پرداختی و بدهی عضو صفر می‌شود و ... در گزارش توافقی ثبت می‌شود.', why: 'طولانی.', rec: 'shorten', moveTarget: 'تبدیل به راهنمای خیلی کوتاه' },
+  { id: 'C20', group: 'join', location: 'ثبت عضو جدید · اثر انگشت', title: 'توضیح زیر عنوان اثر انگشت', quote: 'اختیاری است؛ بعداً از پرونده هم می‌شود ثبت کرد. هر انگشت سه لمس با بوق تایید.', why: 'دو جمله اضافی.', rec: 'shorten', moveTarget: 'فقط برچسب کوچک «اختیاری»' },
+
+  // Group 5 — مالی و صندوق
+  { id: 'C21', group: 'finance', location: 'مالی · نمای کلی', title: 'کارت «رفت‌وآمدهای امروز» داخل صفحه مالی', quote: 'رفت‌وآمدهای امروز + جدول', why: 'دقیقاً تکراری از صفحه «ترددها» است و صفحه مالی را شلوغ کرده.', rec: 'delete', moveTarget: '' },
+  { id: 'C22', group: 'finance', location: 'مالی · نمای کلی', title: 'کارت «بهره‌وری بردهای کمد (۱۶+۱۶+۱۲+۱۶+۱۶+۸)»', quote: 'بهره‌وری بردهای کمد', why: 'گزارش فنی سخت‌افزار است، نه گزارش مالی.', rec: 'move', moveTarget: 'انتقال به بخش دستگاه‌ها → بردهای کمد یا حذف' },
+  { id: 'C23', group: 'finance', location: 'مالی · نمای کلی', title: 'پاراگراف‌های تحلیلی زیر عنوان نمودارها', quote: 'زیر «روند دریافتی» و «ساعات اوج شلوغی»', why: 'نمودار خودش گویاست و متن بلند بالا کارت را شلوغ می‌کند.', rec: 'shorten', moveTarget: 'حذف یا خلاصه‌سازی به چند کلمه' },
+  { id: 'C24', group: 'finance', location: 'مالی · شهریه‌ها', title: 'جمله راهنمای دوبار کلیک', quote: 'برای باز کردن پرونده، روی ردیف دوبار کلیک کنید.', why: 'جمله اضافه بالای جدول.', rec: 'delete', moveTarget: '' },
+  { id: 'C25', group: 'finance', location: 'مالی · صندوق روز', title: 'توضیحات ۲ خطی زیر کارت‌های پرداخت ترکیبی، استرداد و بستن صندوق', quote: 'یک مبلغ بین کارت‌خوان و نقد... / سند جبرانی ثبت می‌شود... / پول نقد کشو را بشمارید...', why: 'فرم‌ها را شلوغ و بلند کرده‌اند.', rec: 'shorten', moveTarget: 'کوتاه‌سازی به چند کلمه' },
+
+  // Group 6 — دستگاه‌ها و سخت‌افزار
+  { id: 'C26', group: 'hardware', location: 'دستگاه‌ها · هدر و جدول بردها', title: 'سوییچ «حالت شبیه‌ساز (--mock)» و دکمه «قطع آزمایشی»', quote: 'حالت شبیه‌ساز (--mock) / قطع آزمایشی', why: 'ابزار تست برنامه‌نویسی است؛ پذیرش ممکن است اشتباهی بزند.', rec: 'move', moveTarget: 'انتقال به تنظیمات پیشرفته یا حذف از دید عادی' },
+  { id: 'C27', group: 'hardware', location: 'دستگاه‌ها · بردهای کمد', title: 'کارت «محافظت در برابر هنگ»', quote: '1500ms / 60ms / Loopback Guard', why: 'اطلاعات داخلی درایور است و در کار روزمره کاربرد ندارد.', rec: 'move', moveTarget: 'انتقال به تنظیمات پیشرفته یا حذف' },
+  { id: 'C28', group: 'hardware', location: 'دستگاه‌ها · بیومتریک و ترمینال', title: 'کارت «پیام روی ترمینال ورودی» (LCD)', quote: 'پیام روی ترمینال ورودی + پیش‌نمایش ۲ خطی', why: 'اگر روی دستگاه‌های فعلی باشگاه متن سفارشی نمایشگر استفاده نمی‌شود، اضافی است.', rec: 'delete', moveTarget: '' },
+  { id: 'C29', group: 'hardware', location: 'دستگاه‌ها · بیومتریک و ترمینال', title: 'کارت «پایان روز — آزادسازی همه کمدها» در تب بیومتریک', quote: 'پایان روز · آزادسازی همه کمدها', why: 'جایش اینجا نیست؛ یک عملیات روزمره پذیرش است.', rec: 'move', moveTarget: 'انتقال به صفحه پذیرش کنار خروج گروهی' },
+
+  // Group 7 — دستیار هوشمند
+  { id: 'C30', group: 'assistant', location: 'دستیار · تب سوم', title: 'تب کامل «سرور MCP» و ۱۲ ابزار تست JSON-RPC', quote: 'سرور محلی MCP + ۱۲ ابزار تست', why: 'ابزار تخصصی برنامه‌نویسان است و کنار چت مدیر/پذیرش شلوغی ایجاد می‌کند.', rec: 'move', moveTarget: 'انتقال به تنظیمات → اتصال و بخش فنی یا حذف' },
+  { id: 'C31', group: 'assistant', location: 'دستیار · گفت‌وگو و کلید', title: 'توضیح‌های فنی حالت آفلاین و DPAPI ویندوز', quote: 'حالت آفلاین داخلی: جواب‌ها با قاعده‌های آماده... / کلید با DPAPI ویندوز روی همین سیستم رمز می‌شود...', why: 'توضیحات فنی غیرضروری برای کاربر باشگاه.', rec: 'shorten', moveTarget: 'خلاصه در یک عبارت ساده' },
+
+  // Group 8 — تنظیمات
+  { id: 'C32', group: 'settings', location: 'تنظیمات · اتصال و ماژول‌ها', title: 'بخش‌های توسعه‌دهنده و جداول مرحله طراحی', quote: 'آزمایش خطای ایزوله / امکانات پیشنهادی این نسخه / ماژول‌ها و ادغام‌ها / #clubos-ui-manifest', why: 'کاملاً مربوط به مرحله طراحی/توسعه بوده‌اند و در نسخه نهایی اضافی‌اند.', rec: 'delete', moveTarget: '' }
+];
+
+const LABELS = {
+  delete: '🗑 حذف کامل',
+  move: '📦 جابجایی',
+  shorten: '✂️ کوتاه‌سازی',
+  keep: '✅ نگه‌دار'
+};
+const REC_SHORT = {
+  delete: 'پیشنهاد: حذف',
+  move: 'پیشنهاد: جابجایی',
+  shorten: 'پیشنهاد: کوتاه‌سازی',
+  keep: 'پیشنهاد: نگه‌دار'
+};
+
+const STORE_KEY = 'clubos.cleanup.v1';
+let activeGroup = 'all';
+let state = loadState();
+
+function defaultState() {
+  const s = {};
+  ITEMS.forEach(it => { s[it.id] = { action: it.rec, note: '' }; });
+  return s;
+}
+function loadState() {
+  try {
+    const raw = localStorage.getItem(STORE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') return parsed;
+    }
+  } catch {}
+  return defaultState();
+}
+function saveState() {
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch {}
+}
+
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.style.display = 'block';
+  clearTimeout(showToast._t);
+  showToast._t = setTimeout(() => { el.style.display = 'none'; }, 2400);
+}
+
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+}
+
+function renderFilters() {
+  const el = document.getElementById('filters');
+  const btns = [{ id: 'all', title: `همه (${ITEMS.length})` }]
+    .concat(GROUPS.map(g => ({
+      id: g.id,
+      title: `${g.title.replace(/^\d+\.\s*/, '')} (${ITEMS.filter(x => x.group === g.id).length})`
+    })));
+  el.innerHTML = btns.map(b =>
+    `<button type="button" class="pill" data-grp="${b.id}" aria-pressed="${activeGroup === b.id}">${esc(b.title)}</button>`
+  ).join('');
+}
+
+function renderContent() {
+  const main = document.getElementById('content');
+  const visibleGroups = activeGroup === 'all' ? GROUPS : GROUPS.filter(g => g.id === activeGroup);
+  main.innerHTML = visibleGroups.map(g => {
+    const list = ITEMS.filter(x => x.group === g.id);
+    return `<section>
+      <h2 class="group-title">${esc(g.title)} <small>(${list.length} مورد)</small></h2>
+      <div class="list">${list.map(it => {
+        const cur = state[it.id] || { action: '', note: '' };
+        const ph = it.moveTarget ? `یادداشت یا مقصد... (پیشنهاد: ${it.moveTarget})` : 'یادداشت دلخواه شما...';
+        return `<article class="card" data-id="${it.id}">
+          <div class="card-top">
+            <span class="cid">${it.id}</span>
+            <span class="loc">${esc(it.location)}</span>
+            <span class="rec ${it.rec}">${REC_SHORT[it.rec]}</span>
+          </div>
+          <h3>${esc(it.title)}</h3>
+          <p class="quote">${esc(it.quote)}</p>
+          <p class="why">${esc(it.why)}</p>
+          <div class="controls">
+            <div class="choices">${['delete', 'move', 'shorten', 'keep'].map(act =>
+              `<button type="button" class="ch" data-id="${it.id}" data-act="${act}" aria-pressed="${cur.action === act}">${LABELS[act]}</button>`
+            ).join('')}</div>
+            <input type="text" class="note-inp" data-note="${it.id}" value="${esc(cur.note || '')}" placeholder="${esc(ph)}" />
+          </div>
+        </article>`;
+      }).join('')}</div>
+    </section>`;
+  }).join('');
+}
+
+function renderCounts() {
+  const c = { delete: 0, move: 0, shorten: 0, keep: 0, none: 0 };
+  ITEMS.forEach(it => {
+    const a = state[it.id] && state[it.id].action;
+    if (a in c) c[a]++; else c.none++;
+  });
+  document.getElementById('counts').innerHTML =
+    `<span class="cnt-del">حذف: ${c.delete}</span>` +
+    `<span class="cnt-move">جابجایی: ${c.move}</span>` +
+    `<span class="cnt-short">کوتاه‌سازی: ${c.shorten}</span>` +
+    `<span class="cnt-keep">نگه‌دار: ${c.keep}</span>` +
+    `<span class="cnt-none">بی‌پاسخ: ${c.none}</span>`;
+}
+
+function renderAll() {
+  renderFilters();
+  renderContent();
+  renderCounts();
+}
+
+function buildSummaryText() {
+  const groups = [
+    ['delete', '🗑 حذف کامل'],
+    ['move', '📦 جابجایی'],
+    ['shorten', '✂️ کوتاه‌سازی'],
+    ['keep', '✅ نگه‌دار']
+  ];
+  const lines = ['تصمیم‌های پاک‌سازی رابط کاربری ClubOS:', ''];
+  groups.forEach(([key, title]) => {
+    const matched = ITEMS.filter(it => (state[it.id] && state[it.id].action) === key);
+    if (!matched.length) return;
+    lines.push(`${title} (${matched.length} مورد):`);
+    matched.forEach(it => {
+      const note = (state[it.id] && state[it.id].note || '').trim();
+      lines.push(`- ${it.id} (${it.location}): ${it.title}${note ? ` — یادداشت: ${note}` : (key === 'move' && it.moveTarget ? ` — مقصد پیشنهادی: ${it.moveTarget}` : '')}`);
+    });
+    lines.push('');
+  });
+  const unanswered = ITEMS.filter(it => !(state[it.id] && state[it.id].action));
+  if (unanswered.length) {
+    lines.push(`بی‌پاسخ (${unanswered.length}): ${unanswered.map(x => x.id).join(', ')}`);
+  }
+  return lines.join('\n').trim();
+}
+
+document.addEventListener('click', ev => {
+  const pill = ev.target.closest('[data-grp]');
+  if (pill) {
+    activeGroup = pill.dataset.grp;
+    renderFilters();
+    renderContent();
+    return;
+  }
+  const ch = ev.target.closest('.ch[data-id][data-act]');
+  if (ch) {
+    const id = ch.dataset.id;
+    const act = ch.dataset.act;
+    state[id] = state[id] || { action: '', note: '' };
+    state[id].action = state[id].action === act ? '' : act;
+    saveState();
+    const card = ch.closest('.card');
+    card.querySelectorAll('.ch').forEach(b => b.setAttribute('aria-pressed', String(state[id].action === b.dataset.act)));
+    renderCounts();
+  }
+});
+
+document.addEventListener('input', ev => {
+  const inp = ev.target.closest('[data-note]');
+  if (!inp) return;
+  const id = inp.dataset.note;
+  state[id] = state[id] || { action: '', note: '' };
+  state[id].note = inp.value;
+  saveState();
+});
+
+document.getElementById('btnMode').addEventListener('click', () => {
+  const r = document.documentElement;
+  r.dataset.mode = r.dataset.mode === 'dark' ? 'light' : 'dark';
+});
+document.getElementById('btnApplyRec').addEventListener('click', () => {
+  ITEMS.forEach(it => {
+    state[it.id] = { action: it.rec, note: (state[it.id] && state[it.id].note) || '' };
+  });
+  saveState();
+  renderAll();
+  showToast('پیشنهادهای هوشمند روی همه ۳۲ مورد اعمال شد');
+});
+document.getElementById('btnClearAll').addEventListener('click', () => {
+  ITEMS.forEach(it => { state[it.id] = { action: '', note: '' }; });
+  saveState();
+  renderAll();
+  showToast('همه انتخاب‌ها پاک شد');
+});
+document.getElementById('btnCopy').addEventListener('click', async () => {
+  const txt = buildSummaryText();
+  try {
+    await navigator.clipboard.writeText(txt);
+    showToast('متن تصمیم‌ها کپی شد — در چت ارسال کنید');
+  } catch {
+    prompt('این متن را کپی کنید:', txt);
+  }
+});
+document.getElementById('btnJson').addEventListener('click', () => {
+  const payload = {
+    generatedAt: new Date().toISOString(),
+    decisions: ITEMS.map(it => ({
+      id: it.id,
+      group: it.group,
+      location: it.location,
+      title: it.title,
+      action: (state[it.id] && state[it.id].action) || 'unanswered',
+      note: (state[it.id] && state[it.id].note) || ''
+    }))
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'clubos-cleanup-decisions.json';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+  showToast('فایل JSON دانلود شد');
+});
+
+renderAll();
+</script>
+</body>
+</html>

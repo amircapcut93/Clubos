@@ -169,7 +169,9 @@ public sealed record AssignSubscriptionRequest(
     long ExtraFeeIrr = 0,
     string? ExtraFeeLabel = null,
     string? IdempotencyKey = null,
-    string? OperatorName = null);
+    string? OperatorName = null,
+    int? SessionsOverride = null,
+    int ExtraDays = 0);
 
 public sealed record GrantGraceExtensionRequest(
     int MemberId,

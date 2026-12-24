@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl" data-mode="light" data-skin="green">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>پذیرش | آلفا فیتنس</title>
+<meta name="description" content="ClubOS، نرم‌افزار پذیرش باشگاه آلفا فیتنس: دیوار زنده ۸۴ کمد هوشمند، ترددها، اعضا، صندوق و دستگاه‌ها.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23204b3f'/%3E%3Ccircle cx='16' cy='16' r='8' fill='none' stroke='%23e9f2ee' stroke-width='5'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<script>
+(function(){
+  var r=document.documentElement,g=function(k,d){try{var v=localStorage.getItem('clubos.'+k);return v===null?d:JSON.parse(v)}catch(e){return d}};
+  r.dataset.mode=g('mode',matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');
+  r.dataset.skin=g('skin','green');
+})();
+</script>
+<!--CLUBOS_STYLES-->
+</head>
+<body>
+<a class="skip" href="#view">رفتن به محتوای صفحه</a>
+
+<div id="app">
+  <nav id="rail" class="paint" aria-label="بخش‌های برنامه" data-part="rail"></nav>
+  <div class="frame">
+    <header id="bar">
+      <div class="cmd" id="cmdbox" role="search">
+        <div class="cmd-box">
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.200-4.200"/></svg>
+          <button type="button" id="cmd-chip" data-act="cmd-unassign" hidden></button>
+          <input id="cmd" type="text" role="combobox" aria-expanded="false" aria-controls="cmd-list" aria-autocomplete="list" aria-label="جست‌وجو و فرمان سریع" placeholder="شماره کمد، نام، موبایل یا شماره عضویت" autocomplete="off" spellcheck="false">
+        </div>
+        <div id="cmd-list" class="cmd-list" role="listbox" aria-label="نتیجه جست‌وجو" hidden></div>
+      </div>
+      <a class="btn pri" id="joinbtn" href="#/join" aria-label="ثبت عضو جدید"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="8" r="3.500"/><path d="M3.500 20c.5-3.800 3.200-6 6.500-6 1.800 0 3.400.7 4.600 1.800M18 14v6M15 17h6"/></svg><span>ثبت عضو جدید</span></a>
+      <div class="bar-end" data-part="status"></div>
+    </header>
+    <main id="view" tabindex="-1"><noscript>برای اجرای ClubOS باید جاوااسکریپت مرورگر روشن باشد.</noscript></main>
+  </div>
+</div>
+
+<div id="scrim" data-act="scrim" hidden></div>
+<aside id="drawer" role="dialog" aria-modal="true" aria-label="پرونده عضو" hidden><div data-part="file"></div></aside>
+<div id="dialog" hidden></div>
+<div id="pop" hidden></div>
+<section id="gate" role="alert" hidden></section>
+<div id="toasts" role="status" aria-live="polite"></div>
+<div id="print" aria-hidden="true"></div>
+
+<!--CLUBOS_MANIFEST-->
+<!--CLUBOS_SCRIPTS-->
+<!--CLUBOS_PLUGINS-->
+<!--CLUBOS_BOOT-->
+</body>
+</html>

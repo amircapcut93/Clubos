@@ -1,0 +1,281 @@
+{
+  "schema": "clubos-ui-manifest/1",
+  "app": "ClubOS",
+  "ui": {
+    "id": "alpha-locker-wall",
+    "version": "3.1.0",
+    "locale": "fa-IR",
+    "dir": "rtl",
+    "calendar": "jalali",
+    "currency": "toman",
+    "singleFile": true
+  },
+  "api": {
+    "base": "http://127.0.0.1:43880",
+    "health": "/api/health",
+    "fallbackHealth": "/api/v1/health",
+    "snapshot": "/api/ui/snapshot",
+    "fallbackSnapshot": "/api/bootstrap",
+    "events": "/api/ui/events",
+    "mcp": "/mcp",
+    "pollMs": 2000,
+    "timeoutMs": 1500,
+    "boardLayout": [
+      16,
+      16,
+      12,
+      16,
+      16,
+      8
+    ],
+    "ops": {
+      "locker.open": "POST /api/lockers/{no}/open",
+      "locker.off": "POST /api/lockers/{no}/disable",
+      "locker.on": "POST /api/lockers/{no}/enable",
+      "visit.in": "POST /api/visits",
+      "visit.out": "POST /api/visits/{v}/checkout",
+      "visit.outMany": "POST /api/visits/checkout-many",
+      "visit.deny": "POST /api/visits/denied",
+      "member.add": "POST /api/members",
+      "member.renew": "POST /api/members/{m}/renew",
+      "member.settle": "POST /api/members/{m}/settle",
+      "member.grace": "POST /api/members/{m}/grace",
+      "member.ins": "POST /api/members/{m}/insurance",
+      "member.vip": "POST /api/members/{m}/vip-locker",
+      "member.finger": "POST /api/members/{m}/fingers/{slot}",
+      "finger.touch": "POST /api/fingerprint/touch",
+      "pay.mix": "POST /api/payments/split",
+      "pay.refund": "POST /api/refunds",
+      "cash.close": "POST /api/cash/close",
+      "hw.scan": "POST /api/hardware/scan",
+      "hw.mock": "POST /api/hardware/mock",
+      "hw.board": "POST /api/boards/{b}/state",
+      "hw.relay": "POST /api/boards/{b}/relay-test",
+      "hw.gate": "POST /api/hardware/gate-open",
+      "bio.job": "POST /api/bridge/jobs",
+      "bio.retry": "POST /api/bridge/jobs/{id}/retry",
+      "lcd.send": "POST /api/bridge/lcd",
+      "set.save": "PUT /api/settings",
+      "pkg.add": "POST /api/packages",
+      "pkg.del": "DELETE /api/packages/{id}",
+      "slot.add": "POST /api/slots",
+      "slot.del": "DELETE /api/slots/{id}",
+      "backup.make": "POST /api/backups",
+      "backup.verify": "POST /api/backups/{id}/verify",
+      "app.update": "POST /api/update",
+      "ai.save": "PUT /api/assistant/key",
+      "ai.drop": "DELETE /api/assistant/key",
+      "ai.ask": "POST /api/assistant/chat",
+      "borna.sync": "POST /api/borna/autosync/run",
+      "borna.cfg": "PUT /api/borna/autosync/config",
+      "undo": "POST /api/undo",
+      "member.freeze": "POST /api/members/{m}/freeze",
+      "member.unfreeze": "POST /api/members/{m}/unfreeze"
+    }
+  },
+  "modules": [
+    {
+      "id": "desk",
+      "title": "پذیرش",
+      "covers": "آمار زنده، دیوار ۸۴ کمد، بازرس کمد، خروج گروهی، تردد زنده، آزمایش پنجره ورود"
+    },
+    {
+      "id": "traffic",
+      "title": "ترددها",
+      "covers": "جدول ورود و خروج امروز، جست‌وجو، فیلتر، مرتب‌سازی"
+    },
+    {
+      "id": "join",
+      "title": "ثبت عضو جدید",
+      "covers": "مشخصات، رشته و پکیج، بیمه، پرداخت، اثر انگشت، رسید"
+    },
+    {
+      "id": "members",
+      "title": "اعضا و پرونده",
+      "covers": "فهرست اعضا، پرونده کشویی، تمدید، مهلت، بیمه، کمد VIP، اثر انگشت، رفتار"
+    },
+    {
+      "id": "finance",
+      "title": "مالی",
+      "covers": "گزارش بازه‌ای، نمودارها، شهریه‌ها، توافقی‌ها، صندوق روز، پرداخت ترکیبی، استرداد"
+    },
+    {
+      "id": "hardware",
+      "title": "دستگاه‌ها",
+      "covers": "تشخیص USB و COM و LAN، بردهای کمد، پل بیومتریک، نمایشگر ترمینال، لاگ"
+    },
+    {
+      "id": "assistant",
+      "title": "دستیار",
+      "covers": "گفت‌وگو با داده‌ها، کلید API، سرور MCP"
+    },
+    {
+      "id": "settings",
+      "title": "تنظیمات",
+      "covers": "باشگاه و تعرفه، پکیج و سانس، پوسته، پشتیبان، بروزرسانی، اتصال"
+    }
+  ],
+  "merged": [
+    {
+      "from": "جست‌وجوی سراسری + فرمان سریع کمد",
+      "to": "یک نوار فرمان",
+      "why": "پذیرش همیشه یک جا تایپ می‌کند و لازم نیست بین دو کادر انتخاب کند."
+    },
+    {
+      "from": "داشبورد + شبکه کمدها",
+      "to": "صفحه پذیرش",
+      "why": "ارقام بالای همان دیواری می‌آیند که از روی آن حساب شده‌اند."
+    },
+    {
+      "from": "پشتیبان‌گیری",
+      "to": "تنظیمات",
+      "why": "کار روزانه پذیرش نیست؛ از نوار فرمان هم در دسترس است."
+    }
+  ],
+  "proposed": [
+    {
+      "id": "current-slot",
+      "title": "سانس جاری در نوار بالا",
+      "why": "پذیرش همیشه می‌بیند الان سانس آقایان است یا بانوان و تا چه ساعتی.",
+      "status": "ui-ready",
+      "needs": [
+        "snapshot.slots"
+      ]
+    },
+    {
+      "id": "assign-from-bar",
+      "title": "ورود روی کمد دلخواه",
+      "why": "شماره کمد آزاد، Enter، نام عضو، Enter. بدون باز کردن هیچ پنجره‌ای.",
+      "status": "ui-ready",
+      "needs": [
+        "visit.in.l"
+      ]
+    },
+    {
+      "id": "locker-note",
+      "title": "علت خرابی کمد",
+      "why": "هنگام غیرفعال کردن کمد دلیل ثبت می‌شود تا شیفت بعد بداند.",
+      "status": "ui-ready",
+      "needs": [
+        "locker.off.note"
+      ]
+    },
+    {
+      "id": "deny-feed",
+      "title": "ورودهای ردشده در تردد زنده",
+      "why": "اگر پنجره ورود از دست برود، دلیل رد شدن هنوز در فهرست هست.",
+      "status": "ui-ready",
+      "needs": [
+        "visit.deny"
+      ]
+    },
+    {
+      "id": "debt-settle",
+      "title": "تسویه بدهی از پرونده",
+      "why": "بدهی بدون ثبت شهریه تازه گرفته و در صندوق روز ثبت می‌شود.",
+      "status": "ui-ready",
+      "needs": [
+        "member.settle"
+      ]
+    },
+    {
+      "id": "reminder-text",
+      "title": "متن پیامک یادآوری",
+      "why": "متن آماده تمدید یا بدهی با یک کلیک کپی می‌شود.",
+      "status": "ui-ready",
+      "needs": []
+    },
+    {
+      "id": "attendance-grid",
+      "title": "تقویم حضور ده هفته‌ای",
+      "why": "افت حضور عضو قبل از تمدید نشدن دیده می‌شود.",
+      "status": "ui-ready",
+      "needs": [
+        "GET /api/members/{m}/visits"
+      ]
+    },
+    {
+      "id": "cash-count",
+      "title": "شمارش نقدی و مغایرت",
+      "why": "هنگام بستن صندوق، پول شمرده‌شده با رقم سیستم مقایسه می‌شود.",
+      "status": "ui-ready",
+      "needs": [
+        "cash.close.counted"
+      ]
+    },
+    {
+      "id": "receipt-print",
+      "title": "چاپ رسید ۸۰ میلی‌متری",
+      "why": "رسید ثبت‌نام و تمدید روی چاپگر حرارتی.",
+      "status": "ui-ready",
+      "needs": []
+    }
+  ],
+  "build": {
+    "shell": "shell.html",
+    "styles": [
+      "styles/00-tokens.css",
+      "styles/01-base-layout.css",
+      "styles/02-desk-wall.css",
+      "styles/03-join-layers.css",
+      "styles/04-finance-hw-settings.css",
+      "styles/05-laptop-1080p-125.css",
+      "styles/06-theme-tactile.css"
+    ],
+    "scripts": [
+      {
+        "id": "core",
+        "file": "modules/01-core.js"
+      },
+      {
+        "id": "data",
+        "file": "modules/02-data.js"
+      },
+      {
+        "id": "shell",
+        "file": "modules/03-shell.js"
+      },
+      {
+        "id": "desk",
+        "file": "modules/04-desk.js"
+      },
+      {
+        "id": "traffic",
+        "file": "modules/05-traffic.js"
+      },
+      {
+        "id": "members",
+        "file": "modules/06-members.js"
+      },
+      {
+        "id": "join",
+        "file": "modules/07-join.js"
+      },
+      {
+        "id": "finance",
+        "file": "modules/08-finance.js"
+      },
+      {
+        "id": "hardware",
+        "file": "modules/09-hardware.js"
+      },
+      {
+        "id": "assistant",
+        "file": "modules/10-assistant.js"
+      },
+      {
+        "id": "settings",
+        "file": "modules/11-settings.js"
+      },
+      {
+        "id": "plugin-api",
+        "file": "modules/11b-plugin-api.js"
+      },
+      {
+        "id": "boot",
+        "file": "modules/12-boot.js"
+      }
+    ],
+    "pluginsDir": "plugins"
+  }
+}

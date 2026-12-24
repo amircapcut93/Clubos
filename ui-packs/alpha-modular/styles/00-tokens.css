@@ -1,0 +1,67 @@
+/* ==========================================================================
+   ClubOS / آلفا فیتنس
+   همه استایل‌ها داخل همین فایل است تا برنامه بدون اینترنت هم کامل بالا بیاید.
+   فونت‌ها از CDN می‌آیند و اگر نرسند، Vazirmatn یا Tahoma نصب‌شده جایگزین می‌شود.
+   ========================================================================== */
+@font-face{font-family:"ClubOS Display";font-weight:100 900;font-display:swap;src:url(https://cdn.jsdelivr.net/fontsource/fonts/lalezar@5.3.1/arabic-400-normal.woff2) format("woff2");unicode-range:U+0600-06FF,U+200C-200E,U+FB50-FDFF,U+FE70-FEFC}
+@font-face{font-family:"ClubOS Display";font-weight:100 900;font-display:swap;src:url(https://cdn.jsdelivr.net/fontsource/fonts/lalezar@5.3.1/latin-400-normal.woff2) format("woff2");unicode-range:U+0000-00FF,U+2000-200B,U+200F-206F,U+2212}
+@font-face{font-family:"ClubOS Text";font-weight:400;font-display:swap;src:url(https://cdn.jsdelivr.net/fontsource/fonts/vazirmatn@5.3.1/arabic-400-normal.woff2) format("woff2");unicode-range:U+0600-06FF,U+200C-200E,U+FB50-FDFF,U+FE70-FEFC}
+@font-face{font-family:"ClubOS Text";font-weight:600;font-display:swap;src:url(https://cdn.jsdelivr.net/fontsource/fonts/vazirmatn@5.3.1/arabic-600-normal.woff2) format("woff2");unicode-range:U+0600-06FF,U+200C-200E,U+FB50-FDFF,U+FE70-FEFC}
+@font-face{font-family:"ClubOS Text";font-weight:700;font-display:swap;src:url(https://cdn.jsdelivr.net/fontsource/fonts/vazirmatn@5.3.1/arabic-700-normal.woff2) format("woff2");unicode-range:U+0600-06FF,U+200C-200E,U+FB50-FDFF,U+FE70-FEFC}
+@font-face{font-family:"ClubOS Text";font-weight:400;font-display:swap;src:url(https://cdn.jsdelivr.net/fontsource/fonts/vazirmatn@5.3.1/latin-400-normal.woff2) format("woff2");unicode-range:U+0000-00FF,U+2000-200B,U+200F-206F,U+2212}
+@font-face{font-family:"ClubOS Text";font-weight:600;font-display:swap;src:url(https://cdn.jsdelivr.net/fontsource/fonts/vazirmatn@5.3.1/latin-600-normal.woff2) format("woff2");unicode-range:U+0000-00FF,U+2000-200B,U+200F-206F,U+2212}
+@font-face{font-family:"ClubOS Text";font-weight:700;font-display:swap;src:url(https://cdn.jsdelivr.net/fontsource/fonts/vazirmatn@5.3.1/latin-700-normal.woff2) format("woff2");unicode-range:U+0000-00FF,U+2000-200B,U+200F-206F,U+2212}
+
+/* ---------- ۱) توکن‌ها ----------
+   ph/pc: رنگ و غلظت «رنگ چکشی» بدنه کمد. nh/nc: ته‌رنگ خاکستری‌ها.
+   پنج وضعیت کمد از رنگ استاندارد صفحه‌های وزنه‌برداری می‌آیند:
+   سبز ۱۰ (آزاد)، آبی ۲۰ (پر)، زرد ۱۵ (VIP)، سفید ۵ (غیرفعال)، قرمز ۲۵ (معوق). */
+:root{
+  --font:"ClubOS Text","Vazirmatn","Vazir","IRANSansX","Segoe UI",Tahoma,sans-serif;
+  --display:"ClubOS Display","Lalezar","ClubOS Text","Vazirmatn",Tahoma,sans-serif;
+  --mono:"Cascadia Mono",Consolas,"Courier New","ClubOS Text",monospace;
+  --ease:cubic-bezier(.22,.8,.3,1);
+  --hammer:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='h' x='0' y='0' width='100%25' height='100%25' color-interpolation-filters='sRGB'%3E%3CfeTurbulence type='turbulence' baseFrequency='.085' numOctaves='2' seed='11' stitchTiles='stitch'/%3E%3CfeDiffuseLighting surfaceScale='1.9' diffuseConstant='.62' lighting-color='%23fff'%3E%3CfeDistantLight azimuth='235' elevation='56'/%3E%3C/feDiffuseLighting%3E%3C/filter%3E%3Crect width='240' height='240' filter='url(%23h)'/%3E%3C/svg%3E");
+  --ph:165;--pc:.056;--nh:165;--nc:.007;
+}
+:root[data-skin=gray]{--ph:250;--pc:.015;--nh:250;--nc:.004}
+:root[data-skin=blue]{--ph:243;--pc:.09;--nh:240;--nc:.008}
+:root[data-skin=maroon]{--ph:14;--pc:.108;--nh:28;--nc:.005}
+:root[data-skin=copper]{--ph:50;--pc:.08;--nh:62;--nc:.008}
+:root{
+  color-scheme:light;
+  --paint:oklch(.39 var(--pc) var(--ph));--paint-d:oklch(.31 var(--pc) var(--ph));
+  --on-paint:oklch(.975 .008 var(--ph));--on-paint-2:oklch(.87 .022 var(--ph));
+  --enamel:oklch(.955 .01 var(--ph));--enamel-k:oklch(.32 var(--pc) var(--ph));
+  --bg:oklch(.94 var(--nc) var(--nh));--surface:oklch(.99 calc(var(--nc)*.5) var(--nh));
+  --fill:oklch(.91 calc(var(--nc)*1.3) var(--nh));--line:oklch(.86 calc(var(--nc)*1.5) var(--nh));--line-2:oklch(.74 calc(var(--nc)*1.7) var(--nh));
+  --ink:oklch(.23 calc(var(--nc)*3) var(--nh));--ink-2:oklch(.42 calc(var(--nc)*3) var(--nh));--ink-3:oklch(.5 calc(var(--nc)*2.5) var(--nh));
+  --primary:var(--paint);--primary-h:var(--paint-d);--on-primary:oklch(.985 .006 var(--ph));--focus:oklch(.55 .17 256);
+  --free:oklch(.6 .145 150);--free-t:oklch(.43 .11 152);
+  --busy:oklch(.5 .145 256);--busy-t:oklch(.44 .14 256);
+  --vip:oklch(.84 .155 90);--vip-t:oklch(.45 .095 78);
+  --late:oklch(.555 .205 27);--late-t:oklch(.49 .185 27);
+  --off:oklch(.68 .008 var(--nh));--off-t:var(--ink-2);
+  --d-free:oklch(.925 calc(var(--nc)*1.6) var(--nh));--d-free-k:oklch(.38 calc(var(--pc)*.8) var(--ph));
+  --d-off:oklch(.7 .006 var(--nh));--d-off-k:oklch(.26 .01 var(--nh));
+  --hole:oklch(.17 .012 var(--ph));
+  --shadow:0 12px 36px rgb(0 0 0/.18),0 2px 6px rgb(0 0 0/.1);
+}
+:root[data-mode=dark]{
+  color-scheme:dark;
+  --paint:oklch(.33 calc(var(--pc)*.95) var(--ph));--paint-d:oklch(.26 calc(var(--pc)*.95) var(--ph));
+  --on-paint-2:oklch(.83 .02 var(--ph));
+  --bg:oklch(.185 calc(var(--nc)*1.6) var(--nh));--surface:oklch(.232 calc(var(--nc)*1.8) var(--nh));
+  --fill:oklch(.285 calc(var(--nc)*2) var(--nh));--line:oklch(.335 calc(var(--nc)*2) var(--nh));--line-2:oklch(.47 calc(var(--nc)*2) var(--nh));
+  --ink:oklch(.95 var(--nc) var(--nh));--ink-2:oklch(.79 calc(var(--nc)*1.6) var(--nh));--ink-3:oklch(.69 calc(var(--nc)*1.6) var(--nh));
+  --primary:oklch(.83 calc(var(--pc)*1.05) var(--ph));--primary-h:oklch(.89 var(--pc) var(--ph));--on-primary:oklch(.21 .025 var(--ph));--focus:oklch(.75 .13 252);
+  --free:oklch(.7 .15 152);--free-t:oklch(.82 .14 152);
+  --busy:oklch(.54 .15 256);--busy-t:oklch(.79 .1 252);
+  --vip:oklch(.82 .15 90);--vip-t:oklch(.87 .13 92);
+  --late:oklch(.58 .205 27);--late-t:oklch(.78 .125 25);
+  --off:oklch(.55 .008 var(--nh));
+  --d-free:oklch(.41 calc(var(--nc)*2.2) var(--nh));--d-free-k:oklch(.93 .01 var(--nh));
+  --d-off:oklch(.27 .006 var(--nh));--d-off-k:oklch(.73 .008 var(--nh));
+  --hole:oklch(.12 .01 var(--ph));
+  --shadow:0 16px 44px rgb(0 0 0/.55),0 2px 8px rgb(0 0 0/.4);
+}

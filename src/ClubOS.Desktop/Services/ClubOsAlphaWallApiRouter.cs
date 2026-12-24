@@ -46,29 +46,74 @@ public sealed class ClubOsAlphaWallApiRouter
     private readonly ClubOsMcpEngine _mcpEngine;
     private readonly HardwareRuntimeOptions _hardwareOptions;
     private readonly BornaBackupAutoSyncHostedService _bornaAutoSync;
+    private readonly IMobileEventBus _mobileEventBus;
 
     // Runtime UI-only state not yet persisted in SQL Server tables
     private readonly ConcurrentDictionary<int, string> _lockerNotes = new();
-    private readonly ConcurrentDictionary<int, bool> _boardOnlineOverride = new();
     private readonly ConcurrentQueue<object> _deniedVisits = new();
-    private readonly ConcurrentQueue<object> _cashClosings = new();
     private readonly ConcurrentQueue<object> _hwLogs = new();
-    private readonly ConcurrentDictionary<Guid, HttpListenerResponse> _sseClients = new();
+    private sealed record SseClient(HttpListenerResponse Response, SemaphoreSlim Gate);
+    private readonly ConcurrentDictionary<Guid, SseClient> _sseClients = new();
+    /// <summary>شناسه‌هایی که واقعاً از ترمینال .101 خوانده شده‌اند؛ کلید: (عضو یا ۰ برای فرم ثبت‌نام، اسلات).</summary>
+    private readonly ConcurrentDictionary<(int MemberId, int Slot), int> _capturedFingers = new();
+    private static readonly string[] FingerLabels = ["شست راست", "اشاره راست", "اشاره چپ"];
+    private sealed record AlphaWallSettings(
+        long InsuranceToman,
+        bool FriClosed,
+        string Note,
+        int MaxFreezeDays = 15,
+        int MinFreezeDays = 3,
+        int DefaultGraceDays = 1);
+    private sealed record FreezeLogEntry(
+        int MemberId,
+        int SubscriptionId,
+        long FromMs,
+        long UntilMs,
+        int Days,
+        string Reason,
+        bool Active,
+        long? EndedAtMs = null,
+        int? UsedDays = null);
+    private static readonly string AlphaSettingsPath = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ClubOS", "alpha-wall-settings.json");
+    private AlphaWallSettings _alphaSettings = LoadAlphaSettings();
+
+    private static AlphaWallSettings LoadAlphaSettings()
+    {
+        try
+        {
+            if (File.Exists(AlphaSettingsPath) &&
+                JsonSerializer.Deserialize<AlphaWallSettings>(File.ReadAllText(AlphaSettingsPath)) is { InsuranceToman: >= 0 } saved)
+            {
+                var maxF = Math.Clamp(saved.MaxFreezeDays <= 0 ? 15 : saved.MaxFreezeDays, 1, 90);
+                var minF = Math.Clamp(saved.MinFreezeDays <= 0 ? 3 : saved.MinFreezeDays, 1, maxF);
+                var graceD = Math.Clamp(saved.DefaultGraceDays <= 0 ? 1 : saved.DefaultGraceDays, 1, 14);
+                return saved with { MaxFreezeDays = maxF, MinFreezeDays = minF, DefaultGraceDays = graceD };
+            }
+        }
+        catch { /* فایل خراب: مقدار پیش‌فرض */ }
+        return new AlphaWallSettings(210_000, true, "جمعه‌ها تعطیل است", 15, 3, 1);
+    }
     private volatile bool _mockModeOverride;
     private object? _lastLcd;
+    private readonly object _backupCacheLock = new();
+    private DateTime _backupCacheExpiresUtc = DateTime.MinValue;
+    private IReadOnlyList<BackupFileItem>? _backupCache;
 
     public ClubOsAlphaWallApiRouter(
         IServiceScopeFactory scopeFactory,
         InAppAiAssistantService aiService,
         ClubOsMcpEngine mcpEngine,
         HardwareRuntimeOptions hardwareOptions,
-        BornaBackupAutoSyncHostedService bornaAutoSync)
+        BornaBackupAutoSyncHostedService bornaAutoSync,
+        IMobileEventBus mobileEventBus)
     {
         _scopeFactory = scopeFactory;
         _aiService = aiService;
         _mcpEngine = mcpEngine;
         _hardwareOptions = hardwareOptions;
         _bornaAutoSync = bornaAutoSync;
+        _mobileEventBus = mobileEventBus;
         _mockModeOverride = !hardwareOptions.AllowNonLoopbackTargets;
     }
 
@@ -82,19 +127,15 @@ public sealed class ClubOsAlphaWallApiRouter
         res.SendChunked = true;
 
         var id = Guid.NewGuid();
-        _sseClients[id] = res;
+        var client = new SseClient(res, new SemaphoreSlim(1, 1));
+        _sseClients[id] = client;
         try
         {
-            var hello = Encoding.UTF8.GetBytes(": connected\n\n");
-            await res.OutputStream.WriteAsync(hello, ct).ConfigureAwait(false);
-            await res.OutputStream.FlushAsync(ct).ConfigureAwait(false);
-
-            while (!ct.IsCancellationRequested)
+            await WriteSseAsync(client, ": connected\n\n"u8.ToArray(), ct).ConfigureAwait(false);
+            while (!ct.IsCancellationRequested && _sseClients.ContainsKey(id))
             {
                 await Task.Delay(TimeSpan.FromSeconds(15), ct).ConfigureAwait(false);
-                var ping = Encoding.UTF8.GetBytes(": keepalive\n\n");
-                await res.OutputStream.WriteAsync(ping, ct).ConfigureAwait(false);
-                await res.OutputStream.FlushAsync(ct).ConfigureAwait(false);
+                await WriteSseAsync(client, ": keepalive\n\n"u8.ToArray(), ct).ConfigureAwait(false);
             }
         }
         catch
@@ -108,9 +149,53 @@ public sealed class ClubOsAlphaWallApiRouter
         }
     }
 
-    public void PublishCheckInEvent(bool ok, int memberId, int? lockerNumber, string? why = null)
+    /// <summary>جریان پاسخ HttpListener هم‌زمان‌پذیر نیست؛ keepalive و دو اسکن پشت‌سرهم نباید در هم نوشته شوند.</summary>
+    private static async Task WriteSseAsync(SseClient client, byte[] frame, CancellationToken ct)
     {
-        var payload = JsonSerializer.Serialize(new { ok, m = memberId, l = lockerNumber, why }, JsonOpts);
+        await client.Gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await client.Response.OutputStream.WriteAsync(frame, ct).ConfigureAwait(false);
+            await client.Response.OutputStream.FlushAsync(ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            client.Gate.Release();
+        }
+    }
+
+    public void PublishCheckInEvent(
+        bool ok,
+        int? memberId,
+        int? lockerNumber,
+        string? why = null,
+        string source = "ui",
+        string actionType = "checkin",
+        string? headline = null,
+        string? memberName = null,
+        string? phone = null,
+        int? remainingSessions = null,
+        int? totalSessions = null,
+        long? debtToman = null,
+        bool isGrace = false)
+    {
+        var payload = JsonSerializer.Serialize(new
+        {
+            ok,
+            m = memberId ?? 0,
+            l = lockerNumber,
+            why,
+            source,
+            actionType,
+            headline,
+            memberName,
+            phone,
+            remaining = remainingSessions,
+            total = totalSessions,
+            debt = debtToman,
+            grace = isGrace,
+            ts = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+        }, JsonOpts);
         var frame = Encoding.UTF8.GetBytes($"event: checkin\ndata: {payload}\n\n");
         foreach (var kv in _sseClients)
         {
@@ -118,8 +203,8 @@ public sealed class ClubOsAlphaWallApiRouter
             {
                 try
                 {
-                    await kv.Value.OutputStream.WriteAsync(frame).ConfigureAwait(false);
-                    await kv.Value.OutputStream.FlushAsync().ConfigureAwait(false);
+                    using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                    await WriteSseAsync(kv.Value, frame, cts.Token).ConfigureAwait(false);
                 }
                 catch
                 {
@@ -127,6 +212,30 @@ public sealed class ClubOsAlphaWallApiRouter
                 }
             });
         }
+
+        // ارسال هم‌زمان رویداد تردد/کمد به نوتیفیکیشن ۳ ثانیه‌ای اپلیکیشن موبایل (SSE)
+        try
+        {
+            var who = !string.IsNullOrWhiteSpace(memberName) ? memberName : (memberId is > 0 ? $"عضو #{memberId}" : "عضو");
+            var (evtType, title, msg, routeHint) = actionType switch
+            {
+                "denied" => ("checkin_denied", $"ورود رد شد · {who}", why ?? headline ?? "اشتراک نامعتبر", "attendances"),
+                "checkout" => ("locker_checkout", $"خروج ثبت شد · {who}", lockerNumber is > 0 ? $"کمد {lockerNumber} آزاد شد" : "خروج از سالن", "attendances"),
+                "reopen" => ("locker_opened", $"باز شدن مجدد کمد {lockerNumber}", who, "lockers"),
+                _ => ("member_checkin", $"ورود {who}", lockerNumber is > 0 ? $"کمد {lockerNumber} تحویل شد" : "ورود به سالن", lockerNumber is > 0 ? "lockers" : "attendances")
+            };
+            _mobileEventBus.Publish(new MobileLiveEvent(
+                Id: Guid.NewGuid().ToString("N")[..12],
+                Type: evtType,
+                Title: title,
+                Message: msg,
+                RouteHint: routeHint,
+                TargetId: lockerNumber ?? memberId,
+                Audience: "all",
+                CreatedAtUtc: DateTime.UtcNow,
+                AutoDismissMs: 3000));
+        }
+        catch { }
     }
 
     public async Task<(int StatusCode, string Json)?> TryHandleAsync(
@@ -149,7 +258,11 @@ public sealed class ClubOsAlphaWallApiRouter
         // 1. GET /api/ui/snapshot
         if (method == "GET" && path.Equals("/api/ui/snapshot", StringComparison.OrdinalIgnoreCase))
         {
-            return Ok(await BuildSnapshotAsync(reception, subs, bridge, backup, brand, dbFactory, ct).ConfigureAwait(false));
+            // شماره نسخه «قبل» از خواندن داده گرفته می‌شود تا تغییر هم‌زمان از دست نرود.
+            var rev = BuildUiRevision();
+            if ((queryString ?? string.Empty).Contains($"rev={rev}", StringComparison.Ordinal))
+                return Ok(new { same = true, rev });
+            return Ok(await BuildSnapshotAsync(reception, subs, bridge, backup, brand, dbFactory, rev, ct).ConfigureAwait(false));
         }
 
         // 1b. POST /api/ui/client-error — log WebView2 / UI errors locally
@@ -247,6 +360,32 @@ public sealed class ClubOsAlphaWallApiRouter
             var lockerNo = (int)GetLong(obj, "l", GetLong(obj, "lockerNumber", 0));
             if (memberId <= 0) return Bad("شناسه عضو ارسال نشده است.");
 
+            // بررسی فریز فعال اشتراک و بازگشت خودکار اشتراک‌هایی که دوره فریزشان تمام شده است
+            await using (var fdb = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false))
+            {
+                var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                var activeFreeze = await GetActiveFreezeForMemberAsync(fdb, memberId, nowMs, ct).ConfigureAwait(false);
+                if (activeFreeze is not null)
+                {
+                    var untilDate = DateTimeOffset.FromUnixTimeMilliseconds(activeFreeze.UntilMs).ToLocalTime().Date;
+                    return Conflict($"اشتراک این عضو تا {PersianDateHelper.ToPersianDate(untilDate)} در حالت فریز (مرخصی) است.");
+                }
+                var frozenSubs = await fdb.MemberSubscriptions
+                    .Where(s => s.MemberId == memberId && s.Status == SubscriptionStatus.Frozen)
+                    .ToListAsync(ct).ConfigureAwait(false);
+                if (frozenSubs.Count > 0)
+                {
+                    var today = PersianDateHelper.TehranToday;
+                    foreach (var fs in frozenSubs)
+                    {
+                        fs.Status = fs.RemainingSessions <= 0 ? SubscriptionStatus.Completed
+                            : fs.EndDate.Date < today ? SubscriptionStatus.Expired
+                            : SubscriptionStatus.Active;
+                    }
+                    await fdb.SaveChangesAsync(ct).ConfigureAwait(false);
+                }
+            }
+
             if (lockerNo <= 0)
             {
                 var tiles = await reception.GetAllLockerTilesAsync(ct).ConfigureAwait(false);
@@ -258,8 +397,12 @@ public sealed class ClubOsAlphaWallApiRouter
 
             var rec = await reception.CheckInMemberToLockerAsync(lockerNo, memberId, ct).ConfigureAwait(false);
             AppendHwLog("ok", "پذیرش", $"ورود عضو #{memberId} روی کمد {lockerNo} ثبت شد");
-            PublishCheckInEvent(true, memberId, lockerNo);
-            return (201, JsonSerializer.Serialize(new { ok = true, id = rec.Id, m = memberId, l = lockerNo, ts = ToUnixMs(rec.EnteredAtUtc) }, JsonOpts));
+            // ثبت ورود به‌تنهایی قفل را باز نمی‌کند؛ فرمان واقعی همین‌جا فرستاده و نتیجه‌اش صادقانه برگردانده می‌شود.
+            var open = await reception.OpenLockerByNumberAsync(lockerNo, ct).ConfigureAwait(false);
+            var isOpen = open.Succeeded || open.WasDebounced; // ضدتکرار یعنی فرمان همین کمد لحظاتی پیش رفته است
+            if (!isOpen) AppendHwLog("err", $"کمد {lockerNo}", open.ErrorMessage ?? "باز نشد");
+            PublishCheckInEvent(true, memberId, lockerNo, source: "ui");
+            return (201, JsonSerializer.Serialize(new { ok = true, id = rec.Id, m = memberId, l = lockerNo, ts = ToUnixMs(rec.EnteredAtUtc), opened = isOpen, openMessage = isOpen ? null : open.ErrorMessage }, JsonOpts));
         }
 
         if (method == "POST" && path.Equals("/api/visits/denied", StringComparison.OrdinalIgnoreCase))
@@ -269,7 +412,7 @@ public sealed class ClubOsAlphaWallApiRouter
             var ts = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             EnqueueBounded(_deniedVisits, new { m = memberId, ts, why }, 100);
             AppendHwLog("warn", "ترمینال ورودی", $"ورود عضو #{memberId} رد شد: {why}");
-            PublishCheckInEvent(false, memberId, null, why);
+            PublishCheckInEvent(false, memberId, null, why, source: "ui", actionType: "denied");
             return Ok(new { ok = true, m = memberId, ts, why });
         }
 
@@ -286,6 +429,7 @@ public sealed class ClubOsAlphaWallApiRouter
                 .ToListAsync(ct).ConfigureAwait(false);
 
             var nowUtc = DateTime.UtcNow;
+            var attendanceIds = new List<long>();
             foreach (var a in active)
             {
                 if ((visitIds.Count > 0 && visitIds.Contains((int)a.Id)) ||
@@ -293,10 +437,21 @@ public sealed class ClubOsAlphaWallApiRouter
                 {
                     a.IsActive = false;
                     a.ReleasedAtUtc = nowUtc;
+                    a.ReleaseReason = "BulkCheckOut";
+                    if (a.AttendanceId.HasValue) attendanceIds.Add(a.AttendanceId.Value);
                     released++;
                 }
             }
-            if (released > 0) await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            if (released > 0)
+            {
+                // خروج تردد هم باید بسته شود، وگرنه ExitedAtUtc برای همیشه خالی و گزارش مدت حضور غلط می‌ماند.
+                var openAttendances = await db.AttendanceRecords
+                    .Where(x => attendanceIds.Contains(x.Id) && x.ExitedAtUtc == null)
+                    .ToListAsync(ct).ConfigureAwait(false);
+                foreach (var attendance in openAttendances) attendance.ExitedAtUtc = nowUtc;
+                db.AuditLogs.Add(new AuditLog { Category = "Locker", Action = "BulkCheckOut", Details = $"خروج گروهی و آزادسازی {released} کمد از پذیرش" });
+                await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            }
             AppendHwLog("ok", "پذیرش", $"{released} کمد یکجا آزاد شد");
             return Ok(new { ok = true, releasedCount = released });
         }
@@ -340,14 +495,14 @@ public sealed class ClubOsAlphaWallApiRouter
                 : -1;
 
             var fps = new List<FingerprintEnrollmentInput>();
-            string[] fpLabels = ["شست راست", "اشاره راست", "اشاره چپ"];
             if (dObj.TryGetPropertyValue("fingers", out var fn) && fn is JsonArray fArr)
             {
                 for (var i = 0; i < Math.Min(3, fArr.Count); i++)
                 {
-                    if (fArr[i] is not null && bool.TryParse(fArr[i]!.ToString(), out var on) && on)
+                    if (fArr[i] is not null && bool.TryParse(fArr[i]!.ToString(), out var on) && on &&
+                        _capturedFingers.TryRemove((0, i), out var terminalId))
                     {
-                        fps.Add(new FingerprintEnrollmentInput(i + 1, fpLabels[i], null, new byte[498]));
+                        fps.Add(new FingerprintEnrollmentInput(i + 1, FingerLabels[i], terminalId, null));
                     }
                 }
             }
@@ -369,14 +524,15 @@ public sealed class ClubOsAlphaWallApiRouter
                 ?? plans.FirstOrDefault();
             if (chosenPlan is not null)
             {
-                var extraFeeIrr = hasInsurance ? 2_100_000L : 0L;
+                var extraFeeIrr = hasInsurance ? _alphaSettings.InsuranceToman * 10 : 0L;
                 var grossTotalIrr = chosenPlan.PriceIrr + extraFeeIrr;
                 var pm = MapPaymentMethod(methodStr);
                 long paidIrr;
                 long discIrr;
                 if (methodStr.Equals("deal", StringComparison.OrdinalIgnoreCase))
                 {
-                    paidIrr = 0;
+                    // «توافقی» یعنی بدهی صفر و ثبت جدا از صندوق (Method=Contract)؛ صفر گذاشتن، کل شهریه را بدهی می‌کرد.
+                    paidIrr = grossTotalIrr;
                     discIrr = 0;
                 }
                 else
@@ -393,7 +549,10 @@ public sealed class ClubOsAlphaWallApiRouter
                     discIrr,
                     pm,
                     extraFeeIrr,
-                    hasInsurance ? "بیمه ورزشی ۱ ساله" : null), ct).ConfigureAwait(false);
+                    hasInsurance ? "بیمه ورزشی ۱ ساله" : null,
+                    BuildFormKey(dObj),
+                    SessionsOverride: (int)GetLong(dObj, "sessions", 0),
+                    ExtraDays: (int)GetLong(dObj, "extra", 0)), ct).ConfigureAwait(false);
             }
 
             return (201, JsonSerializer.Serialize(new { ok = true, id = created.Id, pay = 1, message = $"عضو {created.FullName} ثبت شد." }, JsonOpts));
@@ -421,14 +580,15 @@ public sealed class ClubOsAlphaWallApiRouter
                         ?? plans.FirstOrDefault();
                     if (chosenPlan is null) return Bad("تعرفه‌ای یافت نشد.");
 
-                    var extraFeeIrr = hasInsurance ? 2_100_000L : 0L;
+                    var extraFeeIrr = hasInsurance ? _alphaSettings.InsuranceToman * 10 : 0L;
                     var grossTotalIrr = chosenPlan.PriceIrr + extraFeeIrr;
                     var pm = MapPaymentMethod(methodStr);
                     long paidIrr;
                     long discIrr;
                     if (methodStr.Equals("deal", StringComparison.OrdinalIgnoreCase))
                     {
-                        paidIrr = 0;
+                        // «توافقی» یعنی بدهی صفر و ثبت جدا از صندوق (Method=Contract)؛ صفر گذاشتن، کل شهریه را بدهی می‌کرد.
+                        paidIrr = grossTotalIrr;
                         discIrr = 0;
                     }
                     else
@@ -445,7 +605,10 @@ public sealed class ClubOsAlphaWallApiRouter
                         discIrr,
                         pm,
                         extraFeeIrr,
-                        hasInsurance ? "بیمه ورزشی ۱ ساله" : null), ct).ConfigureAwait(false);
+                        hasInsurance ? "بیمه ورزشی ۱ ساله" : null,
+                        BuildFormKey(rdObj),
+                        SessionsOverride: (int)GetLong(rdObj, "sessions", 0),
+                        ExtraDays: (int)GetLong(rdObj, "extra", 0)), ct).ConfigureAwait(false);
 
                     if (hasInsurance)
                     {
@@ -486,28 +649,174 @@ public sealed class ClubOsAlphaWallApiRouter
                     return Ok(new { ok = assigned, memberId, vip = lockerNo });
                 }
 
-                if (action == "fingers" && segs.Length >= 3 && int.TryParse(segs[2], out var slotIdx))
+                if (action == "grace")
+                {
+                    var defaultDays = Math.Clamp(_alphaSettings.DefaultGraceDays, 1, 14);
+                    var days = (int)Math.Clamp(GetLong(obj, "days", defaultDays), 1, 14);
+                    var reason = GetStr(obj, "reason", "").Trim();
+                    if (string.IsNullOrWhiteSpace(reason))
+                        reason = $"مهلت اضطراری {days} روزه از پذیرش";
+
+                    await using var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+                    var latestSub = await db.MemberSubscriptions
+                        .AsNoTracking()
+                        .Where(s => s.MemberId == memberId)
+                        .OrderByDescending(s => s.Id)
+                        .ThenByDescending(s => s.EndDate)
+                        .Select(s => new { s.TotalSessions, s.UsedSessions })
+                        .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+
+                    var sessionsAdded = latestSub is null || (latestSub.TotalSessions - latestSub.UsedSessions) <= 0
+                        ? Math.Max(1, (int)GetLong(obj, "sessionsAdded", days))
+                        : (int)GetLong(obj, "sessionsAdded", 0);
+
+                    var gr = await reception.GrantGraceExtensionAsync(
+                        new GrantGraceExtensionRequest(memberId, days, sessionsAdded, reason, "Reception"),
+                        ct).ConfigureAwait(false);
+
+                    return Ok(new
+                    {
+                        ok = true,
+                        days,
+                        sessionsAdded,
+                        newEndMs = ToTehranEndOfDayUnixMs(gr.NewEndDate),
+                        message = $"{days} روز مهلت اضطراری تا {PersianDateHelper.ToPersianDate(gr.NewEndDate)} ثبت شد."
+                    });
+                }
+
+                if (action == "freeze")
+                {
+                    var maxDays = Math.Clamp(_alphaSettings.MaxFreezeDays, 1, 90);
+                    var minDays = Math.Clamp(_alphaSettings.MinFreezeDays, 1, maxDays);
+                    var requestedDays = (int)GetLong(obj, "days", Math.Clamp(7, minDays, maxDays));
+                    var days = Math.Clamp(requestedDays, minDays, maxDays);
+                    var reason = Truncate(GetStr(obj, "reason", "مرخصی").Trim(), 120);
+                    if (string.IsNullOrWhiteSpace(reason)) reason = "مرخصی";
+
+                    await using var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+                    var member = await db.Members.AsNoTracking().FirstOrDefaultAsync(m => m.Id == memberId, ct).ConfigureAwait(false);
+                    if (member is null) return Bad("عضو یافت نشد.");
+                    if (member.Status == MemberStatus.Archived) return Conflict("اشتراک لغو شده قابل فریز نیست.");
+
+                    var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                    var existingFreeze = await GetActiveFreezeForMemberAsync(db, memberId, nowMs, ct).ConfigureAwait(false);
+                    if (existingFreeze is not null)
+                        return Conflict("این اشتراک هم‌اکنون در حالت فریز است.");
+
+                    var sub = await db.MemberSubscriptions
+                        .Where(s => s.MemberId == memberId && s.Status != SubscriptionStatus.Cancelled && s.Status != SubscriptionStatus.Refunded)
+                        .OrderByDescending(s => s.Id)
+                        .ThenByDescending(s => s.EndDate)
+                        .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+                    if (sub is null) return Conflict("اشتراک فعالی برای فریز کردن وجود ندارد.");
+
+                    var today = PersianDateHelper.TehranToday;
+                    var baseEnd = sub.EndDate.Date > today ? sub.EndDate.Date : today;
+                    sub.EndDate = baseEnd.AddDays(days);
+                    sub.AdditionalDays += days;
+                    sub.Status = SubscriptionStatus.Frozen;
+
+                    var untilMs = nowMs + days * 86_400_000L;
+                    var entry = new FreezeLogEntry(memberId, sub.Id, nowMs, untilMs, days, reason, true);
+                    db.AuditLogs.Add(new AuditLog
+                    {
+                        Category = "Freeze",
+                        Action = "MemberFrozen",
+                        Actor = "Reception",
+                        Details = JsonSerializer.Serialize(entry, JsonOpts)
+                    });
+                    await db.SaveChangesAsync(ct).ConfigureAwait(false);
+                    UiRevisionInterceptor.Bump();
+
+                    return Ok(new
+                    {
+                        ok = true,
+                        memberId,
+                        days,
+                        reason,
+                        freeze = new { from = nowMs, until = untilMs, days, reason },
+                        newEndMs = ToTehranEndOfDayUnixMs(sub.EndDate),
+                        message = $"اشتراک {member.FullName} به مدت {days} روز فریز و انقضا تا {PersianDateHelper.ToPersianDate(sub.EndDate)} تمدید شد."
+                    });
+                }
+
+                if (action == "unfreeze")
+                {
+                    await using var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+                    var member = await db.Members.AsNoTracking().FirstOrDefaultAsync(m => m.Id == memberId, ct).ConfigureAwait(false);
+                    if (member is null) return Bad("عضو یافت نشد.");
+
+                    var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                    var activeFreeze = await GetActiveFreezeForMemberAsync(db, memberId, nowMs, ct).ConfigureAwait(false);
+                    if (activeFreeze is null)
+                        return Conflict("این اشتراک در حالت فریز نیست.");
+
+                    var remDays = Math.Max(0, (int)Math.Floor((activeFreeze.UntilMs - nowMs) / 86_400_000.0));
+                    var usedDays = Math.Max(0, activeFreeze.Days - remDays);
+                    var today = PersianDateHelper.TehranToday;
+
+                    var sub = await db.MemberSubscriptions
+                        .FirstOrDefaultAsync(s => s.Id == activeFreeze.SubscriptionId, ct).ConfigureAwait(false)
+                        ?? await db.MemberSubscriptions
+                            .Where(s => s.MemberId == memberId && s.Status == SubscriptionStatus.Frozen)
+                            .OrderByDescending(s => s.Id)
+                            .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+
+                    if (sub is not null)
+                    {
+                        if (remDays > 0)
+                        {
+                            var reduced = sub.EndDate.Date.AddDays(-remDays);
+                            sub.EndDate = reduced < today ? today : reduced;
+                            sub.AdditionalDays = Math.Max(0, sub.AdditionalDays - remDays);
+                        }
+                        sub.Status = sub.RemainingSessions <= 0 ? SubscriptionStatus.Completed
+                            : sub.EndDate.Date < today ? SubscriptionStatus.Expired
+                            : SubscriptionStatus.Active;
+                    }
+
+                    var unfreezeEntry = activeFreeze with
+                    {
+                        Active = false,
+                        EndedAtMs = nowMs,
+                        UsedDays = usedDays
+                    };
+                    db.AuditLogs.Add(new AuditLog
+                    {
+                        Category = "Freeze",
+                        Action = "MemberUnfrozen",
+                        Actor = "Reception",
+                        Details = JsonSerializer.Serialize(unfreezeEntry, JsonOpts)
+                    });
+                    await db.SaveChangesAsync(ct).ConfigureAwait(false);
+                    UiRevisionInterceptor.Bump();
+
+                    return Ok(new
+                    {
+                        ok = true,
+                        memberId,
+                        remDays,
+                        usedDays,
+                        message = remDays > 0
+                            ? $"فریز اشتراک {member.FullName} لغو شد ({remDays} روز استفاده‌نشده کسر شد)."
+                            : $"فریز اشتراک {member.FullName} لغو شد."
+                    });
+                }
+
+                if (action == "fingers" && segs.Length >= 3 && int.TryParse(segs[2], out var slotIdx) && slotIdx is >= 0 and <= 2)
                 {
                     var on = GetBool(obj, "on", true);
-                    await using var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-                    var existing = await db.MemberFingerprints
-                        .FirstOrDefaultAsync(f => f.MemberId == memberId && f.SlotIndex == slotIdx + 1, ct).ConfigureAwait(false);
-                    if (!on && existing is not null)
+                    if (on)
                     {
-                        db.MemberFingerprints.Remove(existing);
-                        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+                        if (!_capturedFingers.TryRemove((memberId, slotIdx), out var terminalId))
+                            return Conflict("انگشتی از ترمینال .101 خوانده نشده است؛ چیزی ذخیره نشد.");
+                        await reception.EnrollMemberFingerprintAsync(
+                            memberId, new FingerprintEnrollmentInput(slotIdx + 1, FingerLabels[slotIdx], terminalId, null), ct).ConfigureAwait(false);
                     }
-                    else if (on && existing is null)
+                    else
                     {
-                        db.MemberFingerprints.Add(new MemberFingerprint
-                        {
-                            MemberId = memberId,
-                            SlotIndex = Math.Clamp(slotIdx + 1, 1, 3),
-                            FingerLabel = slotIdx switch { 0 => "اشاره راست", 1 => "شست راست", _ => "اشاره چپ" },
-                            TemplateBytes = new byte[498],
-                            EnrolledAtUtc = DateTime.UtcNow
-                        });
-                        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+                        // سرویس، FingerprintSlotId عضو را هم پاک می‌کند؛ حذف مستقیم ردیف، انگشت حذف‌شده را مجاز نگه می‌داشت.
+                        await reception.RemoveMemberFingerprintAsync(memberId, slotIdx + 1, ct).ConfigureAwait(false);
                     }
                     return Ok(new { ok = true, memberId, slot = slotIdx, on });
                 }
@@ -517,36 +826,71 @@ public sealed class ClubOsAlphaWallApiRouter
 
         if (method == "POST" && path.Equals("/api/fingerprint/touch", StringComparison.OrdinalIgnoreCase))
         {
-            return Ok(new { ok = true, slot = GetLong(obj, "slot", 0), step = GetLong(obj, "step", 1) });
+            var slot = (int)GetLong(obj, "slot", 0);
+            var step = (int)GetLong(obj, "step", 1);
+            var fingerKey = ((int)GetLong(obj, "m", 0), slot);
+            if (!_hardwareOptions.AllowNonLoopbackTargets)
+                return Conflict("حالت ایزوله فعال است؛ ترمینال .101 در دسترس نیست و اثر انگشتی ثبت نشد.");
+            if (step <= 1)
+            {
+                _capturedFingers.TryRemove(fingerKey, out _);
+                var coordinator = scope.ServiceProvider.GetRequiredService<TerminalScanCoordinator>();
+                var scan = await coordinator.CaptureNextEnrollmentScanAsync(10, ct).ConfigureAwait(false);
+                if (scan?.FingerprintSlotId is not > 0)
+                    return Conflict("در ۱۰ ثانیه اثر انگشتی از ترمینال .101 نرسید.");
+                _capturedFingers[fingerKey] = scan.FingerprintSlotId.Value;
+            }
+            return _capturedFingers.ContainsKey(fingerKey)
+                ? Ok(new { ok = true, slot, step })
+                : Conflict("اثر انگشت خوانده نشد؛ دوباره شروع کنید.");
         }
 
         // 5. Finance: /api/payments/split, /api/refunds, /api/cash/close
         if (method == "POST" && path.Equals("/api/payments/split", StringComparison.OrdinalIgnoreCase))
         {
             var memberId = (int)GetLong(obj, "m", 0);
-            var baseToman = GetLong(obj, "base", 0);
-            var posToman = GetLong(obj, "pos", 0);
-            var discToman = GetLong(obj, "disc", 0);
-            var taxPercent = (decimal)GetLong(obj, "tax", 0);
-            var netToman = Math.Max(0, baseToman - discToman);
-            var cashToman = Math.Max(0, netToman - posToman);
+            // قرارداد UI (mixCalc): pos، disc و tax «درصد» هستند، نه تومان. محاسبه به ریال، عین FinanceSplitService.
+            var baseIrr = Math.Max(0, GetLong(obj, "base", 0)) * 10;
+            if (memberId <= 0 || baseIrr <= 0) return Bad("عضو و مبلغ پایه را مشخص کنید.");
+            var posPercent = Math.Clamp(GetLong(obj, "pos", 100), 0, 100);
+            var discPercent = Math.Clamp(GetLong(obj, "disc", 0), 0, 100);
+            var taxPercent = (decimal)Math.Clamp(GetLong(obj, "tax", 0), 0, 30);
+            var discIrr = (long)Math.Round(baseIrr * discPercent / 100m, MidpointRounding.AwayFromZero);
+            var taxIrr = (long)Math.Round((baseIrr - discIrr) * taxPercent / 100m, MidpointRounding.AwayFromZero);
+            var finalIrr = baseIrr - discIrr + taxIrr;
+            var posIrr = Math.Min((long)Math.Round(finalIrr * posPercent / 100m / 10_000m, MidpointRounding.AwayFromZero) * 10_000, finalIrr);
+            var cashIrr = finalIrr - posIrr;
 
             var splits = new List<PaymentSplitInput>();
-            if (posToman > 0) splits.Add(new PaymentSplitInput(PaymentMethod.CardPos, posToman * 10));
-            if (cashToman > 0) splits.Add(new PaymentSplitInput(PaymentMethod.Cash, cashToman * 10));
+            if (posIrr > 0) splits.Add(new PaymentSplitInput(PaymentMethod.CardPos, posIrr));
+            if (cashIrr > 0) splits.Add(new PaymentSplitInput(PaymentMethod.Cash, cashIrr));
+
+            int? debtSubscriptionId;
+            await using (var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false))
+            {
+                debtSubscriptionId = await db.MemberSubscriptions.AsNoTracking()
+                    .Where(s => s.MemberId == memberId && s.TotalAmountIrr - s.DiscountIrr - s.PaidAmountIrr > 0)
+                    .OrderBy(s => s.StartDate).ThenBy(s => s.Id)
+                    .Select(s => (int?)s.Id)
+                    .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+            }
 
             var key = GetStr(obj, "idempotencyKey", $"aw-split-{memberId}-{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}");
             var res = await finance.RecordSplitPaymentAsync(new RecordSplitPaymentRequest(
-                key, memberId > 0 ? memberId : null, null, null, null,
-                baseToman * 10, 0, 0, 0, 0m, discToman * 10, taxPercent, 0, splits, "پرداخت ترکیبی alpha-locker-wall"), ct).ConfigureAwait(false);
+                key, memberId, debtSubscriptionId, null, null,
+                baseIrr, 0, 0, 0, 0m, discIrr, taxPercent, 0, splits, "پرداخت ترکیبی"), ct).ConfigureAwait(false);
             return Ok(new { ok = res.Succeeded, ledgerEntryId = res.LedgerEntryId, netTotalToman = res.NetTotalIrr / 10, message = res.Message });
         }
 
         if (method == "POST" && path.Equals("/api/refunds", StringComparison.OrdinalIgnoreCase))
         {
-            var subId = (int)GetLong(obj, "sub", 0);
+            // UI شناسه را به شکل «S-123» می‌فرستد.
+            var subId = int.TryParse(GetStr(obj, "sub", "").Trim().TrimStart('S', 's', '-'), out var parsedSub) ? parsedSub : 0;
+            if (subId <= 0) return Bad("شناسه اشتراک نامعتبر است.");
             var amountToman = GetLong(obj, "amount", 0);
             var why = GetStr(obj, "why", "درخواست عضو");
+            var refundNote = GetStr(obj, "note", "").Trim();
+            if (refundNote.Length > 0) why = $"{why} — {Truncate(refundNote, 120)}";
             var key = GetStr(obj, "idempotencyKey", $"aw-ref-{subId}-{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}");
             var res = await finance.RefundSubscriptionAsync(new RefundSubscriptionRequest(
                 key, subId, amountToman * 10, PaymentMethod.CardPos, why, true, "Reception"), ct).ConfigureAwait(false);
@@ -556,24 +900,44 @@ public sealed class ClubOsAlphaWallApiRouter
         if (method == "POST" && path.Equals("/api/cash/close", StringComparison.OrdinalIgnoreCase))
         {
             var countedToman = GetLong(obj, "counted", 0);
-            var daily = await finance.GetDailyCloseReportAsync(DateTime.UtcNow, ct).ConfigureAwait(false);
-            var cashIrr = daily.SplitBreakdown.FirstOrDefault(s => s.Method == PaymentMethod.Cash)?.TotalIrr ?? 0;
-            var cashToman = cashIrr / 10;
+            // منبع: PaymentTransactions که همه مسیرها در آن می‌نویسند.
+            var dayStartUtc = PersianDateHelper.TehranTodayStartUtc;
+            await using var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+            var rows = await db.PaymentTransactions.AsNoTracking()
+                .Where(p => p.PaidAtUtc >= dayStartUtc && p.Category != PaymentCategory.Expense && p.Method != PaymentMethod.Contract)
+                .Select(p => new { p.AmountIrr, p.Method, IsRefund = p.Category == PaymentCategory.Refund })
+                .ToListAsync(ct).ConfigureAwait(false);
+            var cashToman = rows.Where(p => p.Method == PaymentMethod.Cash).Sum(p => p.AmountIrr) / 10;
+            var receivedToman = rows.Where(p => !p.IsRefund).Sum(p => p.AmountIrr) / 10;
+            var refundsToman = Math.Abs(rows.Where(p => p.IsRefund).Sum(p => p.AmountIrr)) / 10;
             var item = new
             {
-                day = ToUnixMs(daily.PeriodStartUtc),
+                day = ToUnixMs(dayStartUtc),
                 ts = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-                received = daily.GrossReceiptsIrr / 10,
-                refunds = daily.TotalRefundsIrr / 10,
+                received = receivedToman,
+                refunds = refundsToman,
                 cash = cashToman,
                 counted = countedToman,
                 diff = countedToman - cashToman
             };
-            EnqueueBounded(_cashClosings, item, 60);
-            return Ok(new { ok = true, closing = item });
+            db.AuditLogs.Add(new AuditLog { Category = "Finance", Action = "CashClosed", Details = JsonSerializer.Serialize(item) });
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            return Ok(new { ok = true, closing = item, message = "صندوق امروز بسته شد." });
         }
 
         // 6. Hardware: scan, mock, boards/{b}/state, boards/{b}/relay-test, bridge/jobs, bridge/lcd
+        if (method == "POST" && path.Equals("/api/hardware/gate-open", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!_hardwareOptions.AllowNonLoopbackTargets)
+            {
+                AppendHwLog("warn", "گیت ورودی", "شبیه‌سازی شد؛ فرمانی به گیت نرفت (حالت ایزوله)");
+                return Ok(new { ok = true, simulated = true, message = "حالت ایزوله: باز شدن گیت فقط شبیه‌سازی شد." });
+            }
+            // هیچ رله‌ای پشت این دکمه نیست؛ تا اتصال رله USB، پیام صادقانه نمایش داده می‌شود.
+            AppendHwLog("err", "گیت ورودی", "مسیر سخت‌افزاری گیت تعریف نشده؛ فرمانی ارسال نشد");
+            return Ok(new { ok = false, simulated = false, message = "گیت از برنامه باز نشد؛ مسیر رله هنوز تعریف نشده است. دستی باز کنید." });
+        }
+
         if (method == "POST" && path.Equals("/api/hardware/scan", StringComparison.OrdinalIgnoreCase))
         {
             var devices = await BuildDetectedDevicesAsync(bridge, ct).ConfigureAwait(false);
@@ -595,17 +959,31 @@ public sealed class ClubOsAlphaWallApiRouter
             {
                 if (segs[1].Equals("state", StringComparison.OrdinalIgnoreCase))
                 {
-                    var online = GetBool(obj, "online", true);
-                    _boardOnlineOverride[boardId] = online;
-                    AppendHwLog(online ? "ok" : "err", $"برد {boardId}", online ? "اتصال برقرار شد" : "پاسخی در ۱۵۰۰ میلی‌ثانیه نرسید");
-                    return Ok(new { ok = true, b = boardId, online });
+                    // «وصل کردن» یعنی پروب واقعی (زیر گارد loopback)، نه سبز کردن دستی.
+                    var lockerController = scope.ServiceProvider.GetRequiredService<ILockerController>();
+                    await using var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+                    var row = (await db.LockerBoards.ToListAsync(ct).ConfigureAwait(false))
+                        .FirstOrDefault(r => r.IpAddress.EndsWith($".{200 + boardId}", StringComparison.Ordinal));
+                    if (row is null) return Bad("برد در دیتابیس تعریف نشده است.");
+                    if (!_hardwareOptions.AllowNonLoopbackTargets && !(IPAddress.TryParse(row.IpAddress, out var boardIp) && IPAddress.IsLoopback(boardIp)))
+                        return Ok(new { ok = false, b = boardId, message = "حالت ایزوله فعال است؛ به برد واقعی بسته‌ای فرستاده نشد." });
+
+                    var health = await lockerController.CheckBoardHealthAsync(row.IpAddress, _hardwareOptions.DefaultLockerBoardPort, ct).ConfigureAwait(false);
+                    row.LastHealthCheckUtc = health.CheckedAtUtc;
+                    row.PacketLossPercent = health.Reachable ? 0 : 100;
+                    if (health.Reachable) row.LastPingMs = health.RoundtripMs;
+                    await db.SaveChangesAsync(ct).ConfigureAwait(false);
+                    AppendHwLog(health.Reachable ? "ok" : "err", $"برد {boardId}", health.Reachable ? $"پاسخ داد ({health.RoundtripMs}ms)" : "پاسخی نرسید");
+                    return Ok(new { ok = health.Reachable, b = boardId, online = health.Reachable, message = health.Reachable ? $"برد {boardId} پاسخ داد." : $"برد {boardId} هنوز پاسخ نمی‌دهد." });
                 }
                 if (segs[1].Equals("relay-test", StringComparison.OrdinalIgnoreCase))
                 {
-                    var firstLocker = BoardLayout[boardId - 1].Start;
-                    var res = await reception.OpenLockerByNumberAsync(firstLocker, ct).ConfigureAwait(false);
-                    AppendHwLog(res.Succeeded ? "ok" : "warn", $"برد {boardId}", res.Succeeded ? $"تست رله پورت ۱ موفق ({res.ElapsedMs}ms)" : (res.ErrorMessage ?? "مسدود توسط Loopback Guard"));
-                    return Ok(new { ok = res.Succeeded, b = boardId, locker = firstLocker, elapsedMs = res.ElapsedMs, message = res.ErrorMessage });
+                    var layout = BoardLayout[boardId - 1];
+                    var port = (int)Math.Clamp(GetLong(obj, "port", 1), 1, layout.Count);
+                    var targetLocker = layout.Start + (port - 1);
+                    var res = await reception.OpenLockerByNumberAsync(targetLocker, ct).ConfigureAwait(false);
+                    AppendHwLog(res.Succeeded ? "ok" : "warn", $"برد {boardId}", res.Succeeded ? $"تست رله پورت {port} (کمد {targetLocker}) موفق ({res.ElapsedMs}ms)" : (res.ErrorMessage ?? "مسدود توسط Loopback Guard"));
+                    return Ok(new { ok = res.Succeeded, b = boardId, port, locker = targetLocker, elapsedMs = res.ElapsedMs, message = res.Succeeded ? $"تست رله پورت {port} برد {boardId} (کمد {targetLocker}) موفق بود." : res.ErrorMessage });
                 }
             }
         }
@@ -660,6 +1038,46 @@ public sealed class ClubOsAlphaWallApiRouter
         if (method == "PUT" && path.Equals("/api/settings", StringComparison.OrdinalIgnoreCase))
         {
             var setObj = obj?["set"] as JsonObject ?? obj;
+            // تعرفه‌ها، بیمه، جمعه و یادداشت قبلاً دور ریخته می‌شدند ولی UI «ذخیره شد» می‌گفت.
+            await using var settingsDb = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+            if (obj?["tariffs"] is JsonArray tariffRows)
+            {
+                var rows = tariffRows.OfType<JsonObject>().ToList();
+                if (rows.Count == 0 || rows.Any(r => GetStr(r, "name", "").Trim().Length == 0 || GetLong(r, "price", -1) < 0))
+                    return Bad("نام و مبلغ همه تعرفه‌ها را کامل کنید.");
+
+                var plans = await settingsDb.MembershipPlans.Where(p => p.IsActive).ToListAsync(ct).ConfigureAwait(false);
+                var kept = new HashSet<int>();
+                foreach (var row in rows)
+                {
+                    var plan = int.TryParse(GetStr(row, "id", ""), out var planId) ? plans.FirstOrDefault(p => p.Id == planId) : null;
+                    if (plan is null) settingsDb.MembershipPlans.Add(plan = new MembershipPlan());
+                    else kept.Add(plan.Id);
+                    plan.Title = Truncate(GetStr(row, "name", "").Trim(), 100);
+                    plan.PriceIrr = GetLong(row, "price", 0) * 10;
+                    plan.TotalSessions = (int)Math.Clamp(GetLong(row, "sessions", plan.TotalSessions), 1, 200);
+                    plan.DurationDays = (int)Math.Clamp(GetLong(row, "days", plan.DurationDays), 1, 730);
+                }
+                foreach (var removed in plans.Where(p => !kept.Contains(p.Id) && !(p.WeeklyLimit > 0))) removed.IsActive = false;
+                await settingsDb.SaveChangesAsync(ct).ConfigureAwait(false);
+            }
+            var maxFreezeDays = (int)Math.Clamp(GetLong(setObj, "maxFreezeDays", _alphaSettings.MaxFreezeDays), 1, 90);
+            var minFreezeDays = (int)Math.Clamp(GetLong(setObj, "minFreezeDays", _alphaSettings.MinFreezeDays), 1, maxFreezeDays);
+            var defaultGraceDays = (int)Math.Clamp(GetLong(setObj, "defaultGraceDays", _alphaSettings.DefaultGraceDays), 1, 14);
+            _alphaSettings = new AlphaWallSettings(
+                Math.Clamp(GetLong(setObj, "insurance", _alphaSettings.InsuranceToman), 0, 100_000_000),
+                GetBool(setObj, "friClosed", _alphaSettings.FriClosed),
+                Truncate(GetStr(setObj, "note", _alphaSettings.Note), 500),
+                maxFreezeDays,
+                minFreezeDays,
+                defaultGraceDays);
+            if (settingsDb.Database.IsRelational()) // اجرای --demo-inmemory نباید قیمت بیمه واقعی را عوض کند
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(AlphaSettingsPath)!);
+                await File.WriteAllTextAsync(AlphaSettingsPath, JsonSerializer.Serialize(_alphaSettings), ct).ConfigureAwait(false);
+            }
+            UiRevisionInterceptor.Bump();
+
             var cur = await brand.GetBrandProfileAsync(ct).ConfigureAwait(false);
             var clubName = GetStr(setObj, "club", cur.ClubName);
             var lockSec = (int)Math.Clamp(GetLong(setObj, "lockSec", cur.DefaultLockerOpenSeconds), 2, 60);
@@ -718,7 +1136,16 @@ public sealed class ClubOsAlphaWallApiRouter
         if (method == "POST" && path.StartsWith("/api/backups/", StringComparison.OrdinalIgnoreCase) &&
             path.EndsWith("/verify", StringComparison.OrdinalIgnoreCase))
         {
-            return Ok(new { ok = true, verified = true });
+            var files = await backup.ListBackupsAsync((await backup.GetPolicyAsync(ct).ConfigureAwait(false)).PrimaryDirectory, ct).ConfigureAwait(false);
+            var idText = path["/api/backups/".Length..^"/verify".Length].Trim('/');
+            if (!int.TryParse(idText, out var backupId) || backupId < 1 || backupId > files.Count)
+                return (404, JsonSerializer.Serialize(new { ok = false, verified = false, message = "این بکاپ پیدا نشد." }, JsonOpts));
+
+            var file = files[backupId - 1];
+            bool verified;
+            try { verified = await backup.VerifyBackupAsync(file.FullPath, ct).ConfigureAwait(false); }
+            catch (Exception ex) when (ex is not OperationCanceledException) { verified = false; }
+            return Ok(new { ok = verified, verified, message = verified ? $"{file.FileName} سالم است." : $"{file.FileName} سالم نیست؛ همین حالا بکاپ تازه بگیرید." });
         }
 
         if (method == "POST" && path.Equals("/api/update", StringComparison.OrdinalIgnoreCase))
@@ -731,12 +1158,21 @@ public sealed class ClubOsAlphaWallApiRouter
         if (method == "PUT" && path.Equals("/api/assistant/key", StringComparison.OrdinalIgnoreCase))
         {
             var provRaw = GetStr(obj, "provider", "GoogleGemini");
-            var prov = provRaw.Contains("openai", StringComparison.OrdinalIgnoreCase)
-                ? AiProviderKind.OpenAiCompatible
-                : (provRaw.Contains("offline", StringComparison.OrdinalIgnoreCase) ? AiProviderKind.OfflineLocal : AiProviderKind.GoogleGemini);
+            var prov = provRaw.Contains("offline", StringComparison.OrdinalIgnoreCase)
+                ? AiProviderKind.OfflineLocal
+                : (provRaw.Contains("openai", StringComparison.OrdinalIgnoreCase) ||
+                   provRaw.Contains("custom", StringComparison.OrdinalIgnoreCase) ||
+                   provRaw.Contains("openrouter", StringComparison.OrdinalIgnoreCase) ||
+                   provRaw.Contains("anthropic", StringComparison.OrdinalIgnoreCase)
+                    ? AiProviderKind.OpenAiCompatible
+                    : AiProviderKind.GoogleGemini);
+            var baseUrl = provRaw.Contains("openrouter", StringComparison.OrdinalIgnoreCase)
+                ? "https://openrouter.ai/api/v1"
+                : "https://api.openai.com/v1";
             var model = GetStr(obj, "model", "gemini-2.5-flash");
             var key = GetStr(obj, "key", "");
-            _aiService.SaveSettings(prov, model, "https://api.openai.com/v1", true, string.IsNullOrWhiteSpace(key) ? null : key, false);
+            _aiService.SaveSettings(prov, model, baseUrl, true, string.IsNullOrWhiteSpace(key) ? null : key, false);
+            UiRevisionInterceptor.Bump();
             return Ok(new { ok = true });
         }
 
@@ -744,6 +1180,7 @@ public sealed class ClubOsAlphaWallApiRouter
         {
             var cur = _aiService.GetSettings();
             _aiService.SaveSettings(AiProviderKind.OfflineLocal, cur.ModelName, cur.BaseUrl, cur.AttachLiveClubContext, null, true);
+            UiRevisionInterceptor.Bump();
             return Ok(new { ok = true });
         }
 
@@ -756,10 +1193,34 @@ public sealed class ClubOsAlphaWallApiRouter
 
         if (method == "POST" && path.Equals("/api/undo", StringComparison.OrdinalIgnoreCase))
         {
-            return Ok(new { ok = true, message = "بازگشت مرحله ثبت شد." });
+            var undoRes = await reception.UndoLastAsync(ct).ConfigureAwait(false);
+            return (
+                undoRes.Success ? 200 : 400,
+                JsonSerializer.Serialize(new
+                {
+                    ok = undoRes.Success,
+                    message = undoRes.Message ?? (undoRes.Success ? "آخرین عملیات برگردانده شد." : "عملیاتی برای برگرداندن یافت نشد."),
+                    label = undoRes.UndoneItem?.Description
+                }, JsonOpts));
         }
 
         return null;
+    }
+
+    private static readonly string BootId = Guid.NewGuid().ToString("N")[..8];
+
+    private string BuildUiRevision()
+    {
+        var sync = _bornaAutoSync.GetStatus();
+        var minute = DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 60;
+        return $"{BootId}.{UiRevisionInterceptor.Current}.{minute}.{(sync.Running ? 1 : 0)}.{sync.LastSyncTs ?? 0}";
+    }
+
+    /// <summary>کلید یکتای فرم UI؛ دوبار زدن دکمه، پرداخت دوم نمی‌سازد (Q06).</summary>
+    private static string? BuildFormKey(JsonObject form)
+    {
+        var key = GetStr(form, "k", "").Trim();
+        return key.Length is >= 8 and <= 60 ? $"aw-{key}" : null;
     }
 
     private async Task<object> BuildSnapshotAsync(
@@ -769,34 +1230,119 @@ public sealed class ClubOsAlphaWallApiRouter
         IBackupService backup,
         IBrandSettingsService brand,
         IDbContextFactory<ClubOsDbContext> dbFactory,
+        string rev,
         CancellationToken ct)
     {
-        var summary = await reception.GetDashboardSummaryAsync(ct).ConfigureAwait(false);
-        var members = await reception.SearchMembersAsync(null, 2500, ct).ConfigureAwait(false);
+        var lockerTiles = await reception.GetAllLockerTilesAsync(ct).ConfigureAwait(false); // فقط همین بخش از داشبورد لازم بود
         var plans = await reception.GetMembershipPlansAsync(ct).ConfigureAwait(false);
         var schedules = await subs.GetSchedulesAsync(ct).ConfigureAwait(false);
         var policy = await backup.GetPolicyAsync(ct).ConfigureAwait(false);
-        var backups = await backup.ListBackupsAsync(policy.PrimaryDirectory, ct).ConfigureAwait(false);
+        IReadOnlyList<BackupFileItem> backups;
+        lock (_backupCacheLock)
+        {
+            backups = _backupCache is not null && DateTime.UtcNow < _backupCacheExpiresUtc
+                ? _backupCache
+                : null!;
+        }
+        if (backups is null)
+        {
+            backups = await backup.ListBackupsAsync(policy.PrimaryDirectory, ct).ConfigureAwait(false);
+            lock (_backupCacheLock)
+            {
+                _backupCache = backups;
+                _backupCacheExpiresUtc = DateTime.UtcNow.AddSeconds(15);
+            }
+        }
         var brandProfile = await brand.GetBrandProfileAsync(ct).ConfigureAwait(false);
         var syncJobs = await bridge.GetSyncJobsAsync(null, 30, ct).ConfigureAwait(false);
         var aiSettings = _aiService.GetSettings();
         var detectedDevices = await BuildDetectedDevicesAsync(bridge, ct).ConfigureAwait(false);
 
         await using var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        var todayStartUtc = DateTime.UtcNow.Date.AddHours(-4); // safely covers Tehran midnight
-        var relevantAssignments = await db.LockerAssignments
-            .Include(a => a.Locker)
-            .Where(a => a.Locker != null && (a.IsActive || a.AssignedAtUtc >= todayStartUtc))
-            .OrderBy(a => a.AssignedAtUtc)
+        var memberRows = await db.Members
             .AsNoTracking()
+            .OrderByDescending(m => m.Id)
+            .Take(2500)
+            .Select(m => new
+            {
+                m.Id,
+                m.MemberCode,
+                m.FirstName,
+                m.LastName,
+                m.PhoneNumber,
+                m.NationalCode,
+                m.Gender,
+                m.Status,
+                m.HasInsurance,
+                m.InsuranceStartDate,
+                m.CreatedAtUtc,
+                HasLegacyFp = m.FingerprintSlotId != null || m.FingerprintTemplate != null
+            })
             .ToListAsync(ct).ConfigureAwait(false);
 
-        var todayAttendances = await db.AttendanceRecords
+        var subRows = await db.MemberSubscriptions
             .AsNoTracking()
-            .Where(a => a.EnteredAtUtc >= todayStartUtc && !a.IsBlocked)
-            .OrderBy(a => a.EnteredAtUtc)
-            .Take(400)
+            .Select(s => new
+            {
+                s.Id,
+                s.MemberId,
+                s.PlanId,
+                s.TotalSessions,
+                s.UsedSessions,
+                s.StartDate,
+                s.EndDate,
+                s.DebtAmountIrr,
+                s.DiscountIrr,
+                s.Status
+            })
             .ToListAsync(ct).ConfigureAwait(false);
+
+        var subsByMember = subRows
+            .GroupBy(s => s.MemberId)
+            .ToDictionary(
+                g => g.Key,
+                g =>
+                {
+                    // همان معیار ترمینال: جمع اشتراک‌های فعال (و فریز) معتبر، تا تمدید زودهنگام و فریز «جلسه مانده» را درست نشان دهد.
+                    var latest = g.OrderByDescending(s => s.Id).ThenByDescending(s => s.EndDate).First();
+                    var usable = g.Where(s => s.Status is SubscriptionStatus.Active or SubscriptionStatus.Frozen && s.EndDate.Date >= PersianDateHelper.TehranToday).ToList();
+                    if (usable.Count == 0) usable.Add(latest);
+                    return new
+                    {
+                        Latest = latest,
+                        TotalDebtIrr = g.Sum(s => s.DebtAmountIrr),
+                        Total = usable.Sum(s => s.TotalSessions),
+                        Used = usable.Sum(s => s.UsedSessions),
+                        Start = usable.Min(s => s.StartDate),
+                        End = usable.Max(s => s.EndDate),
+                        IsVoid = usable.All(s => s.Status is SubscriptionStatus.Refunded or SubscriptionStatus.Cancelled)
+                    };
+                });
+
+        var reservedByMember = lockerTiles
+            .Where(t => t.ReservedForMemberId.HasValue)
+            .GroupBy(t => t.ReservedForMemberId!.Value)
+            .ToDictionary(g => g.Key, g => g.First().LockerNumber);
+        var visitsSinceUtc = DateTime.UtcNow.Date.AddDays(-7).AddHours(-4); // covers today, yesterday, and 7-day traffic view
+        var relevantAssignments = (await db.LockerAssignments
+            .Include(a => a.Locker)
+            .Where(a => a.Locker != null && (a.IsActive || a.AssignedAtUtc >= visitsSinceUtc))
+            .OrderByDescending(a => a.IsActive)
+            .ThenByDescending(a => a.AssignedAtUtc)
+            .Take(1200)
+            .AsNoTracking()
+            .ToListAsync(ct).ConfigureAwait(false))
+            .OrderBy(a => a.AssignedAtUtc)
+            .ToList();
+
+        var todayAttendances = (await db.AttendanceRecords
+            .AsNoTracking()
+            .Where(a => a.EnteredAtUtc >= visitsSinceUtc && !a.IsBlocked)
+            .OrderByDescending(a => a.EnteredAtUtc)
+            .Take(1200)
+            .ToListAsync(ct).ConfigureAwait(false))
+            .OrderBy(a => a.EnteredAtUtc)
+            .ToList();
 
         var visits = relevantAssignments.Select(a => new
         {
@@ -835,7 +1381,7 @@ public sealed class ClubOsAlphaWallApiRouter
             .Where(l => l.Notes != null && l.Notes != "")
             .ToDictionaryAsync(l => l.LockerNumber, l => l.Notes!, ct).ConfigureAwait(false);
 
-        var lockers = summary.LockerTiles.OrderBy(t => t.LockerNumber).Select(t => new
+        var lockers = lockerTiles.OrderBy(t => t.LockerNumber).Select(t => new
         {
             no = t.LockerNumber,
             vip = t.ReservedForMemberId,
@@ -848,7 +1394,8 @@ public sealed class ClubOsAlphaWallApiRouter
         var since90d = DateTime.UtcNow.AddDays(-90);
         var txList = await db.PaymentTransactions
             .AsNoTracking()
-            .Where(p => p.PaidAtUtc >= since90d)
+            // استرداد جداگانه در refunds می‌آید؛ آمدنش در payments باعث دوبار کم شدن از خالص صندوق می‌شد.
+            .Where(p => p.PaidAtUtc >= since90d && p.Category != PaymentCategory.Refund && p.Category != PaymentCategory.Expense)
             .OrderByDescending(p => p.PaidAtUtc)
             .Take(500)
             .ToListAsync(ct).ConfigureAwait(false);
@@ -859,6 +1406,16 @@ public sealed class ClubOsAlphaWallApiRouter
                 .Where(s => subIds.Contains(s.Id))
                 .ToDictionaryAsync(s => s.Id, ct).ConfigureAwait(false)
             : new Dictionary<int, MemberSubscription>();
+
+        var closingsSince = DateTime.UtcNow.AddDays(-60);
+        var closings = (await db.AuditLogs.AsNoTracking()
+                .Where(a => a.CreatedAtUtc >= closingsSince && a.Category == "Finance" && a.Action == "CashClosed" && a.Details != null)
+                .OrderByDescending(a => a.CreatedAtUtc)
+                .Take(60)
+                .Select(a => a.Details!)
+                .ToListAsync(ct).ConfigureAwait(false))
+            .Select(d => JsonSerializer.Deserialize<JsonElement>(d))
+            .ToArray();
 
         var defaultTariff = plans.FirstOrDefault()?.Id.ToString() ?? "daily";
         var payments = txList.Select(t =>
@@ -918,13 +1475,16 @@ public sealed class ClubOsAlphaWallApiRouter
             parts = p.PlanDisciplines.Where(pd => pd.Discipline != null).Select(pd => pd.Discipline!.Name).ToArray()
         }).ToArray();
 
-        var boards = BoardLayout.Select(b => new
+        // وضعیت واقعی از آخرین فرمان/پروب؛ قبلاً online=true و ms/rssi ساختگی بود و برد مرده سبز دیده می‌شد.
+        var boardRows = await db.LockerBoards.AsNoTracking()
+            .Select(b => new { b.IpAddress, b.LastPingMs, b.PacketLossPercent, b.LastHealthCheckUtc })
+            .ToListAsync(ct).ConfigureAwait(false);
+        var failureWindowUtc = DateTime.UtcNow.AddMinutes(-2);
+        var boards = BoardLayout.Select(b =>
         {
-            id = b.Id,
-            ip = b.Ip,
-            online = _boardOnlineOverride.TryGetValue(b.Id, out var ov) ? ov : true,
-            ms = 18 + b.Id * 2,
-            rssi = -48 - (b.Id - 1) * 3
+            var row = boardRows.FirstOrDefault(r => r.IpAddress.EndsWith($".{200 + b.Id}", StringComparison.Ordinal));
+            var failedRecently = row is { PacketLossPercent: >= 100 } && row.LastHealthCheckUtc >= failureWindowUtc;
+            return new { id = b.Id, ip = b.Ip, online = !failedRecently, ms = row?.LastPingMs };
         }).ToList();
 
         var fpRows = await db.MemberFingerprints
@@ -965,40 +1525,62 @@ public sealed class ClubOsAlphaWallApiRouter
         }
 
         var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        var mappedMembers = members.Select(m =>
+        var (activeFreezesByMember, freezeHistoryByMember) = await LoadFreezesAsync(db, nowMs, ct).ConfigureAwait(false);
+
+        var mappedMembers = memberRows.Select(m =>
         {
-            var parts = (m.FullName ?? string.Empty).Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
-            var endMs = m.SubscriptionEndDate.HasValue ? ToUnixMs(m.SubscriptionEndDate.Value) : nowMs;
+            var subInfo = subsByMember.TryGetValue(m.Id, out var si) ? si : null;
+            var latestSub = subInfo?.Latest;
+            var first = m.FirstName ?? string.Empty;
+            var last = m.LastName ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(last) && first.Contains(' '))
+            {
+                var parts = first.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
+                first = parts.Length > 0 ? parts[0] : first;
+                last = parts.Length > 1 ? parts[1] : "";
+            }
+            var isCancelled = m.Status == MemberStatus.Archived || subInfo is { IsVoid: true };
+            var startMs = subInfo is not null ? ToUnixMs(subInfo.Start) : ToUnixMs(m.CreatedAtUtc);
+            var endMs = !isCancelled && subInfo is not null ? ToTehranEndOfDayUnixMs(subInfo.End) : 0L;
+            var activeFrz = activeFreezesByMember.TryGetValue(m.Id, out var af)
+                ? (object)new { from = af.FromMs, until = af.UntilMs, days = af.Days, reason = af.Reason }
+                : null;
+            var frzHist = freezeHistoryByMember.TryGetValue(m.Id, out var fh)
+                ? fh.Select(x => (object)new { from = x.FromMs, until = x.UntilMs, days = x.Days, reason = x.Reason, active = x.Active, endedAt = x.EndedAtMs, usedDays = x.UsedDays }).ToArray()
+                : Array.Empty<object>();
+
             return new
             {
                 id = m.Id,
-                first = parts.Length > 0 ? parts[0] : m.FullName,
-                last = parts.Length > 1 ? parts[1] : "",
-                g = "m",
+                first,
+                last,
+                g = m.Gender == Gender.Female ? "f" : "m",
                 phone = m.PhoneNumber ?? "",
-                nid = "",
-                tariff = plans.FirstOrDefault()?.Id.ToString() ?? "daily",
-                total = Math.Max(m.RemainingSessions, 12),
-                used = 0,
-                start = endMs - 30L * 86_400_000L,
-                joined = endMs - 30L * 86_400_000L,
+                nid = m.NationalCode ?? "",
+                tariff = latestSub?.PlanId?.ToString() ?? defaultTariff,
+                total = subInfo?.Total ?? 0,
+                used = subInfo?.Used ?? 0,
+                start = startMs,
+                joined = ToUnixMs(m.CreatedAtUtc),
                 end = endMs,
-                debt = m.DebtAmountIrr / 10,
-                disc = 0L,
-                sub = $"S-{m.Id}",
+                debt = (subInfo?.TotalDebtIrr ?? 0L) / 10,
+                disc = (latestSub?.DiscountIrr ?? 0L) / 10,
+                sub = latestSub is not null ? $"S-{latestSub.Id}" : "",
                 ins = m.HasInsurance && m.InsuranceStartDate.HasValue
                     ? ToUnixMs(m.InsuranceStartDate.Value.AddYears(1))
                     : (long?)null,
-                vip = m.ReservedLockerNumber,
-                fingers = GetFingers(m.Id, m.HasFingerprint),
-                cancelled = m.Status == MemberStatus.Archived
+                vip = reservedByMember.TryGetValue(m.Id, out var vipNo) ? vipNo : (int?)null,
+                fingers = GetFingers(m.Id, m.HasLegacyFp),
+                cancelled = isCancelled,
+                freeze = activeFrz,
+                freezes = frzHist
             };
         }).ToList();
 
         var existingIds = mappedMembers.Select(x => x.id).ToHashSet();
         var missingIds = relevantAssignments.Select(a => a.MemberId)
             .Concat(todayAttendances.Select(a => a.MemberId))
-            .Concat(summary.LockerTiles.Where(t => t.ReservedForMemberId.HasValue).Select(t => t.ReservedForMemberId!.Value))
+            .Concat(lockerTiles.Where(t => t.ReservedForMemberId.HasValue).Select(t => t.ReservedForMemberId!.Value))
             .Concat(txList.Where(t => t.MemberId.HasValue).Select(t => t.MemberId!.Value))
             .Concat(refundList.Select(r => r.MemberId))
             .Where(id => id > 0 && !existingIds.Contains(id))
@@ -1008,20 +1590,21 @@ public sealed class ClubOsAlphaWallApiRouter
         {
             var extraMembers = await db.Members.AsNoTracking()
                 .Where(m => missingIds.Contains(m.Id))
+                .Select(m => new { m.Id, FullName = m.FirstName + " " + m.LastName, m.PhoneNumber, m.Status, HasFp = m.FingerprintSlotId != null || m.FingerprintTemplate != null })
                 .ToListAsync(ct).ConfigureAwait(false);
             foreach (var m in extraMembers)
             {
-                var parts = (m.FullName ?? string.Empty).Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
+                var nameParts = (m.FullName ?? string.Empty).Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
                 mappedMembers.Add(new
                 {
                     id = m.Id,
-                    first = parts.Length > 0 ? parts[0] : m.FullName,
-                    last = parts.Length > 1 ? parts[1] : "",
+                    first = nameParts.Length > 0 ? nameParts[0] : (m.FullName ?? ""),
+                    last = nameParts.Length > 1 ? nameParts[1] : "",
                     g = "m",
                     phone = m.PhoneNumber ?? "",
                     nid = "",
                     tariff = plans.FirstOrDefault()?.Id.ToString() ?? "daily",
-                    total = 12,
+                    total = 0, // «۱۲ از ۱۲» ساختگی برای عضوی که اشتراکش خوانده نشده، نمایش غلط بود
                     used = 0,
                     start = nowMs - 30L * 86_400_000L,
                     joined = nowMs - 30L * 86_400_000L,
@@ -1031,8 +1614,10 @@ public sealed class ClubOsAlphaWallApiRouter
                     sub = $"S-{m.Id}",
                     ins = (long?)null,
                     vip = (int?)null,
-                    fingers = GetFingers(m.Id, (m.FingerprintTemplate is { Length: > 0 }) || m.FingerprintSlotId.HasValue),
-                    cancelled = m.Status == MemberStatus.Archived
+                    fingers = GetFingers(m.Id, m.HasFp),
+                    cancelled = m.Status == MemberStatus.Archived,
+                    freeze = (object?)null,
+                    freezes = Array.Empty<object>()
                 });
             }
         }
@@ -1072,14 +1657,18 @@ public sealed class ClubOsAlphaWallApiRouter
 
         return new
         {
+            rev,
             set = new
             {
                 club = brandProfile.ClubName,
-                insurance = 210000,
+                insurance = _alphaSettings.InsuranceToman,
                 lockSec = brandProfile.DefaultLockerOpenSeconds,
                 lateHours = brandProfile.OverdueLockerAlertHours,
-                friClosed = true,
-                note = "جمعه‌ها تعطیل است"
+                friClosed = _alphaSettings.FriClosed,
+                note = _alphaSettings.Note,
+                maxFreezeDays = _alphaSettings.MaxFreezeDays,
+                minFreezeDays = _alphaSettings.MinFreezeDays,
+                defaultGraceDays = _alphaSettings.DefaultGraceDays
             },
             tariffs,
             packages,
@@ -1087,7 +1676,7 @@ public sealed class ClubOsAlphaWallApiRouter
             members = mappedMembers,
             payments,
             refunds,
-            closings = _cashClosings.ToArray(),
+            closings,
             visits,
             denies = _deniedVisits.ToArray(),
             lockers,
@@ -1116,9 +1705,11 @@ public sealed class ClubOsAlphaWallApiRouter
                 id = idx + 1,
                 ts = ToUnixMs(b.CreatedAtLocal.ToUniversalTime()),
                 mb = Math.Round(b.FileSizeBytes / (1024.0 * 1024.0), 1),
-                sum = b.Sha256Short ?? "VERIFIED",
-                ok = true,
-                copy = true
+                sum = b.Sha256Short ?? "",
+                ok = b.Sha256Short is not null,
+                copy = !string.IsNullOrWhiteSpace(policy.SecondaryMirrorDirectory) &&
+                       (File.Exists(Path.Combine(policy.SecondaryMirrorDirectory, b.FileName + ".enc")) ||
+                        File.Exists(Path.Combine(policy.SecondaryMirrorDirectory, b.FileName)))
             }).ToList(),
             mock = _mockModeOverride,
             bornaSync = bornaSyncObj,
@@ -1213,14 +1804,36 @@ public sealed class ClubOsAlphaWallApiRouter
         return result;
     }
 
-    private void AppendHwLog(string lvl, string src, string msg)
+    public void AppendHwLog(string lvl, string src, string msg)
     {
         EnqueueBounded(_hwLogs, new { ts = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), lvl, src, msg }, 120);
+    }
+
+    private static readonly TimeZoneInfo TehranTimeZone = ResolveTehranTimeZone();
+
+    private static TimeZoneInfo ResolveTehranTimeZone()
+    {
+        try
+        {
+            return TimeZoneInfo.FindSystemTimeZoneById("Iran Standard Time");
+        }
+        catch
+        {
+            return TimeZoneInfo.CreateCustomTimeZone("Tehran", TimeSpan.FromMinutes(210), "Tehran", "Tehran");
+        }
+    }
+
+    public static long ToTehranEndOfDayUnixMs(DateTime dateOnly)
+    {
+        var tehranLocal = new DateTime(dateOnly.Year, dateOnly.Month, dateOnly.Day, 23, 59, 59, 999, DateTimeKind.Unspecified);
+        var utc = TimeZoneInfo.ConvertTimeToUtc(tehranLocal, TehranTimeZone);
+        return new DateTimeOffset(utc, TimeSpan.Zero).ToUnixTimeMilliseconds();
     }
 
     private static void EnqueueBounded(ConcurrentQueue<object> queue, object item, int max)
     {
         queue.Enqueue(item);
+        UiRevisionInterceptor.Bump();
         while (queue.Count > max) queue.TryDequeue(out _);
     }
 
@@ -1293,6 +1906,66 @@ public sealed class ClubOsAlphaWallApiRouter
         if (obj is null || !obj.TryGetPropertyValue(key, out var n) || n is null) return fallback;
         if (n.GetValueKind() == JsonValueKind.Number) return n.GetValue<long>();
         return long.TryParse(n.ToString(), out var v) ? v : fallback;
+    }
+
+    private static async Task<(Dictionary<int, FreezeLogEntry> Active, Dictionary<int, List<FreezeLogEntry>> History)> LoadFreezesAsync(
+        ClubOsDbContext db,
+        long nowMs,
+        CancellationToken ct)
+    {
+        var active = new Dictionary<int, FreezeLogEntry>();
+        var history = new Dictionary<int, List<FreezeLogEntry>>();
+        var logs = (await db.AuditLogs
+            .AsNoTracking()
+            .Where(a => a.Category == "Freeze" && a.Details != null)
+            .OrderByDescending(a => a.Id)
+            .Take(2000)
+            .Select(a => new { a.Id, a.Action, a.Details })
+            .ToListAsync(ct).ConfigureAwait(false))
+            .OrderBy(a => a.Id)
+            .ToList();
+
+        foreach (var row in logs)
+        {
+            FreezeLogEntry? entry;
+            try { entry = JsonSerializer.Deserialize<FreezeLogEntry>(row.Details!, JsonOpts); }
+            catch { continue; }
+            if (entry is null || entry.MemberId <= 0) continue;
+
+            if (!history.TryGetValue(entry.MemberId, out var list))
+            {
+                list = [];
+                history[entry.MemberId] = list;
+            }
+
+            if (row.Action == "MemberFrozen")
+            {
+                var isStillActive = entry.UntilMs > nowMs;
+                var normalized = entry with { Active = isStillActive };
+                list.Insert(0, normalized);
+                if (list.Count > 6) list.RemoveAt(list.Count - 1);
+                if (isStillActive) active[entry.MemberId] = normalized;
+                else active.Remove(entry.MemberId);
+            }
+            else if (row.Action == "MemberUnfrozen")
+            {
+                active.Remove(entry.MemberId);
+                var idx = list.FindIndex(x => x.FromMs == entry.FromMs && x.SubscriptionId == entry.SubscriptionId);
+                if (idx >= 0) list[idx] = entry with { Active = false };
+            }
+        }
+
+        return (active, history);
+    }
+
+    private static async Task<FreezeLogEntry?> GetActiveFreezeForMemberAsync(
+        ClubOsDbContext db,
+        int memberId,
+        long nowMs,
+        CancellationToken ct)
+    {
+        var (active, _) = await LoadFreezesAsync(db, nowMs, ct).ConfigureAwait(false);
+        return active.TryGetValue(memberId, out var f) && f.UntilMs > nowMs ? f : null;
     }
 
     private static List<int> ReadIntArray(JsonObject? obj, string key)

@@ -28,7 +28,7 @@ public sealed class ReportsService : IReportsService
 
         var payments = await db.PaymentTransactions
             .AsNoTracking()
-            .Where(p => p.PaidAtUtc >= fromUtc && p.Category != PaymentCategory.Expense && p.Category != PaymentCategory.Refund)
+            .Where(p => p.PaidAtUtc >= fromUtc && p.Category != PaymentCategory.Expense && p.Category != PaymentCategory.Refund && p.Method != PaymentMethod.Contract)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
         var attendances = await db.AttendanceRecords

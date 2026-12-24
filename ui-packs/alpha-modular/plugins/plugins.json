@@ -1,0 +1,30 @@
+{
+  "schema": "clubos-plugins/1",
+  "autoDiscover": true,
+  "disabled": [],
+  "order": [
+    "00-plugins",
+    "01-retention-radar",
+    "02-freeze-membership",
+    "03-esp-watchdog",
+    "04-export-reports",
+    "05-assistant-actions"
+  ],
+  "plugins": {
+    "01-retention-radar": {
+      "enabled": true
+    },
+    "02-freeze-membership": {
+      "enabled": true
+    },
+    "03-esp-watchdog": {
+      "enabled": true
+    },
+    "04-export-reports": {
+      "enabled": true
+    },
+    "05-assistant-actions": {
+      "enabled": true
+    }
+  }
+}
